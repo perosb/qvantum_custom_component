@@ -18,6 +18,7 @@ from custom_components.qvantum.diagnostics import (
     _efficiency_diagnostics,
     async_get_config_entry_diagnostics,
 )
+from custom_components.qvantum.efficiency import CopHeatingWindow
 from custom_components.qvantum.efficiency_coordinator import EfficiencySnapshot
 from custom_components.qvantum.heating_curve import ActiveRoomGain, measured_age_hours
 from custom_components.qvantum.open_meteo import HourlyWeather, WeatherForecast, hour_ts
@@ -344,6 +345,13 @@ async def test_cop_diagnostics_reports_held_figures_and_the_open_charge(hass):
         "cop_dhw": datetime(2026, 10, 18, 9, 0, tzinfo=UTC),
     }
     coordinator._dhw_tank_liters = 143.2
+    coordinator._cop_heating_window = CopHeatingWindow(
+        start=0,
+        thermal_kwh=3.0,
+        electrical_kwh=0.8,
+        span_seconds=5400.0,
+        meets_floors=False,
+    )
     coordinator._dhw_charge = SimpleNamespace(
         started=datetime(2026, 10, 18, 9, 3, tzinfo=UTC),
         start_tank=57.3,
@@ -360,6 +368,11 @@ async def test_cop_diagnostics_reports_held_figures_and_the_open_charge(hass):
     assert cop["dhw"] == 1.0
     assert cop["heating_updated_at"] == "2026-10-18T08:00:00+00:00"
     assert cop["dhw_tank_liters"] == 143.2
+    # A held figure says what it was short of, and for how long it looked.
+    assert cop["heating_window_seconds"] == 5400.0
+    assert cop["heating_window_thermal_kwh"] == 3.0
+    assert cop["heating_window_electrical_kwh"] == 0.8
+    assert cop["heating_window_meets_floors"] is False
     assert cop["dhw_charge"]["started"] == "2026-10-18T09:03:00+00:00"
     assert cop["dhw_charge"]["start_tank_c"] == 57.3
     assert cop["dhw_charge"]["electrical_kwh"] == 1.4
@@ -401,6 +414,9 @@ async def test_cop_diagnostics_reports_the_dhw_meter_window(hass):
     assert meter["estimated_kwh"] > 0.0
     assert meter["metered_kwh"] == 0.3
     assert meter["draw_hours"] == pytest.approx(0.02)
+    # No heat measurement this process has observed yet: absent, not zero.
+    assert result["coordinator"]["cop"]["heating_window_seconds"] is None
+    assert result["coordinator"]["cop"]["heating_window_meets_floors"] is None
     json.dumps(result)
 
 

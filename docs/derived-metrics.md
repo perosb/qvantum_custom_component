@@ -99,10 +99,34 @@ Both are documented with their measurements in
 
 ## The heating COP window
 
-`cop_heating` is one rolling hour (`COP_WINDOW_SECONDS`) of counter deltas, and it
-publishes only when the window holds **both** 1.0 kWh of electrical input
-(`COP_MIN_HEATING_ELECTRICAL_KWH`) and 1.0 kWh of delivered heat
-(`COP_MIN_THERMAL_KWH`).
+`cop_heating` is one rolling hour (`COP_WINDOW_SECONDS`, stretched up to
+`COP_WINDOW_MAX_SECONDS` when an hour cannot clear its floors) of counter
+deltas, and it publishes only when the window holds **both** 1.0 kWh of
+electrical input (`COP_MIN_HEATING_ELECTRICAL_KWH`) and 1.0 kWh of delivered
+heat (`COP_MIN_THERMAL_KWH`).
+
+**When an hour cannot clear the floors, the window is stretched — not the
+figure held.** The search starts at the one-hour window and walks back through
+the retained samples (up to `COP_WINDOW_MAX_SECONDS`, three hours), publishing
+the **shortest** window that clears both floors. An hour that clears them is
+priced exactly as before, so the common case is unchanged; the stretch only
+covers the regime where the pump runs lightly and the one-hour floor is out of
+reach. Holding the last figure through that regime is what the sensor did
+before, and it was measurably wrong on a mild day (2026-11-29, live QE-6):
+20:33–23:02 the pump heated without pause — 2.2 kWh/h delivered to the circuit —
+at 0.7–0.9 kWh/h of compressor input, so an hour held 7–8 counter steps against
+the 10 the floor needs. The sensor sat at **2.0** for 2.5 h while the three-hour
+ratio was **2.73** (6.0 kWh heat / 2.2 kWh electricity). Lowering the floor
+instead would have bought a ±20 % error on the electrical leg alone
+(`0.1 / 0.5`), which is why the window grows and the bound does not.
+
+The entity reports the window it used: `window_seconds` is the actual span
+(3600 when an hour sufficed, up to 10800) and `window_thermal_kwh` /
+`window_electrical_kwh` are the two sums, so a held figure explains itself
+("0.8 of 1.0 kWh"). Diagnostics carries the same three values plus
+`heating_window_meets_floors`. The window is not persisted: a restart empties
+what this process observed, and the held figure's own `age_seconds` still tells
+how old it is.
 
 **The floors are set by quantisation, not by a "plausible" level.** Both counters
 step in 0.1 kWh, so a ratio of the two carries a relative error of roughly
@@ -313,9 +337,11 @@ fix by three months and leave it `null` on every installation younger than that.
 ## `cop_heating`
 
 A rolling one-hour window of counter deltas over **heating-mode electrical
-only**. There is no short-window system COP: `heatingenergy` is space-heating
-output while `dhwenergy` meters the DHW *draw* on the secondary side, so the two
-cannot be combined into one ratio.
+only**, stretched up to three hours (`COP_WINDOW_MAX_SECONDS`) when an hour
+cannot clear the quantisation floors — see *The heating COP window* above for
+the measurement behind it. There is no short-window system COP:
+`heatingenergy` is space-heating output while `dhwenergy` meters the DHW *draw*
+on the secondary side, so the two cannot be combined into one ratio.
 
 ## `cop_dhw`
 

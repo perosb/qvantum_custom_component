@@ -23,9 +23,11 @@ from custom_components.qvantum.const import (
     HP_STATUS_IDLE,
 )
 from custom_components.qvantum.efficiency import (
+    COP_WINDOW_MAX_SECONDS,
     COP_WINDOW_SECONDS,
     aux_heat_share,
     cap_dhw_ratio,
+    cop_heating_window,
     cop_ratio,
     energy_delta,
     scop_from_counters,
@@ -108,6 +110,93 @@ class TestCopRatio:
         assert cop_ratio(1.0, "x") is None
         assert cop_ratio(1.0, True) is None
         assert cop_ratio(math.nan, 1.0) is None
+
+
+class TestCopHeatingWindow:
+    """The window is the shortest one that clears both quantisation floors."""
+
+    def test_an_hour_that_clears_the_floors_is_not_stretched(self):
+        window = cop_heating_window([3600.0, 1800.0, 0.0], [2.0, 1.0], [0.5, 0.5])
+
+        assert window is not None
+        assert window.start == 0
+        assert window.span_seconds == 3600.0
+        assert window.thermal_kwh == pytest.approx(3.0)
+        assert window.electrical_kwh == pytest.approx(1.0)
+        assert window.meets_floors is True
+
+    def test_an_hour_below_the_electrical_floor_is_stretched(self):
+        """7-8 counter steps an hour cannot reach a 10-step floor."""
+        window = cop_heating_window(
+            [5400.0, 3600.0, 1800.0, 0.0],
+            [1.0, 1.0, 1.0],
+            [0.4, 0.4, 0.4],
+        )
+
+        assert window is not None
+        assert window.start == 0
+        assert window.span_seconds == 5400.0
+        assert window.electrical_kwh == pytest.approx(1.2)
+        assert window.meets_floors is True
+
+    def test_the_stretch_stops_at_the_shortest_window_that_works(self):
+        """A window is never grown further than the floors require."""
+        window = cop_heating_window(
+            [9000.0, 7000.0, 4000.0, 0.0],
+            [0.5, 0.5, 0.5],
+            [1.0, 1.0, 0.05],
+        )
+
+        assert window is not None
+        assert window.start == 1
+        assert window.span_seconds == 7000.0
+        assert window.electrical_kwh == pytest.approx(1.05)
+        assert window.meets_floors is True
+
+    def test_samples_older_than_the_maximum_are_not_used(self):
+        window = cop_heating_window([11000.0, 4000.0, 0.0], [1.0, 0.1], [1.0, 0.1])
+
+        assert window is not None
+        assert window.start == 1
+        assert window.electrical_kwh == pytest.approx(0.1)
+        assert window.meets_floors is False
+
+    def test_an_unreachable_floor_still_reports_the_sums(self):
+        """\"0.8 of 1.0 kWh\" is the answer to why the figure is held."""
+        window = cop_heating_window([1800.0, 0.0], [0.4], [0.3])
+
+        assert window is not None
+        assert window.meets_floors is False
+        assert window.span_seconds == 1800.0
+        assert window.thermal_kwh == pytest.approx(0.4)
+        assert window.electrical_kwh == pytest.approx(0.3)
+
+    def test_a_float_sum_landing_below_the_floor_still_clears_it(self):
+        window = cop_heating_window(
+            [1800.0, 900.0, 0.0], [2.0, 2.0], [0.8, 0.19999999999999574]
+        )
+
+        assert window is not None
+        assert window.electrical_kwh == pytest.approx(1.0)
+        assert window.meets_floors is True
+
+    def test_too_few_samples_is_none(self):
+        assert cop_heating_window([0.0], [], []) is None
+
+    def test_mismatched_interval_lists_are_none(self):
+        assert cop_heating_window([10.0, 0.0], [1.0], []) is None
+        assert cop_heating_window([10.0, 0.0], [], [1.0]) is None
+
+    def test_a_long_poll_keeps_its_baseline(self):
+        """A gap longer than the maximum is still one measured interval."""
+        window = cop_heating_window(
+            [COP_WINDOW_MAX_SECONDS * 3, 0.0], [5.0], [1.0]
+        )
+
+        assert window is not None
+        assert window.start == 0
+        assert window.meets_floors is True
+        assert window.span_seconds == pytest.approx(COP_WINDOW_MAX_SECONDS * 3)
 
 
 class TestAuxHeatShare:
@@ -331,6 +420,46 @@ class TestCalculateCop:
         # 2.0 kWh of heat from 1.0 kWh of electricity clears both floors.
         assert values["cop_heating"] == pytest.approx(2.0)
 
+    def test_mild_hour_stretches_the_window_to_the_floors(self):
+        """An hour below the electrical floor is stretched, not held.
+
+        Measured 2026-11-29 20:33-23:02 on a live QE-6: the pump heated the
+        house without pause (2.2 kWh/h delivered to the circuit) at 0.7-0.9 kWh/h
+        of compressor input, so the one-hour window held 7-8 counter steps
+        against the 10 the floor needs. The sensor stood at 2.0 for 2.5 h while
+        the three-hour ratio was 2.73.
+        """
+        calculator = _Calculator()
+        t0 = datetime(2026, 11, 29, 19, 30, tzinfo=UTC)
+        polls = (
+            (0, _values()),
+            (30, _values(heatingenergy=101.0, compressorenergy=40.4)),
+            (60, _values(heatingenergy=102.0, compressorenergy=40.8)),
+            (90, _values(heatingenergy=103.0, compressorenergy=41.2)),
+        )
+
+        for offset, values in polls:
+            with patch(
+                "custom_components.qvantum.calculations.dt_util.utcnow",
+                return_value=t0 + timedelta(minutes=offset),
+            ):
+                calculator._calculate_cop(values)
+            if offset == 60:
+                # One hour of this pace clears neither floor: still held.
+                assert values["cop_heating"] is None
+                assert calculator._cop_heating_window is not None
+                assert calculator._cop_heating_window.meets_floors is False
+
+        # The one-hour window (minute 30 to 90) holds 0.8 kWh of electricity;
+        # the 90-minute window holds 1.2 kWh and publishes 3.0 / 1.2.
+        assert values["cop_heating"] == pytest.approx(2.5)
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.span_seconds == pytest.approx(5400)
+        assert window.thermal_kwh == pytest.approx(3.0)
+        assert window.electrical_kwh == pytest.approx(1.2)
+        assert window.meets_floors is True
+
     def test_no_delivered_heat_holds_the_last_ratio(self):
         """Electrical input without a heat step must not publish a 0.
 
@@ -347,6 +476,13 @@ class TestCalculateCop:
         calculator._calculate_cop(values)
 
         assert values["cop_heating"] == 3.2
+        window = calculator._cop_heating_window
+        assert window is not None
+        # The window reports what it was short of: 0.3 kWh of electricity in,
+        # no delivered heat at all.
+        assert window.meets_floors is False
+        assert window.electrical_kwh == pytest.approx(0.3)
+        assert window.thermal_kwh == pytest.approx(0.0)
 
     def test_low_but_real_heat_still_publishes(self):
         """A genuinely poor hour is a measurement and must not be hidden.
@@ -909,7 +1045,7 @@ class TestCalculateCop:
         calculator = _Calculator()
         t0 = datetime(2026, 10, 10, 0, 0, 0, tzinfo=UTC)
         t1 = t0 + timedelta(seconds=10)
-        t_idle = t0 + timedelta(seconds=COP_WINDOW_SECONDS + 20)
+        t_idle = t0 + timedelta(seconds=COP_WINDOW_MAX_SECONDS + 20)
 
         with patch(
             "custom_components.qvantum.calculations.dt_util.utcnow",
@@ -924,8 +1060,8 @@ class TestCalculateCop:
                 _values(heatingenergy=105.0, compressorenergy=41.0)
             )
 
-        # The only activity has aged out of the window; the last value is held
-        # instead of the sensor dropping to unavailable.
+        # The only activity has aged out of even the stretched window; the last
+        # value is held instead of the sensor dropping to unavailable.
         values = _values(heatingenergy=105.0, compressorenergy=41.0)
         with patch(
             "custom_components.qvantum.calculations.dt_util.utcnow",
@@ -934,6 +1070,43 @@ class TestCalculateCop:
             calculator._calculate_cop(values)
 
         assert values["cop_heating"] == 5.0
+        assert calculator._cop_heating_window is not None
+        assert calculator._cop_heating_window.meets_floors is False
+        assert calculator._cop_last_times["cop_heating"] == t1
+
+    def test_activity_inside_the_stretch_is_recomputed(self):
+        """A 1.03 h old interval is still evidence once the window stretches."""
+        calculator = _Calculator()
+        t0 = datetime(2026, 10, 10, 0, 0, 0, tzinfo=UTC)
+        t1 = t0 + timedelta(seconds=10)
+        t_later = t0 + timedelta(seconds=3700)
+
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0,
+        ):
+            calculator._calculate_cop(_values())
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t1,
+        ):
+            calculator._calculate_cop(
+                _values(heatingenergy=105.0, compressorenergy=41.0)
+            )
+
+        values = _values(heatingenergy=105.0, compressorenergy=41.0)
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t_later,
+        ):
+            calculator._calculate_cop(values)
+
+        assert values["cop_heating"] == 5.0
+        assert calculator._cop_last_times["cop_heating"] == t_later
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.meets_floors is True
+        assert window.span_seconds == pytest.approx(3700)
 
     def test_window_drops_samples_older_than_the_window(self):
         calculator = _Calculator()

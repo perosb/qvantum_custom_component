@@ -47,11 +47,10 @@ from .dhw_loss import (
     shunt_blends_into_heating,
 )
 from .efficiency import (
-    COP_MIN_HEATING_ELECTRICAL_KWH,
-    COP_MIN_THERMAL_KWH,
-    COP_WINDOW_SECONDS,
+    COP_WINDOW_MAX_SECONDS,
     DHW_CHARGE_MIN_ELECTRICAL_KWH,
     cap_dhw_ratio,
+    cop_heating_window,
     cop_ratio,
     energy_delta,
 )
@@ -444,9 +443,12 @@ class QvantumCalculationsMixin:
         The counters advance in 0.1 kWh steps, so the delta over one poll is
         zero most of the time and a single-step ratio is a quantisation
         artefact. The calculation keeps a rolling window of counter samples and
-        publishes a ratio once the window holds measurable electrical input. The
-        last value is held across mode changes (a DHW charge must not blank the
-        heating figure) and only a counter reset or restart clears it.
+        publishes a ratio once the window holds measurable electrical input.
+        The window is one hour, and it is stretched — never shortened — when an
+        hour cannot clear that bound, because a lightly loaded pump would
+        otherwise hold the last figure indefinitely. The last value is held
+        across mode changes (a DHW charge must not blank the heating figure)
+        and only a counter reset or restart clears it.
 
         Space heating: only the electrical energy consumed while ``hp_status``
         is heating is divided into ``heatingenergy`` — the compressor/auxiliary
@@ -510,6 +512,7 @@ class QvantumCalculationsMixin:
             # storage is still published so the sensors survive a restart.
             history.clear()
             history.append(sample)
+            self._cop_heating_window = None
             self._set_cop(
                 values,
                 self._cop_last.get("cop_heating"),
@@ -527,6 +530,7 @@ class QvantumCalculationsMixin:
             history.append(sample)
             # The open charge lost its baseline with the counters.
             self._dhw_charge = None
+            self._cop_heating_window = None
             self._set_cop(
                 values,
                 self._cop_last.get("cop_heating"),
@@ -536,15 +540,18 @@ class QvantumCalculationsMixin:
 
         previous_tank = history[-1][3] if history else None
         history.append(sample)
-        cutoff = now - timedelta(seconds=COP_WINDOW_SECONDS)
+        # Retain the longest window a stretch may use. How much of it the ratio
+        # actually spans is decided below: one hour first, and only a window
+        # that cannot clear the quantisation floors is stretched further.
+        cutoff = now - timedelta(seconds=COP_WINDOW_MAX_SECONDS)
         # Always keep the previous sample as the baseline: if the poll interval
         # exceeds the window, the window would otherwise trim down to the
         # current sample and never produce a delta.
         while len(history) > 2 and history[0][0] < cutoff:
             history.popleft()
 
-        heating_thermal = 0.0
-        heating_electrical = 0.0
+        interval_thermal: list[float] = []
+        interval_electrical: list[float] = []
         for (_, before, _, _, _, _, _), (
             _,
             after,
@@ -567,8 +574,12 @@ class QvantumCalculationsMixin:
                 )
             )
             if mode == HP_STATUS_HEATING:
-                heating_thermal += after["heatingenergy"] - before["heatingenergy"]
-            heating_electrical += interval_heating
+                interval_thermal.append(
+                    after["heatingenergy"] - before["heatingenergy"]
+                )
+            else:
+                interval_thermal.append(0.0)
+            interval_electrical.append(interval_heating)
             if after is current:
                 # The window is re-walked on every poll, so an interval inside
                 # the hour would be counted again each time; only the one this
@@ -586,17 +597,16 @@ class QvantumCalculationsMixin:
                 )
                 values["dhw_charge_element_energy"] = self._dhw_charge_element_kwh
 
-        # The counters are read as floats, so a sum can land a hair below its
-        # nominal value (0.2 -> 0.19999999999999574). Rounding below the
-        # 0.1 kWh counter resolution keeps the threshold comparison exact.
-        heating_thermal = round(heating_thermal, 6)
-        heating_electrical = round(heating_electrical, 6)
-
-        if (
-            heating_electrical >= COP_MIN_HEATING_ELECTRICAL_KWH
-            and heating_thermal >= COP_MIN_THERMAL_KWH
-        ):
-            heating_ratio = cop_ratio(heating_thermal, heating_electrical)
+        window = cop_heating_window(
+            [(now - sample_ts).total_seconds() for sample_ts, *_rest in history],
+            interval_thermal,
+            interval_electrical,
+        )
+        # Reported on the sensor and in the dump, so a held figure explains
+        # itself: the window either cleared the floors or is short of them.
+        self._cop_heating_window = window
+        if window is not None and window.meets_floors:
+            heating_ratio = cop_ratio(window.thermal_kwh, window.electrical_kwh)
             if heating_ratio is not None:
                 self._cop_last["cop_heating"] = heating_ratio
                 self._cop_last_times["cop_heating"] = now

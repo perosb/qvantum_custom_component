@@ -48,7 +48,7 @@ from .curve_coordinator import (
     QvantumCurveCoordinator,
 )
 from .dhw_loss import REFERENCE_DELTA_K
-from .efficiency import COP_WINDOW_SECONDS
+from .efficiency import COP_WINDOW_SECONDS, CopHeatingWindow
 from .efficiency_coordinator import QvantumEfficiencyCoordinator
 from .entity import QvantumEntity, finalize_platform_setup, resolve_device_id
 from .maintenance_coordinator import QvantumMaintenanceCoordinator
@@ -823,12 +823,26 @@ class QvantumCopSensor(QvantumBaseSensorEntity):
                 "tank_liters": self.coordinator.dhw_tank_liters(),
             }
         else:
+            window = self.coordinator.cop_heating_window()
+            window = window if isinstance(window, CopHeatingWindow) else None
             attributes = {
                 "attribution": (
                     "heating-mode energy-counter delta over a rolling window"
                 ),
-                "window_seconds": COP_WINDOW_SECONDS,
+                # The window stretches past an hour when an hour cannot clear
+                # the quantisation floors, so its length — not the constant —
+                # is what says how much evidence the figure rests on.
+                "window_seconds": (
+                    round(window.span_seconds)
+                    if window is not None
+                    else COP_WINDOW_SECONDS
+                ),
             }
+            if window is not None:
+                attributes["window_thermal_kwh"] = round(window.thermal_kwh, 3)
+                attributes["window_electrical_kwh"] = round(
+                    window.electrical_kwh, 3
+                )
         attributes["hp_status"] = self._values.get("hp_status")
         # The value is held across idle periods and restarts, so expose when it
         # was last computed; a held value is not a current measurement.

@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .efficiency import SCOP_DELTA_KEYS
+from .efficiency import SCOP_DELTA_KEYS, CopHeatingWindow
 from .heating_curve import measured_age_hours
 from .open_meteo import hour_ts as weather_hour_ts
 from .plant_analytics import HEALTH_COMPONENT_KEYS, HeatingPowerWindow, eu_label
@@ -187,11 +187,29 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
     times = times if isinstance(times, dict) else {}
     charge = getattr(coordinator, "_dhw_charge", None)
     meter = getattr(coordinator, "_dhw_meter", None)
+    window = getattr(coordinator, "_cop_heating_window", None)
+    window = window if isinstance(window, CopHeatingWindow) else None
     return {
         "dhw_meter": None if meter is None else _dhw_meter_diagnostics(meter),
         "heating": figures.get("cop_heating"),
         "dhw": figures.get("cop_dhw"),
         "heating_updated_at": _iso(times.get("cop_heating")),
+        # The interval the heating figure rests on. A window longer than an
+        # hour says the pump ran too lightly for the one-hour floors, and a
+        # window that does not meet them says the figure is held. Both are
+        # invisible in the entity state alone.
+        "heating_window_seconds": (
+            None if window is None else round(window.span_seconds, 1)
+        ),
+        "heating_window_thermal_kwh": (
+            None if window is None else round(window.thermal_kwh, 3)
+        ),
+        "heating_window_electrical_kwh": (
+            None if window is None else round(window.electrical_kwh, 3)
+        ),
+        "heating_window_meets_floors": (
+            None if window is None else window.meets_floors
+        ),
         "dhw_updated_at": _iso(times.get("cop_dhw")),
         "dhw_tank_liters": getattr(coordinator, "_dhw_tank_liters", None),
         # Electrical energy the mode split could not attribute to either ratio

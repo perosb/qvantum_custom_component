@@ -76,6 +76,7 @@ from .const import (
     default_metric_creates_entity,
     nearest_tap_water_capacity_level,
 )
+from .efficiency import CopHeatingWindow
 from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 
@@ -408,6 +409,12 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # a restart does not blank a figure that is merely waiting for a new
         # measurable window; the sensor exposes the age as an attribute.
         self._cop_last_times: dict[str, datetime] = {}
+        # The interval the current heating COP was read over: one hour when it
+        # cleared the quantisation floors, longer when it had to stretch to
+        # them. Not persisted — it describes what this process has observed,
+        # which a restart legitimately empties — but reported on the sensor so a
+        # held figure says how far short of the floors its hour fell.
+        self._cop_heating_window: CopHeatingWindow | None = None
         self._last_persisted_cop_state: tuple | None = None
         # Below the interval so the first snapshot always writes, even when the
         # host (and thus the monotonic clock) has just booted.
@@ -981,6 +988,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
     def cop_last_updated(self, key: str) -> datetime | None:
         """Return when a held COP figure was last computed, if known."""
         return self._cop_last_times.get(key)
+
+    def cop_heating_window(self) -> CopHeatingWindow | None:
+        """Return the interval the heating COP is read over, if known."""
+        return self._cop_heating_window
 
     def dhw_tank_liters(self) -> float | None:
         """Return the effective DHW tank volume, once a charge identified it."""

@@ -620,7 +620,7 @@ fetched to the identity the entities will use. `[R]`
 |---|---|---|
 | `heatingpower` | `heatingenergy` delta / time | Held between counter steps; 0 outside heating. |
 | `dhwpower` | `BF1 × (BT34 − BT33)` in W | Instantaneous draw power; 0 without flow; not an energy. |
-| `cop_heating` | Rolling 1 h heating COP | Heating mode only; shares the electrical counters. |
+| `cop_heating` | Rolling 1 h heating COP, stretched to 3 h when an hour cannot clear its floors | Heating mode only; shares the electrical counters. |
 | `cop_dhw` | Charge-segment COP | Tank balance, one sensor; not draw efficiency. |
 | `scop_total` | 30-day system COP | Includes DHW, additional heat and real operation. Summed from the recorder's `sum` column in positive segments, so a restored or merged database (which restarts that column at zero) does not blank it — and every counter is measured over the **same** interval, since each entity keeps its own history and a counter added or enabled later would otherwise divide a longer numerator by a shorter denominator. |
 | `dhw_standing_loss` | Tank standing loss | Normalised to 40 K tank-to-ambient. |
