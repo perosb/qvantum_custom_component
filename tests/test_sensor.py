@@ -57,6 +57,7 @@ with patch(
                 CurveSnapshot,
                 QvantumCurveCoordinator,
             )
+            from custom_components.qvantum.efficiency import CopHeatingWindow
             from custom_components.qvantum.efficiency_coordinator import (
                 EfficiencySnapshot,
                 QvantumEfficiencyCoordinator,
@@ -1363,6 +1364,29 @@ class TestQvantumEfficiencySensors:
         assert entity.extra_state_attributes["attribution"].startswith(
             "heating-mode"
         )
+        # No window observed yet (a restart): the constant is the answer, and
+        # the sums are left out rather than reported as a zero measurement.
+        assert entity.extra_state_attributes["window_seconds"] == 3600
+        assert "window_electrical_kwh" not in entity.extra_state_attributes
+
+    def test_cop_sensor_reports_the_window_it_used(
+        self, mock_coordinator, mock_device
+    ):
+        """A held figure explains itself: 0.8 of 1.0 kWh in a 1.5 h window."""
+        mock_coordinator.cop_heating_window.return_value = CopHeatingWindow(
+            start=0,
+            thermal_kwh=3.0,
+            electrical_kwh=0.8,
+            span_seconds=5400.0,
+            meets_floors=False,
+        )
+        mock_coordinator.data["values"].update({"cop_heating": 2.0})
+        entity = QvantumCopSensor(mock_coordinator, "cop_heating", mock_device)
+
+        attributes = entity.extra_state_attributes
+        assert attributes["window_seconds"] == 5400
+        assert attributes["window_thermal_kwh"] == pytest.approx(3.0)
+        assert attributes["window_electrical_kwh"] == pytest.approx(0.8)
 
     def test_dhw_cop_sensor_attributes(self, mock_coordinator, mock_device):
         mock_coordinator.data["values"].update({"cop_dhw": 2.4, "hp_status": 2})

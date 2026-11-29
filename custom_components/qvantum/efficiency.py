@@ -14,6 +14,8 @@ SCOP is a ratio of long-term-statistics sums over weeks.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from .numeric import finite
 
@@ -37,6 +39,16 @@ RESISTIVE_COP_CEILING = 1.0
 #: and a one-step ratio would be a quantisation artefact.
 COP_WINDOW_SECONDS = 3600.0
 
+#: The heating window is stretched to this when one hour cannot clear the
+#: floors below. Holding the last figure is the alternative, and it was
+#: measurably wrong on a mild day: 2026-11-29 20:33-23:02 the pump heated the
+#: house without pause (2.2 kWh/h delivered to the circuit) at 0.7-0.9 kWh/h
+#: electrical, so the one-hour window never reached the 1.0 kWh floor and the
+#: sensor held 2.0 while the three-hour ratio was 2.73. Lowering the floor
+#: instead would have carried a ±20 % error on the electrical leg alone
+#: (0.1 / 0.5), which is why the window grows rather than the bound.
+COP_WINDOW_MAX_SECONDS = 3.0 * COP_WINDOW_SECONDS
+
 #: Minimum electrical input before a **DHW charge** is given a ratio. A charge
 #: accumulates over its whole segment, so a short element top-up is a real
 #: measurement at two counter steps; this floor only keeps an empty segment out.
@@ -51,7 +63,9 @@ DHW_CHARGE_MIN_ELECTRICAL_KWH = 0.2
 #: Measured over ten days on a live QE-6: **15 % of 9 634** ``cop_heating``
 #: values were exact integers and **42 %** sat on the 0.1 grid — the signature
 #: of a small denominator, not of a pump at COP 1.0. The window keeps growing
-#: until it reaches this floor or the full COP_WINDOW_SECONDS, whichever first.
+#: until it reaches this floor, and only past one hour does it stretch — up to
+#: :data:`COP_WINDOW_MAX_SECONDS` — because an hour that cannot reach it would
+#: otherwise hold the last figure indefinitely.
 COP_MIN_HEATING_ELECTRICAL_KWH = 1.0
 
 #: Minimum *delivered* heat in the window, the symmetric half of the floor
@@ -105,6 +119,101 @@ def cop_ratio(thermal_kwh: object, electrical_kwh: object) -> float | None:
     if not math.isfinite(ratio) or ratio <= 0.0:
         return None
     return ratio
+
+
+@dataclass(frozen=True)
+class CopHeatingWindow:
+    """The counter samples a heating COP is read over.
+
+    ``start`` indexes the first interval used (the interval from sample
+    ``start`` to ``start + 1``), ``span_seconds`` is how far back that window
+    reaches, and ``meets_floors`` says whether the pair cleared the
+    quantisation floors. A window that did not is still reported, so the sensor
+    can show how far short of them an hour fell instead of only that it did.
+    """
+
+    start: int
+    thermal_kwh: float
+    electrical_kwh: float
+    span_seconds: float
+    meets_floors: bool
+
+
+def cop_heating_window(
+    ages: Sequence[float],
+    interval_thermal: Sequence[float],
+    interval_electrical: Sequence[float],
+    *,
+    window_seconds: float = COP_WINDOW_SECONDS,
+    max_window_seconds: float = COP_WINDOW_MAX_SECONDS,
+    min_electrical_kwh: float = COP_MIN_HEATING_ELECTRICAL_KWH,
+    min_thermal_kwh: float = COP_MIN_THERMAL_KWH,
+) -> CopHeatingWindow | None:
+    """Choose the window a heating COP is read over.
+
+    ``ages`` is the age of every counter sample in seconds, oldest first;
+    ``interval_thermal[i]`` and ``interval_electrical[i]`` are the delivered
+    and consumed kWh between sample ``i`` and ``i + 1``. The result is the
+    **shortest** window that clears both floors: one hour when an hour can, and
+    longer — up to ``max_window_seconds`` — when the compressor ran so lightly
+    that an hour held less than ``min_electrical_kwh``. A healthy hour is
+    therefore priced exactly as before, and the window never grows further than
+    the floors require.
+
+    The trim mirrors the caller's: the oldest sample is kept as a baseline even
+    when it is older than the window, because a poll interval longer than the
+    window would otherwise trim it down to a single sample and never produce a
+    delta.
+
+    ``None`` only when there are fewer than two samples or the interval lists
+    do not match them. A window that could not reach the floors is returned
+    with ``meets_floors`` false and the longest span the samples allow, which
+    is what makes "0.8 of 1.0 kWh" reportable.
+    """
+    if len(interval_thermal) != len(ages) - 1:
+        return None
+    if len(interval_electrical) != len(ages) - 1:
+        return None
+    if len(ages) < 2:
+        return None
+
+    def trim(limit: float) -> int:
+        index = 0
+        while len(ages) - index > 2 and ages[index] > limit:
+            index += 1
+        return index
+
+    hour_start = trim(window_seconds)
+    oldest_start = trim(max_window_seconds)
+
+    # Suffix sums, so every candidate start is a lookup rather than a re-walk.
+    thermal = [0.0] * len(ages)
+    electrical = [0.0] * len(ages)
+    for index in range(len(ages) - 2, -1, -1):
+        thermal[index] = thermal[index + 1] + interval_thermal[index]
+        electrical[index] = electrical[index + 1] + interval_electrical[index]
+
+    def window_at(start: int, *, meets_floors: bool) -> CopHeatingWindow:
+        return CopHeatingWindow(
+            start=start,
+            # Rounded below the 0.1 kWh counter resolution so the floor
+            # comparison stays exact: float sums land a hair under their
+            # nominal value (0.2 -> 0.19999999999999574).
+            thermal_kwh=round(thermal[start], 6),
+            electrical_kwh=round(electrical[start], 6),
+            span_seconds=round(ages[start], 3),
+            meets_floors=meets_floors,
+        )
+
+    for start in range(hour_start, oldest_start - 1, -1):
+        candidate = window_at(start, meets_floors=True)
+        if (
+            candidate.electrical_kwh >= min_electrical_kwh
+            and candidate.thermal_kwh >= min_thermal_kwh
+        ):
+            return candidate
+
+    return window_at(oldest_start, meets_floors=False)
 
 
 def cap_dhw_ratio(ratio: object, dhw_compressor_kwh: object) -> float | None:
