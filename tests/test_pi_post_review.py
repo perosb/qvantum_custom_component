@@ -37,11 +37,40 @@ def review_module():
         '```json\n{"overview":"a","comments":[]}\n```',
         'Here you go:\n{"overview":"a","comments":[]}\nHope that helps!',
         '{\n// stray object\n{"overview":"a","comments":[]}',
-        '{"overview":"has } brace","comments":[]} {"overview":"b","comments":[]}',
+        '{"overview":"has } brace","comments":[]}',
     ],
 )
 def test_parse_review_json_tolerates_wrapping(review_module, raw):
     assert review_module.parse_review_json(raw)["overview"] in {"a", "has } brace"}
+
+
+def test_parse_review_json_prefers_the_last_review_shaped_object(review_module):
+    """A draft, or the echoed template, must not win over the final answer.
+
+    The template in the prompt carries a `comments` list, and a model that
+    answers and then keeps thinking can emit more than one object in the same
+    message (measured 2026-11-29), so "the first object" is not the answer.
+    """
+    raw = (
+        '{"overview": "template", "comments": [{"path": "x.py", "line": 1}]}\n'
+        '{"overview": "draft", "comments": []}\n'
+        '{"overview": "final", "comments": [{"path": "y.py", "line": 3}]}'
+    )
+    review = review_module.parse_review_json(raw)
+    assert review["overview"] == "final"
+    assert review["comments"][0]["path"] == "y.py"
+
+
+def test_parse_review_json_skips_a_trailing_object_that_is_not_a_review(review_module):
+    """A later JSON object without a comments list does not replace the answer."""
+    raw = '{"overview": "answer", "comments": []}\n{"tool": "repo_grep", "args": {}}'
+    assert review_module.parse_review_json(raw)["overview"] == "answer"
+
+
+def test_parse_review_json_falls_back_to_an_unshaped_object(review_module):
+    """`comments: null` is still an answer; only a total absence is not."""
+    raw = '{"overview": "unshaped", "comments": null}'
+    assert review_module.parse_review_json(raw)["overview"] == "unshaped"
 
 
 def test_parse_review_json_raises_without_object(review_module):
