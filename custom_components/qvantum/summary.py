@@ -29,7 +29,7 @@ for the published field list.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from aiohttp import web
@@ -50,7 +50,11 @@ from .coordinator import transport_kind
 from .efficiency import SCOP_DELTA_KEYS
 from .heating_curve import measured_age_hours
 from .plant_analytics import HEALTH_COMPONENT_KEYS, eu_label
-from .statistics import INDOOR_METRIC_KEYS
+from .statistics import (
+    INDOOR_METRIC_KEYS,
+    async_statistics_during_period,
+    resolve_statistic_entity_ids,
+)
 
 #: Where the summary can be downloaded while logged in. The browser session
 #: carries the auth, so no token travels in the URL.
@@ -243,7 +247,14 @@ _ENTITY_PREFIXES = (
 #: extrapolated days, because one day can be both (different knots) and the two
 #: counters cannot be added. The pool asked "how often does the end bite" and
 #: had to answer with a rate computed from a double-counting sum.
-SUMMARY_SCHEMA_VERSION = 21
+#: 22: `climate.observed_outdoor_min_c` / `observed_outdoor_max_c` — the outdoor
+#: span the installation actually ran in over the last 30 days, read from the
+#: recorder's hourly statistics for BT1. The existing `outdoor_min_c/max_c` are
+#: the **baseline window's** span (7 days, at baseline learning), which answers a
+#: different question: it was repeatedly read as "the weather this pump has
+#: seen". A pump that later ran at −7 °C still carried a 3…14 °C baseline span,
+#: so the pool could not answer the one comparison its peers needed.
+SUMMARY_SCHEMA_VERSION = 22
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -466,19 +477,79 @@ def device_summary(device: Any) -> dict[str, Any]:
     }
 
 
-def climate_summary(curve: Any) -> dict[str, Any]:
-    """The outdoor range the installation has been observed in, and how much.
+def outdoor_span_from_statistics(
+    statistics: Mapping[str, Any],
+) -> tuple[float | None, float | None]:
+    """Min/max across hourly statistics rows, ignoring missing columns."""
+    lows: list[float] = []
+    highs: list[float] = []
+    if isinstance(statistics, Mapping):
+        for rows in statistics.values():
+            if not isinstance(rows, (list, tuple)):
+                continue
+            for row in rows:
+                if not isinstance(row, Mapping):
+                    continue
+                low = _number(row.get("min"))
+                high = _number(row.get("max"))
+                if low is not None:
+                    lows.append(low)
+                if high is not None:
+                    highs.append(high)
+    return (min(lows) if lows else None, max(highs) if highs else None)
 
-    Both live on the curve **snapshot** (``coordinator.data``): readiness and
-    baseline fields travel with the snapshot, not with the coordinator.
+
+async def observed_outdoor_span(
+    hass: HomeAssistant, device_id: str | None
+) -> tuple[float | None, float | None]:
+    """The BT1 span over the SCOP window, from recorder statistics.
+
+    Degrades to ``(None, None)`` when the recorder, the entity or the columns
+    are unavailable — the export must never fail because analytics are missing.
     """
+    from .efficiency_coordinator import SCOP_WINDOW_DAYS
+
+    try:
+        resolved = resolve_statistic_entity_ids(hass, str(device_id or ""), ("bt1",))
+    except Exception:
+        # A test harness (or a host without an entity registry) has no index;
+        # analytics must degrade, never fail the export.
+        return (None, None)
+    if not resolved:
+        return (None, None)
+    start = dt_util.utcnow() - timedelta(days=SCOP_WINDOW_DAYS)
+    statistics = await async_statistics_during_period(
+        hass, set(resolved.values()), start, types={"min", "max"}
+    )
+    return outdoor_span_from_statistics(statistics)
+
+
+def climate_summary(
+    curve: Any, observed: tuple[float | None, float | None] | None = None
+) -> dict[str, Any]:
+    """The baseline window's span, and the span actually run in.
+
+    The first pair lives on the curve **snapshot** (``coordinator.data``) and is
+    the 7-day window the baseline was learned in. The second comes from the
+    recorder and is passed in by :func:`async_build_summary`; it is the 30-day
+    span the installation actually operated in.
+    """
+    observed_min, observed_max = observed or (None, None)
     snapshot = getattr(curve, "data", None) if curve is not None else None
     if snapshot is None:
-        return {"outdoor_min_c": None, "outdoor_max_c": None, "heating_hours": None}
+        return {
+            "outdoor_min_c": None,
+            "outdoor_max_c": None,
+            "heating_hours": None,
+            "observed_outdoor_min_c": observed_min,
+            "observed_outdoor_max_c": observed_max,
+        }
     return {
         "outdoor_min_c": _number(getattr(snapshot, "baseline_outdoor_min_c", None)),
         "outdoor_max_c": _number(getattr(snapshot, "baseline_outdoor_max_c", None)),
         "heating_hours": _number(getattr(snapshot, "baseline_learned_hours", None)),
+        "observed_outdoor_min_c": observed_min,
+        "observed_outdoor_max_c": observed_max,
     }
 
 
@@ -807,6 +878,7 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
         data = coordinator.data if isinstance(coordinator.data, dict) else {}
         values = data.get("values") if isinstance(data.get("values"), dict) else {}
         efficiency = getattr(runtime, "efficiency_coordinator", None)
+        observed = await observed_outdoor_span(hass, device_id)
         return build_summary(
             version=VERSION,
             transport=transport_kind(coordinator),
@@ -818,6 +890,7 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
             values=values,
             curve=getattr(runtime, "curve_coordinator", None),
             efficiency=getattr(efficiency, "data", None),
+            observed_outdoor=observed,
         )
     return None
 
@@ -858,6 +931,7 @@ def build_summary(
     efficiency: Any = None,
     verdicts: Mapping[str, Any] | None = None,
     generated_on: str | None = None,
+    observed_outdoor: tuple[float | None, float | None] | None = None,
 ) -> dict[str, Any]:
     """Assemble the exportable summary.
 
@@ -872,7 +946,7 @@ def build_summary(
         "transport": transport,
         "device": device_summary(device),
         "plant": plant_summary(values or {}),
-        "climate": climate_summary(curve),
+        "climate": climate_summary(curve, observed_outdoor),
         "curve": curve_summary(curve),
         "counters": counters_summary(curve),
         "fitted": fitted_summary(efficiency),

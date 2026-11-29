@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp.test_utils import make_mocked_request
@@ -30,6 +30,8 @@ from custom_components.qvantum.summary import (
     device_metadata,
     device_summary,
     fitted_summary,
+    observed_outdoor_span,
+    outdoor_span_from_statistics,
     plant_summary,
 )
 
@@ -421,6 +423,8 @@ def test_summary_degrades_without_a_curve_or_efficiency() -> None:
         "outdoor_min_c": None,
         "outdoor_max_c": None,
         "heating_hours": None,
+        "observed_outdoor_min_c": None,
+        "observed_outdoor_max_c": None,
     }
     assert set(payload["fitted"]) == set(FITTED_EFFICIENCY_KEYS)
     assert all(value is None for value in payload["fitted"].values())
@@ -493,7 +497,58 @@ def test_climate_comes_from_the_curve_snapshot() -> None:
         "outdoor_min_c": 3.4,
         "outdoor_max_c": 14.1,
         "heating_hours": 148,
+        "observed_outdoor_min_c": None,
+        "observed_outdoor_max_c": None,
     }
+
+
+def test_the_observed_outdoor_span_reads_the_statistics_columns() -> None:
+    stats = {
+        "sensor.bt1": [
+            {"min": -7.2, "max": 4.1},
+            {"min": -3.0, "max": 9.5},
+        ],
+        "sensor.other": [{"min": None, "max": None}],
+    }
+    assert outdoor_span_from_statistics(stats) == (-7.2, 9.5)
+    assert outdoor_span_from_statistics({}) == (None, None)
+
+
+async def test_observed_outdoor_span_reads_bt1_over_the_scop_window() -> None:
+    statistics = {"sensor.bt1": [{"min": -7.2, "max": 12.4}]}
+    with (
+        patch(
+            "custom_components.qvantum.summary.resolve_statistic_entity_ids",
+            return_value={"bt1": "sensor.bt1"},
+        ) as resolve,
+        patch(
+            "custom_components.qvantum.summary.async_statistics_during_period",
+            new=AsyncMock(return_value=statistics),
+        ) as fetch,
+    ):
+        span = await observed_outdoor_span(MagicMock(), "hpid")
+
+    assert span == (-7.2, 12.4)
+    resolve.assert_called_once()
+    ids, start = fetch.call_args.args[1], fetch.call_args.args[2]
+    assert ids == {"sensor.bt1"}
+    assert dt_util.utcnow() - start >= timedelta(days=29, hours=23)
+    assert fetch.call_args.kwargs["types"] == {"min", "max"}
+
+
+async def test_observed_outdoor_span_degrades_without_a_registry() -> None:
+    with patch(
+        "custom_components.qvantum.summary.resolve_statistic_entity_ids",
+        side_effect=RuntimeError("no registry"),
+    ):
+        assert await observed_outdoor_span(MagicMock(), "hpid") == (None, None)
+
+
+def test_climate_carries_the_observed_span_when_given() -> None:
+    """The 30-day span actually run in travels beside the baseline window."""
+    payload = build(observed_outdoor=(-7.2, 12.4))
+    assert payload["climate"]["observed_outdoor_min_c"] == -7.2
+    assert payload["climate"]["observed_outdoor_max_c"] == 12.4
 
 
 def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
