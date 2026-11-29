@@ -12,14 +12,15 @@ name: PR labels
 # had to be applied by hand before the PR reached the draft.
 #
 # The safety of `pull_request_target` here rests on this workflow doing exactly
-# one thing: reading the pull request's **title** from the event payload and
-# calling `addLabels`. It checks nothing out, executes no file from the
-# pull request and holds no secret. Do **not** add `actions/checkout`, a script
-# or a secret to it — running code from the pull request under this trigger is
-# what makes `pull_request_target` a vulnerability (the token it gets is
-# writable, and the fork's author controls the tree). `pull_request_target`
-# always runs the default branch's copy of this file, so a fork cannot change
-# what runs here.
+# one thing: reading the pull request's **title** and **labels** from the event
+# payload and reconciling the three labels it owns (`addLabels`, and
+# `removeLabel` for the ones the title no longer implies). It checks nothing out,
+# executes no file from the pull request and holds no secret. Do **not** add
+# `actions/checkout`, a script or a secret to it — running code from the pull
+# request under this trigger is what makes `pull_request_target` a
+# vulnerability (the token it gets is writable, and the fork's author controls
+# the tree). `pull_request_target` always runs the default branch's copy of this
+# file, so a fork cannot change what runs here.
 on:
   pull_request_target:
     types: [opened, reopened, edited, synchronize]
@@ -42,11 +43,30 @@ jobs:
             const number = context.payload.pull_request.number;
             // `!` is part of a conventional breaking-change subject:
             // `feat!:`, `fix(scope)!:` — the scope form already matches on `(`.
+            //
+            // A `ci` scope is tooling, not product, so every type under it is a
+            // chore: `feat(ci):` must not reach "New features" in the release
+            // notes. A scope list that also names a product area
+            // (`feat(ci,modbus)`) does touch the product and keeps its type.
+            const scopes = (/^[a-z]+\(([^)]*)\)/i.exec(title)?.[1] ?? "")
+              .toLowerCase()
+              .split(",")
+              .map((scope) => scope.trim())
+              .filter(Boolean);
+            const toolingOnly = scopes.length > 0 && scopes.every((scope) => scope === "ci");
             let label = null;
-            if (/^fix[\s(:!]/i.test(title))   label = 'bug';
-            else if (/^feat[\s(:!]/i.test(title)) label = 'enhancement';
-            else if (/^(chore|docs|refactor|test|ci)[\s(:!]/i.test(title)) label = 'chore';
+            if (toolingOnly) label = "chore";
+            else if (/^fix[\s(:!]/i.test(title)) label = "bug";
+            else if (/^feat[\s(:!]/i.test(title)) label = "enhancement";
+            else if (/^(chore|docs|refactor|test|ci)[\s(:!]/i.test(title)) label = "chore";
             if (!label) return;
+            // The label is derived from the title, so a renamed title has to move
+            // it: `addLabels` alone leaves a correction in place only until the
+            // next push (measured on #597, 2026-11-29: the bot re-added
+            // `enhancement` four minutes after the owner had moved the PR to
+            // `chore`). Only these three labels are owned here — removing one the
+            // workflow did not set is how a manual label gets lost.
+            const owned = ["bug", "enhancement", "chore"].filter((name) => name !== label);
             try {
               await github.rest.issues.addLabels({
                 owner: context.repo.owner,
@@ -54,6 +74,17 @@ jobs:
                 issue_number: number,
                 labels: [label],
               });
+              for (const name of owned) {
+                if (!(context.payload.pull_request.labels ?? []).some((existing) => existing.name === name)) {
+                  continue;
+                }
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: number,
+                  name,
+                });
+              }
             } catch (err) {
               const status = err.status || err.response?.status;
               if (status === 403) {

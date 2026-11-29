@@ -324,7 +324,12 @@ PR body:
 The `## Summary` feeds the per-release changelog (bullets expanded one by one
 into `docs/releases/<tag>.md`), so write it in user-facing language; `## Test
 plan` is ignored. End the body with `Closes #<n>` when the PR resolves an issue.
-Labels `bug` / `enhancement` / `chore` feed release-drafter.
+Labels `bug` / `enhancement` / `chore` feed release-drafter, and
+`.github/workflows/pr-labels.yml` derives one of them from the PR title:
+`fix:` → `bug`, `feat:` → `enhancement`, any other type → `chore` — and a
+**`ci` scope is a chore whatever the type** (`feat(ci):` is tooling, not a
+feature). Retitling a PR moves the label both ways, because the workflow
+reconciles the three labels it owns instead of only adding one.
 
 ### Documentation is part of the change (and is checked)
 
