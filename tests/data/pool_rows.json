@@ -768,7 +768,15 @@
    "firmware": "2026.10.4",
    "hardware": "2.1",
    "manufacturer": "Qvantum",
-   "model": "QE-6"
+   "model": "QE-6",
+   "family": null,
+   "capabilities": {
+    "air_side": false,
+    "ventilation": false,
+    "fan": false,
+    "compressor_units": 0,
+    "brine": false
+   }
   },
   "fitted": {
    "aux_heat_share": null,
