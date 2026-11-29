@@ -24,7 +24,9 @@ rules appended to it are instructions.
 
 ## Tools
 
-Five read-only tools, all confined to the checkout, none able to run a command:
+Five read-only tools, all confined to the checkout. None can run an arbitrary
+command: `repo_tags` and `repo_at_ref` spawn only `git`, always with a validated
+argument array (never a shell).
 
 - `repo_grep` — regex search across the checkout, one match per line.
 - `repo_read` — read a file with line numbers; `pattern` keeps only matching
