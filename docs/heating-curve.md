@@ -1339,6 +1339,12 @@ use `/local/qvantum-curve-card.js` as the resource URL.
   a pre-activation question and is not assessed there (`blocker: active`), so
   the chip would read "not assessed" every day without ever carrying
   information.
+  **A user-defined pump with the curve off frames the card** in the warning
+  colour and adds a notice above the chart: the pump runs a table the
+  integration did not author while the module is not writing, so the deviation
+  is *our baseline minus their table*, not a readiness verdict. The Pump chip
+  turns `warn` instead of green in that state; `active` (our table) stays green
+  and the shadow-on-Auto case stays neutral.
 - **Term chips** — outdoor, night/day, solar, load, trims and total, all in K
   (they are temperature *differences*, not absolute temperatures). The trims
   chip shows the trim **in force** at the current outdoor temperature, not the

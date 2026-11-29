@@ -94,6 +94,9 @@ const STRINGS = {
     blocker: "blocker",
     pumpUser: "Pump: User defined",
     pumpAuto: "Pump: Auto",
+    userCurveNote:
+      "The pump runs a user-defined table and the integration is not writing — " +
+      "this compares our baseline with your table, not a readiness verdict.",
     clamped: "Clamped to supply limits",
     capped: "Indoor cap",
     trust: "Solar trust",
@@ -134,8 +137,11 @@ const STRINGS = {
     notReady: "Inte redo",
     noData: "Ingen data",
     blocker: "blockerare",
-    pumpUser: "Pump: User defined",
+    pumpUser: "Pump: egen tabell",
     pumpAuto: "Pump: Auto",
+    userCurveNote:
+      "Pumpen kör en egen tabell och integrationen styr inte — jämförelsen är " +
+      "vår baslinje mot din tabell, inte ett readiness-omdöme.",
     clamped: "Klämd mot gränser",
     capped: "Inomhustak",
     trust: "Sol-tilltro",
@@ -433,6 +439,13 @@ class QvantumCurveCard extends HTMLElement {
     }
 
     const model = this._collect(map);
+    // The pump runs a table the integration did not author *and* the module is
+    // not writing: the deviation is our baseline minus their table, so it must
+    // not read like any other shadow card. Active means the table is ours.
+    // `shadow` reads false when the deviation entity is missing or has not
+    // published yet — absence is not evidence, so gate on a known sensor.
+    const userCurveOff =
+      !model.active && !model.shadow && model.known.deviation;
     const chart = model.pointCount
       ? this._svg(model)
       : `<div class="pad muted waiting">${esc(t.waiting)}${
@@ -443,12 +456,17 @@ class QvantumCurveCard extends HTMLElement {
 
     root.innerHTML = `
       <style>${this._style()}</style>
-      <ha-card>
+      <ha-card${userCurveOff ? ' class="user-curve"' : ""}>
         <div class="content">
           <div class="header">
             <div class="title">${esc(this._config.title)}</div>
             ${this._legend(model, t)}
           </div>
+          ${
+            userCurveOff
+              ? `<div class="user-curve-note">${esc(t.userCurveNote)}</div>`
+              : ""
+          }
           ${chart}
           ${this._status(model, t)}
           ${this._terms(model, t)}
@@ -592,6 +610,17 @@ class QvantumCurveCard extends HTMLElement {
       .pad { padding: 24px 16px; }
       .muted { color: var(--secondary-text-color); }
       .waiting, .notfound { text-align: center; }
+      ha-card.user-curve {
+        border: 1px solid var(--warning-color, #fbbf24);
+        box-shadow: inset 0 0 0 1px var(--warning-color, #fbbf24);
+      }
+      .user-curve-note {
+        margin: 0 0 8px; padding: 6px 10px; border-radius: 8px;
+        border-left: 3px solid var(--warning-color, #fbbf24);
+        background: rgba(251, 191, 36, 0.14);
+        color: var(--primary-text-color);
+        font-size: 0.8rem; line-height: 1.35;
+      }
       .header {
         display: flex; align-items: baseline; justify-content: space-between;
         flex-wrap: wrap; gap: 6px 16px; margin-bottom: 6px;
@@ -871,9 +900,9 @@ class QvantumCurveCard extends HTMLElement {
         );
       }
       chips.push(
-        `<span class="chip ${model.shadow ? "" : "ok"}">${esc(
-          model.shadow ? t.pumpAuto : t.pumpUser,
-        )}</span>`,
+        `<span class="chip ${
+          model.active ? "ok" : model.shadow ? "" : "warn"
+        }">${esc(model.shadow ? t.pumpAuto : t.pumpUser)}</span>`,
       );
     }
     if (model.known.adjustment && model.adjustment.clamped)
