@@ -254,6 +254,14 @@ _ENTITY_PREFIXES = (
 #: different question: it was repeatedly read as "the weather this pump has
 #: seen". A pump that later ran at −7 °C still carried a 3…14 °C baseline span,
 #: so the pool could not answer the one comparison its peers needed.
+#: v22 also carries `device.family` and `device.capabilities`. Modbus reports no
+#: model string, so half the pool had `model: null`; the family can be inferred
+#: from the metrics the pump **answered** (compressor units → QG, ventilation
+#: filter/selector → QE, air-side sensors but neither → QA). The capabilities
+#: travel beside the guess so the pool can weigh the evidence, and the field is
+#: null rather than guessed when nothing distinguishes the families. The size in
+#: the model name (QE-4/QE-6, QA-9/QA-15, QG-14) is nominal heating output, not a
+#: sensor reading, and is not inferred. Additive.
 SUMMARY_SCHEMA_VERSION = 22
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -465,15 +473,56 @@ def _display_firmware(sw_version: object) -> str | None:
     return text.split("/", 1)[0] or None
 
 
-def device_summary(device: Any) -> dict[str, Any]:
+#: Metric keys that identify a hardware family when the model string is absent.
+#: The per-compressor-unit block and the brine pump exist on the ground-source
+#: units; the ventilation filter/selector is the exhaust-air side; an air-source
+#: fan without ventilation is the air/water family. BT14/BT15 are deliberately
+#: **not** family evidence: they are evaporator air on QE/QA but ground-source
+#: water on QG, and the two-unit block is optional on a single-unit QG.
+def device_capabilities(
+    values: Mapping[str, Any] | None,
+) -> tuple[str | None, dict[str, Any]]:
+    """Family inferred from the answered metrics, plus the evidence behind it."""
+    keys = {str(key) for key in values} if isinstance(values, Mapping) else set()
+    units = [
+        prefix for prefix in ("ep10_", "ep11_") if any(key.startswith(prefix) for key in keys)
+    ]
+    capabilities = {
+        "air_side": any(key in keys for key in ("bt14", "bt15")),
+        "ventilation": any(
+            key in keys
+            for key in ("ventilation_filter_time_left", "fanspeedselector", "fan_speed_2")
+        ),
+        "fan": "fanrpm" in keys,
+        "compressor_units": len(units),
+        "brine": any(key.endswith("brine_pump") for key in keys),
+    }
+    if units or capabilities["brine"]:
+        family = "QG"
+    elif capabilities["ventilation"]:
+        family = "QE"
+    elif capabilities["fan"]:
+        family = "QA"
+    else:
+        family = None
+    return family, capabilities
+
+
+def device_summary(device: Any, values: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Manufacturer/model/firmware — device metadata, never user data."""
-    if device is None:
-        return {"manufacturer": None, "model": None, "firmware": None, "hardware": None}
+    family, capabilities = device_capabilities(values)
+    model = _short_string(getattr(device, "model", None)) if device is not None else None
+    if model:
+        prefix = model.split("-", 1)[0]
+        if prefix in ("QE", "QA", "QH", "QG"):
+            family = prefix
     return {
-        "manufacturer": _short_string(getattr(device, "manufacturer", None)),
-        "model": _short_string(getattr(device, "model", None)),
-        "firmware": _display_firmware(getattr(device, "sw_version", None)),
-        "hardware": _short_string(getattr(device, "hw_version", None)),
+        "manufacturer": _short_string(getattr(device, "manufacturer", None)) if device is not None else None,
+        "model": model,
+        "firmware": _display_firmware(getattr(device, "sw_version", None)) if device is not None else None,
+        "hardware": _short_string(getattr(device, "hw_version", None)) if device is not None else None,
+        "family": family,
+        "capabilities": capabilities,
     }
 
 
@@ -944,7 +993,7 @@ def build_summary(
         "integration_version": _short_string(version) or version,
         "generated_on": generated_on or date.today().isoformat(),
         "transport": transport,
-        "device": device_summary(device),
+        "device": device_summary(device, values or {}),
         "plant": plant_summary(values or {}),
         "climate": climate_summary(curve, observed_outdoor),
         "curve": curve_summary(curve),

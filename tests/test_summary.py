@@ -27,6 +27,7 @@ from custom_components.qvantum.summary import (
     build_summary,
     counters_summary as summary_counters_summary,
     curve_summary,
+    device_capabilities,
     device_metadata,
     device_summary,
     fitted_summary,
@@ -620,6 +621,8 @@ def test_device_metadata_keeps_names_and_versions() -> None:
     # Version strings contain dots; the guard must not reject them.
     assert summary["firmware"] == "2026.10.4"
     assert summary["hardware"] is None
+    # The model string wins over the metric inference.
+    assert summary["family"] == "QE"
 
 
 def test_device_metadata_scopes_the_lookup_to_the_entry() -> None:
@@ -647,13 +650,50 @@ def test_device_metadata_survives_a_stripped_harness() -> None:
 
 
 def test_device_summary_without_a_device() -> None:
-    assert set(device_summary(None)) == {
+    summary = device_summary(None)
+    assert set(summary) == {
         "manufacturer",
         "model",
         "firmware",
         "hardware",
+        "family",
+        "capabilities",
     }
-    assert all(value is None for value in device_summary(None).values())
+    assert all(summary[key] is None for key in ("manufacturer", "model", "firmware", "hardware", "family"))
+    assert summary["capabilities"] == {
+        "air_side": False,
+        "ventilation": False,
+        "fan": False,
+        "compressor_units": 0,
+        "brine": False,
+    }
+
+
+def test_family_is_inferred_from_the_answered_metrics() -> None:
+    """Modbus reports no model; the register inventory is the evidence."""
+    assert device_capabilities({})[0] is None
+    assert device_capabilities({"ep10_compressor_rpm": 3000})[0] == "QG"
+    # Two units is the QG-14 block; one is the smaller ground-source model.
+    assert device_capabilities({"ep10_compressor_rpm": 1, "ep11_compressor_rpm": 1})[1]["compressor_units"] == 2
+    assert device_capabilities({"ventilation_filter_time_left": 100})[0] == "QE"
+    # BT14/BT15 alone are not family evidence: air on QE/QA, water on QG.
+    family, capabilities = device_capabilities({"bt14": 5.0})
+    assert family is None
+    assert capabilities["air_side"] is True
+    # An air-source fan without ventilation is the air/water family.
+    assert device_capabilities({"bt14": 5.0, "bt15": 20.0, "fanrpm": 700})[0] == "QA"
+    # A brine pump is ground-source even when the two-unit span is absent.
+    assert device_capabilities({"brine_pump": 1})[0] == "QG"
+
+
+def test_the_evidence_travels_beside_the_family() -> None:
+    summary = device_summary(
+        SimpleNamespace(model=None, manufacturer="Qvantum", sw_version=None, hw_version=None),
+        {"ventilation_filter_time_left": 1, "fanrpm": 700, "bt14": 5.0},
+    )
+    assert summary["family"] == "QE"
+    assert summary["capabilities"]["ventilation"] is True
+    assert summary["capabilities"]["fan"] is True
 
 
 def test_free_text_is_rejected_by_the_character_whitelist() -> None:
