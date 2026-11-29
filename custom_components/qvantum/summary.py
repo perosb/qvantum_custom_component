@@ -474,9 +474,11 @@ def _display_firmware(sw_version: object) -> str | None:
 
 
 #: Metric keys that identify a hardware family when the model string is absent.
-#: The per-compressor-unit block exists on the ground-source units; the
-#: ventilation filter/selector is the exhaust-air side; BT14/BT15 are the air-side
-#: sensors both air families share.
+#: The per-compressor-unit block and the brine pump exist on the ground-source
+#: units; the ventilation filter/selector is the exhaust-air side; an air-source
+#: fan without ventilation is the air/water family. BT14/BT15 are deliberately
+#: **not** family evidence: they are evaporator air on QE/QA but ground-source
+#: water on QG, and the two-unit block is optional on a single-unit QG.
 def device_capabilities(
     values: Mapping[str, Any] | None,
 ) -> tuple[str | None, dict[str, Any]]:
@@ -493,13 +495,13 @@ def device_capabilities(
         ),
         "fan": "fanrpm" in keys,
         "compressor_units": len(units),
-        "brine": any(key.endswith("_brine_pump") for key in keys),
+        "brine": any(key.endswith("brine_pump") for key in keys),
     }
-    if units:
+    if units or capabilities["brine"]:
         family = "QG"
     elif capabilities["ventilation"]:
         family = "QE"
-    elif capabilities["air_side"]:
+    elif capabilities["fan"]:
         family = "QA"
     else:
         family = None

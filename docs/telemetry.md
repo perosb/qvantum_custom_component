@@ -184,10 +184,14 @@ is not the same as "no span"; both transports read the same recorder series.
 v22 also carries `device.family` and `device.capabilities`: half the pool is
 Modbus, where the pump reports serial and firmware but **no model string**. The
 family is inferred from the metrics the pump answered — the per-compressor-unit
-block (EP10/EP11) means QG, the ventilation filter/selector means QE, air-side
-sensors without either mean the air-source family — and `capabilities` carries
+block (EP10/EP11) or a brine pump means QG, the ventilation filter/selector
+means QE, an air-side fan without ventilation means the air/water family — and
+`capabilities` carries
 the evidence (`air_side`, `ventilation`, `fan`, `compressor_units`, `brine`) so
 the pool can weigh the guess. `family` is `null` when nothing distinguishes it.
+`air_side` is descriptive only: BT14/BT15 are evaporator air on QE/QA but
+ground-source water on QG, and the two-unit block is optional on a single-unit
+QG, so neither may decide the family.
 The number in the model name is nominal heating output, not a sensor reading, and
 is deliberately **not** inferred.
 

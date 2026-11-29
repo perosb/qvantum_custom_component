@@ -676,13 +676,14 @@ def test_family_is_inferred_from_the_answered_metrics() -> None:
     # Two units is the QG-14 block; one is the smaller ground-source model.
     assert device_capabilities({"ep10_compressor_rpm": 1, "ep11_compressor_rpm": 1})[1]["compressor_units"] == 2
     assert device_capabilities({"ventilation_filter_time_left": 100})[0] == "QE"
-    # Air-side without the ventilation block is the air-source family (QA/QH
-    # share the design); a QE whose ventilation metrics were never polled would
-    # land here, which is why the evidence travels with the guess.
+    # BT14/BT15 alone are not family evidence: air on QE/QA, water on QG.
     family, capabilities = device_capabilities({"bt14": 5.0})
-    assert family == "QA"
+    assert family is None
     assert capabilities["air_side"] is True
-    assert capabilities["ventilation"] is False
+    # An air-source fan without ventilation is the air/water family.
+    assert device_capabilities({"bt14": 5.0, "bt15": 20.0, "fanrpm": 700})[0] == "QA"
+    # A brine pump is ground-source even when the two-unit span is absent.
+    assert device_capabilities({"brine_pump": 1})[0] == "QG"
 
 
 def test_the_evidence_travels_beside_the_family() -> None:
