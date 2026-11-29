@@ -137,11 +137,11 @@ const STRINGS = {
     notReady: "Inte redo",
     noData: "Ingen data",
     blocker: "blockerare",
-    pumpUser: "Pump: User defined",
+    pumpUser: "Pump: egen tabell",
     pumpAuto: "Pump: Auto",
     userCurveNote:
-      "The pump runs a user-defined table and the integration is not writing — " +
-      "this compares our baseline with your table, not a readiness verdict.",
+      "Pumpen kör en egen tabell och integrationen styr inte — jämförelsen är " +
+      "vår baslinje mot din tabell, inte ett readiness-omdöme.",
     clamped: "Klämd mot gränser",
     capped: "Inomhustak",
     trust: "Sol-tilltro",
