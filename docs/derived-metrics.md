@@ -99,10 +99,11 @@ Both are documented with their measurements in
 
 ## The heating COP window
 
-`cop_heating` is one rolling hour (`COP_WINDOW_SECONDS`) of counter deltas, and it
-publishes only when the window holds **both** 1.0 kWh of electrical input
-(`COP_MIN_HEATING_ELECTRICAL_KWH`) and 1.0 kWh of delivered heat
-(`COP_MIN_THERMAL_KWH`).
+`cop_heating` is one rolling hour (`COP_WINDOW_SECONDS`, stretched up to
+`COP_WINDOW_MAX_SECONDS` when an hour cannot clear its floors) of counter
+deltas, and it publishes only when the window holds **both** 1.0 kWh of
+electrical input (`COP_MIN_HEATING_ELECTRICAL_KWH`) and 1.0 kWh of delivered
+heat (`COP_MIN_THERMAL_KWH`).
 
 **When an hour cannot clear the floors, the window is stretched — not the
 figure held.** The search starts at the one-hour window and walks back through
@@ -336,9 +337,11 @@ fix by three months and leave it `null` on every installation younger than that.
 ## `cop_heating`
 
 A rolling one-hour window of counter deltas over **heating-mode electrical
-only**. There is no short-window system COP: `heatingenergy` is space-heating
-output while `dhwenergy` meters the DHW *draw* on the secondary side, so the two
-cannot be combined into one ratio.
+only**, stretched up to three hours (`COP_WINDOW_MAX_SECONDS`) when an hour
+cannot clear the quantisation floors — see *The heating COP window* above for
+the measurement behind it. There is no short-window system COP:
+`heatingenergy` is space-heating output while `dhwenergy` meters the DHW *draw*
+on the secondary side, so the two cannot be combined into one ratio.
 
 ## `cop_dhw`
 
