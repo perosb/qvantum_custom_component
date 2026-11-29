@@ -26,7 +26,7 @@ from test_summary import build, curve_coordinator
 from custom_components.qvantum.summary import SUMMARY_SCHEMA_VERSION
 
 FIXTURE = Path(__file__).parent / "data" / "pool_rows.json"
-BLOCKS = ("plant", "fitted", "curve", "counters", "climate")
+BLOCKS = ("device", "plant", "fitted", "curve", "counters", "climate")
 
 
 def _rows() -> dict[str, dict]:
@@ -76,6 +76,12 @@ def test_the_current_row_matches_what_the_code_exports():
             f"{block} differs between the v{SUMMARY_SCHEMA_VERSION} fixture and "
             "the export; regenerate tests/data/pool_rows.json"
         )
+
+    # The device block is deterministic for the builder and now carries the
+    # family inference, so compare it by value: a key-set comparison let
+    # ``family: null`` sit beside a QE-6 model (which must infer QE) in v22.
+    # The other blocks hold live measurements and are compared by shape only.
+    assert stored["device"] == live["device"]
 
 
 @pytest.mark.parametrize("version", sorted(_rows()))
