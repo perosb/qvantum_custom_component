@@ -769,10 +769,10 @@
    "hardware": "2.1",
    "manufacturer": "Qvantum",
    "model": "QE-6",
-   "family": null,
+   "family": "QE",
    "capabilities": {
     "air_side": false,
-    "ventilation": false,
+    "ventilation": true,
     "fan": false,
     "compressor_units": 0,
     "brine": false
