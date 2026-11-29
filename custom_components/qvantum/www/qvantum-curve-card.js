@@ -442,7 +442,10 @@ class QvantumCurveCard extends HTMLElement {
     // The pump runs a table the integration did not author *and* the module is
     // not writing: the deviation is our baseline minus their table, so it must
     // not read like any other shadow card. Active means the table is ours.
-    const userCurveOff = !model.active && !model.shadow;
+    // `shadow` reads false when the deviation entity is missing or has not
+    // published yet — absence is not evidence, so gate on a known sensor.
+    const userCurveOff =
+      !model.active && !model.shadow && model.known.deviation;
     const chart = model.pointCount
       ? this._svg(model)
       : `<div class="pad muted waiting">${esc(t.waiting)}${
