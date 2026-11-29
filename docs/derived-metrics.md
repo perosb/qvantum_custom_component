@@ -262,6 +262,17 @@ Missing components are excluded and the remaining weights renormalise, so
 means no letter rather than a fabricated F. Letters: A ≥ 0.85, B ≥ 0.7,
 C ≥ 0.55, D ≥ 0.4, else F.
 
+**A counter that did not move is zero, not missing.** The four counters are
+aligned to their common span; a flat series — the element heater never fired, or
+no DHW was drawn — contributes **0 kWh**, so the ratio is still
+`(heating + DHW) / (compressor + element)` with the zero in place. Only a series
+with no rows, or a window made solely of downward steps (a restored recorder),
+leaves the figure unknown. Treating a flat counter as missing nulled
+`scop_total`, `aux_heat_share` and the health letter for every installation that
+had not used the element in 30 days: measured on a QA-15 whose earlier row
+carried SCOP 3.40 with `aux_heat_share: 0.0`, while the row after the alignment
+change carried `null` for both at `scop_coverage_days` 29.8.
+
 **Which window the letter measures.** SCOP enters as the **30-day**
 `scop_total`, while the 2.0–5.0 range it is scored against is the *seasonal*
 air-source one. The two are deliberately not matched: matching them would mean

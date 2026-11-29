@@ -267,6 +267,27 @@ def _cumulative_series(rows: list[Any]) -> list[tuple[int, float]]:
     return _stat_series(rows, "sum")
 
 
+def _segments_total(window: list[tuple[int, float]]) -> tuple[float, bool]:
+    """Sum the positive steps of a cumulative series, and note a downward one.
+
+    A cumulative counter that does not move in the window consumed **zero**, not
+    "unknown": ``(0.0, False)``. A window whose only steps go backwards is a
+    discontinuity with no measured consumption to add — the caller decides
+    whether that is missing (``None``) rather than zero, which is why the
+    downward flag is returned instead of folded into the total.
+    """
+    total = 0.0
+    saw_negative = False
+    # Consecutive pairs: the two sides differ by one by construction.
+    for (_, before), (_, after) in zip(window, window[1:], strict=False):
+        step = after - before
+        if step > 0.0:
+            total += step
+        elif step < 0.0:
+            saw_negative = True
+    return total, saw_negative
+
+
 def _window_delta(
     points: list[tuple[int, float]], now_ts: float, days: int
 ) -> tuple[float | None, float]:
@@ -280,23 +301,20 @@ def _window_delta(
     ``scop_total``, the aux share, the duty cycle and the health grade for the
     whole 30-day window, so the segments are summed instead: the restore itself
     consumes nothing, and a negative step is a discontinuity rather than
-    consumption. ``None`` when fewer than two hours fall in the window or no
-    segment is positive.
+    consumption. A flat series is **zero** consumption, not a missing counter;
+    ``None`` only when fewer than two hours fall in the window, or when every
+    step goes backwards (a window made only of resets) and no consumption can
+    be measured.
     """
     cutoff = now_ts - days * 86400.0
     window = [(ts, total) for ts, total in points if ts >= cutoff]
     coverage_days = len(window) / 24.0
     if len(window) < 2:
         return None, coverage_days
-    total = 0.0
-    # Consecutive pairs: the two sides differ by one by construction.
-    for (_, before), (_, after) in zip(window, window[1:], strict=False):
-        step = after - before
-        if step > 0.0:
-            total += step
-    if total <= 0.0:
-        return None, coverage_days
-    return total, coverage_days
+    total, saw_negative = _segments_total(window)
+    if total > 0.0:
+        return total, coverage_days
+    return (None if saw_negative else 0.0), coverage_days
 
 
 def _span_delta(
@@ -305,20 +323,17 @@ def _span_delta(
     """Summed cumulative delta inside ``[start_ts, end_ts]``, and its row count.
 
     The same segment rule as :func:`_window_delta`, but over an explicit span so
-    several counters can be measured over the *same* interval. ``None`` when the
-    span holds fewer than two rows or no positive segment.
+    several counters can be measured over the *same* interval. A flat series is
+    zero consumption, not a missing counter; ``None`` only when the span holds
+    fewer than two rows, or when every step goes backwards.
     """
     window = [(ts, total) for ts, total in points if start_ts <= ts <= end_ts]
     if len(window) < 2:
         return None, len(window)
-    total = 0.0
-    for (_, before), (_, after) in zip(window, window[1:], strict=False):
-        step = after - before
-        if step > 0.0:
-            total += step
-    if total <= 0.0:
-        return None, len(window)
-    return total, len(window)
+    total, saw_negative = _segments_total(window)
+    if total > 0.0:
+        return total, len(window)
+    return (None if saw_negative else 0.0), len(window)
 
 
 def _aligned_window(

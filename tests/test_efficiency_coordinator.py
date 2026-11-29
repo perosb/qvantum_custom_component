@@ -144,6 +144,8 @@ class TestWindowDelta:
         assert deltas["heatingenergy"] == pytest.approx(2.0)
         assert deltas["dhwenergy"] == pytest.approx(2.0)
         assert deltas["compressorenergy"] == pytest.approx(1.0)
+        # A flat auxiliary counter is 0 kWh in the common span, not missing.
+        assert deltas["additionalenergy"] == 0.0
         assert coverage == pytest.approx(3 / 24)
 
     def test_a_counter_with_no_window_fails_the_whole_window(self):
@@ -163,6 +165,43 @@ class TestWindowDelta:
         rows = [(0, 5.0), (now_ts, 1.0)]
         delta, _ = _window_delta(rows, now_ts, 30)
         assert delta is None
+
+    def test_a_flat_counter_is_zero_not_missing(self):
+        """No movement is a measured zero, not a counter that failed to report.
+
+        The element heater can stay off for a whole 30-day window; its cumulative
+        counter is then flat, and treating that as missing blanked SCOP, the aux
+        share and the health grade for the entire window (seen on a QA-15 whose
+        older rows carried SCOP 3.4 and ``aux_heat_share: 0.0``).
+        """
+        now_ts = 10 * 3600
+        rows = [(index * 3600, 5.0) for index in range(4)]
+
+        assert _window_delta(rows, now_ts, 30) == (0.0, 4 / 24)
+
+        delta, count = ec._span_delta(rows, 0, 3 * 3600)
+        assert delta == 0.0
+        assert count == 4
+
+    def test_flat_aux_counter_still_yields_scop(self):
+        now_ts = 10 * 3600
+        counts = {
+            "heatingenergy": [(index * 3600, 100.0 + index) for index in range(10)],
+            "dhwenergy": [(index * 3600, 50.0 + index) for index in range(10)],
+            "compressorenergy": [(index * 3600, 40.0 + index / 2) for index in range(10)],
+            "additionalenergy": [(index * 3600, 10.0) for index in range(10)],
+        }
+
+        deltas, coverage = ec.QvantumEfficiencyCoordinator._window(counts, now_ts, 30)
+
+        assert deltas["additionalenergy"] == 0.0
+        assert coverage == pytest.approx(10 / 24)
+        assert ec.scop_from_counters(
+            deltas["heatingenergy"],
+            deltas["dhwenergy"],
+            deltas["compressorenergy"],
+            deltas["additionalenergy"],
+        ) == pytest.approx(4.0)  # (9 + 9) / (4.5 + 0)
 
 
 class TestComputeSnapshot:
@@ -219,6 +258,37 @@ class TestComputeSnapshot:
             snapshot.scop_compressor_kwh + snapshot.scop_additional_kwh
         ) == pytest.approx(snapshot.scop_total)
         assert stats.await_args.kwargs["types"] == {"sum", "mean"}
+
+    async def test_a_flat_aux_counter_does_not_blank_the_scop(self):
+        """The element heater may stay off for the whole window."""
+        coordinator = make_coordinator()
+        rows = {
+            "sensor.heatingenergy": _hourly_rows(200.0),
+            "sensor.dhwenergy": _hourly_rows(100.0),
+            "sensor.compressorenergy": _hourly_rows(60.0),
+            "sensor.additionalenergy": _hourly_rows(0.0),
+        }
+        with (
+            patch.object(
+                ec,
+                "resolve_statistic_entity_ids",
+                return_value={
+                    "heatingenergy": "sensor.heatingenergy",
+                    "dhwenergy": "sensor.dhwenergy",
+                    "compressorenergy": "sensor.compressorenergy",
+                    "additionalenergy": "sensor.additionalenergy",
+                },
+            ),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.scop_total == pytest.approx(5.0)
+        assert snapshot.aux_heat_share == pytest.approx(0.0)
+        assert snapshot.scop_additional_kwh == pytest.approx(0.0)
+        assert snapshot.efficiency_health_coverage == pytest.approx(0.75)
 
     async def test_short_history_yields_no_values(self):
         coordinator = make_coordinator()
