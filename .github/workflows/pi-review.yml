@@ -176,11 +176,11 @@ jobs:
           # Explicit ids, not the `~…-latest` aliases: an alias resolves to a
           # dated snapshot that moves under us, and one pi upgrade made an
           # alias reject the mid-conversation reasoning update (measured
-          # 2026-11-21 on z-ai/glm-5.3-flash). Both ids are catalogued on
+          # 2026-11-21 on z-ai/glm-5.3-flash). Catalogued on
           # `opencode-go` with `low`/`high`/`max` in their thinking map, so the
           # `--thinking high` below reaches the provider instead of being
           # dropped.
-          PI_MODEL: ${{ steps.changed.outputs.review_additions > 250 && 'opencode-go/glm-5.3' || 'opencode-go/glm-5.3-flash' }}
+          PI_MODEL: 'opencode-go/glm-5.3'
           # Opt-in progress log: set the repository variable PI_REVIEW_LOG=1 to
           # stream the reviewer's thinking, tool calls, usage and retries into
           # the Actions log. Unset (default) keeps this step as quiet as before.
