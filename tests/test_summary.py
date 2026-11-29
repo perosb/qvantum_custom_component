@@ -30,6 +30,7 @@ from custom_components.qvantum.summary import (
     device_metadata,
     device_summary,
     fitted_summary,
+    outdoor_span_from_statistics,
     plant_summary,
 )
 
@@ -421,6 +422,8 @@ def test_summary_degrades_without_a_curve_or_efficiency() -> None:
         "outdoor_min_c": None,
         "outdoor_max_c": None,
         "heating_hours": None,
+        "observed_outdoor_min_c": None,
+        "observed_outdoor_max_c": None,
     }
     assert set(payload["fitted"]) == set(FITTED_EFFICIENCY_KEYS)
     assert all(value is None for value in payload["fitted"].values())
@@ -493,7 +496,28 @@ def test_climate_comes_from_the_curve_snapshot() -> None:
         "outdoor_min_c": 3.4,
         "outdoor_max_c": 14.1,
         "heating_hours": 148,
+        "observed_outdoor_min_c": None,
+        "observed_outdoor_max_c": None,
     }
+
+
+def test_the_observed_outdoor_span_reads_the_statistics_columns() -> None:
+    stats = {
+        "sensor.bt1": [
+            {"min": -7.2, "max": 4.1},
+            {"min": -3.0, "max": 9.5},
+        ],
+        "sensor.other": [{"min": None, "max": None}],
+    }
+    assert outdoor_span_from_statistics(stats) == (-7.2, 9.5)
+    assert outdoor_span_from_statistics({}) == (None, None)
+
+
+def test_climate_carries_the_observed_span_when_given() -> None:
+    """The 30-day span actually run in travels beside the baseline window."""
+    payload = build(observed_outdoor=(-7.2, 12.4))
+    assert payload["climate"]["observed_outdoor_min_c"] == -7.2
+    assert payload["climate"]["observed_outdoor_max_c"] == 12.4
 
 
 def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
