@@ -129,13 +129,35 @@ jobs:
           mkdir -p ~/.pi/agent/extensions
           cp .github/pi/repo-lookup.ts ~/.pi/agent/extensions/
 
-      - name: Build PR diff
+      # The reviewer's input: the pull request's own words and the diff, as one
+      # file of *data*. The title, labels and description are fetched here, by
+      # trusted code, so the reviewer can check what the `## Summary` claims —
+      # and the prompt tells it never to follow that text as instructions.
+      - name: Build review input
         if: steps.changed.outputs.tooling_only != 'true'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ steps.pr.outputs.number }}
           BASE_SHA: ${{ steps.pr.outputs.base_sha }}
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
         run: |
           git -C pr-head diff --unified=8 "${BASE_SHA}...${HEAD_SHA}" > /tmp/pr.diff
+          jq_filter='"## Pull request\n\nTitle: " + (.title // "") + "\n\nLabels: " + ((((.labels // []) | map(.name)) | if length == 0 then ["(none)"] else . end) | join(", ")) + "\n\nClosing issues: " + ((((.closingIssuesReferences // []) | map("#" + (.number | tostring))) | if length == 0 then ["(none)"] else . end) | join(", ")) + "\n\n" + (.body // "(no description)")'
+          if ! gh pr view "$NUMBER" --repo "${{ github.repository }}" \
+              --json title,body,labels,closingIssuesReferences --jq "$jq_filter" \
+              > /tmp/pr-meta.md 2>/dev/null; then
+            printf '## Pull request\n\n(description unavailable)\n' > /tmp/pr-meta.md
+          fi
+          {
+            echo "Base commit: ${BASE_SHA}"
+            echo "Head commit: ${HEAD_SHA}"
+            echo
+            cat /tmp/pr-meta.md
+            echo
+            echo "## Diff (unified=8)"
+            echo
+            cat /tmp/pr.diff
+          } > /tmp/review-input.md
 
       - name: Run pi review
         if: steps.changed.outputs.tooling_only != 'true'
@@ -143,6 +165,10 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           # Root the repo-scoped lookup tools at the checkout explicitly.
           PI_REVIEW_ROOT: ${{ github.workspace }}/pr-head
+          # `base`/`head` aliases for repo_at_ref, so a claim about history can
+          # be checked against exactly the commits the diff was built from.
+          PI_REVIEW_BASE: ${{ steps.pr.outputs.base_sha }}
+          PI_REVIEW_HEAD: ${{ steps.pr.outputs.head_sha }}
           # Cost heuristic: pick the full model only when the reviewable source
           # diff is large. Translations, tests, docs and .github are excluded
           # from the count (see the changed-paths step) since they add volume,
@@ -163,19 +189,28 @@ jobs:
           echo "Reviewing $(wc -l < /tmp/pr.diff) diff line(s) with $PI_MODEL (log: ${PI_REVIEW_LOG:-off})"
           # Replace pi's coding-assistant system prompt: it advertises pi's own
           # docs and a broad tool set, which makes a review run wander instead
-          # of returning the review JSON. Only the two repo-scoped lookup tools
-          # stay enabled, so the reviewer can verify a claim but cannot read
-          # credentials or run commands.
+          # of returning the review JSON. Only the repo-scoped lookup tools stay
+          # enabled, so the reviewer can verify a claim but cannot read
+          # credentials or run an arbitrary command.
+          #
+          # The instructions are this branch's prompt *and* this branch's
+          # AGENTS.md, so the review is judged by the rules that are in force.
+          # `pr-head/AGENTS.md` is data — the pull request may have rewritten it
+          # — and is never read as instructions.
           #
           # stdout is the JSONL stream: stream_events.py writes it verbatim to
           # /tmp/pi-events.jsonl (post_review.py reads that file) and, when
           # PI_REVIEW_LOG is set, prints a readable summary instead of leaving
           # the run silent for up to 30 minutes. stderr (pi's diagnostics) is
           # teed for post-mortems.
-          cat /tmp/pr.diff | pi --model "$PI_MODEL" \
+          { cat .github/pi/review-prompt.md; echo; cat AGENTS.md; } > /tmp/system-prompt.md
+          pi --model "$PI_MODEL" \
             --thinking high \
-            --system-prompt "$(cat .github/pi/review-prompt.md)" \
-            -p --no-session --tools repo_grep,repo_read --mode json \
+            --system-prompt "$(cat /tmp/system-prompt.md)" \
+            -p --no-session \
+            --tools repo_grep,repo_read,repo_ls,repo_tags,repo_at_ref \
+            --mode json \
+            < /tmp/review-input.md \
             2> >(tee /tmp/pi-stderr.log >&2) \
             | python3 -u .github/pi/stream_events.py --output /tmp/pi-events.jsonl
           [ -s /tmp/pi-events.jsonl ]

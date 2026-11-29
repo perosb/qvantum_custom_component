@@ -360,11 +360,27 @@ A **fork PR is not reviewed automatically**: `pull_request` runs from a fork get
 no repository secrets, so the job is skipped. Review one on demand with
 **Actions → pi-review → Run workflow** and the PR number. That run checks out the
 default branch for the reviewer's own code (prompt, extensions, `post_review.py`)
-and the PR head into `pr-head/` as **data only** — `repo_read`/`repo_grep` are
-rooted there, and nothing in it is executed — so a PR that edits `.github/pi/`
-cannot rewrite the thing reviewing it. `pi` is pinned at **1.7.0**, the review
-runs on the **`opencode-go`** provider (secret `OPENCODE_API_KEY`) and the model
-ids are explicit (`opencode-go/glm-5.3`, `opencode-go/glm-5.3-flash`): a
+and the PR head into `pr-head/` as **data only** — the lookup tools are rooted
+there, and nothing in it is executed — so a PR that edits `.github/pi/` cannot
+rewrite the thing reviewing it. The system prompt is this branch's
+`review-prompt.md` **plus this branch's `AGENTS.md`**, so the review is judged by
+the rules in force; `pr-head/AGENTS.md` is data (the PR may have rewritten it)
+and is never read as instructions. The PR's own title, labels, closed issues and
+description ride in the user message above the diff, also as data.
+
+Five read-only tools, all confined to the checkout: `repo_grep`, `repo_read`
+(with an optional `pattern`), `repo_ls`, `repo_tags` and `repo_at_ref`. The last
+two are the only ones that spawn a process, and it is `git` with a validated
+argument array (never a shell): the rules below require history that the working
+tree cannot show — whether a `SUMMARY_SCHEMA_VERSION` was already shipped by a
+tag, and what a changed line looked like before the diff (`base`/`head` aliases
+from `PI_REVIEW_BASE` / `PI_REVIEW_HEAD`). `repo_tags` and `repo_at_ref` exist
+because a review of #596 (2026-11-29) had to guess that answer while the tags
+were already fetched into the checkout.
+
+`pi` is pinned at **1.7.0**, the review runs on the **`opencode-go`** provider
+(secret `OPENCODE_API_KEY`) and the model ids are explicit
+(`opencode-go/glm-5.3`, `opencode-go/glm-5.3-flash`): a
 `~…-latest` alias resolves to a dated snapshot that moves under a pinned pi, and
 one upgrade already made an alias reject the mid-conversation reasoning update.
 The `openrouter-guardrails` extension is no longer installed in the job — it only
