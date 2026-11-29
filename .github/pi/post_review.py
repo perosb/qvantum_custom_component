@@ -76,23 +76,41 @@ def extract_assistant_text(events_path: str) -> str:
     return text
 
 
+def looks_like_review(candidate: dict) -> bool:
+    """A review answer always carries a comment list (empty is a clean diff)."""
+    return isinstance(candidate.get("comments"), list)
+
+
 def parse_review_json(raw: str) -> dict:
     """Extract the review JSON object, tolerating prose or stray code fences.
 
-    Models sometimes wrap the object in fences, add trailing commentary or
-    emit multiple objects. Scan every "{" and accept the first position from
-    which a complete JSON object can be decoded.
+    Models sometimes wrap the object in fences, add trailing commentary, echo
+    the prompt's template before their answer, or emit a draft and then a
+    corrected object — measured 2026-11-29: one run answered and kept thinking
+    in the same message. Scan every "{" and keep the *last* object that is
+    shaped like a review, so a template or an earlier draft cannot win over the
+    final answer. When none is shaped like a review, the first decodable object
+    is returned: an answer with `comments: null` still gets posted.
     """
     decoder = json.JSONDecoder()
+    review: dict | None = None
+    fallback: dict | None = None
     start = raw.find("{")
     while start != -1:
         try:
-            review, _ = decoder.raw_decode(raw[start:])
-            if isinstance(review, dict):
-                return review
+            candidate, _ = decoder.raw_decode(raw[start:])
         except json.JSONDecodeError:
-            pass
+            candidate = None
+        if isinstance(candidate, dict):
+            if looks_like_review(candidate):
+                review = candidate
+            elif fallback is None:
+                fallback = candidate
         start = raw.find("{", start + 1)
+    if review is not None:
+        return review
+    if fallback is not None:
+        return fallback
     raise RuntimeError(
         f"review output contains no decodable JSON object (head: {raw[:200]!r})"
     )
