@@ -585,12 +585,13 @@ pump reports no probe, and any series whose hourly median lies outside
 −10…45 °C is skipped too. Without that, an installation with no interior sensor
 would fall back to a BT2 series that records −30 °C — a −50 K room error puts
 the trims on their clamp and inflates the heat-loss coefficient, the time
-constant and the solar aperture. No series beats a plausible wrong one. A reference
-point with no observed hours within 7.5 °C stays at 0 — no evidence, no
-correction — and the indicated residual fades linearly to 0 across the distance
-from the observed span (see below), so a point the weather moved away from stops
-being driven at all. Each trim is capped at ±2 °C and updated with a damped
-step, so it converges and stops when the error is gone. Updates are at most once a day once
+constant and the solar aperture. No series beats a plausible wrong one. Outside
+the observed span the indicated residual fades linearly to 0 (see below), so a
+point the weather moved away from stops being driven at all — while a point
+*inside* the span is driven even with no observed hours within 7.5 °C of it,
+because the discount measures from the span, not from the nearest bucket. Each
+trim is capped at ±2 °C and updated with a damped step, so it converges and
+stops when the error is gone. Updates are at most once a day once
 any trim exists; until then a shorter cadence applies, because the hours that
 justify the first correction are already in the window. Trims
 are only applied while active (in shadow the baseline learning owns the curve

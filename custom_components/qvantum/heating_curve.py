@@ -1533,14 +1533,16 @@ def trim_evidence_hours(
 ) -> dict[str, int]:
     """Hours behind each curve point's trim, keyed like the seven points.
 
-    A point with 0 hours gets **no new** correction: either no observation lies
-    within ``max_distance_c`` of it, or none in an outdoor bucket that reached
-    ``min_bucket_hours``. It does *not* mean the accumulated trim is 0 — the
-    trims have no leak, so a correction learned while the evidence existed is
-    kept after the weather moves away from that point (measured on a live
-    install: a point at 99.6 % of ``TRIM_MAX_C`` with 0 evidence hours). What 0
-    hours rules out is only that the point is being *driven*; the indicated
-    residual beside the trims says which.
+    A point with 0 hours has no observation within ``max_distance_c`` of it, and
+    none in an outdoor bucket that reached ``min_bucket_hours``. It does *not*
+    mean the accumulated trim is 0 — the trims have no leak, so a correction
+    learned while the evidence existed is kept after the weather moves away from
+    that point (measured on a live install: a point at 99.6 % of ``TRIM_MAX_C``
+    with 0 evidence hours). Nor does it mean the point cannot be *driven*: the
+    indicated residual is discounted with the distance from the **span** of the
+    qualifying buckets, so a point inside that span is interpolated and keeps
+    its indication even when no bucket lies within ``max_distance_c`` of it.
+    The indicated residual beside the trims says which case it is.
     """
     buckets: dict[int, int] = {}
     for _hour_ts, outdoor, _error in observations:
