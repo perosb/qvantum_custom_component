@@ -124,6 +124,27 @@ class TestCopHeatingWindow:
         assert window.thermal_kwh == pytest.approx(3.0)
         assert window.electrical_kwh == pytest.approx(1.0)
         assert window.meets_floors is True
+        # No per-interval heating split given: the whole span was heating.
+        assert window.heating_seconds == pytest.approx(3600.0)
+
+    def test_heating_seconds_covers_only_the_heating_intervals(self):
+        """A DHW charge inside the window is not heating time.
+
+        Measured over the night of 2026-11-30: a span of 7 156 s held 73 min
+        of heating and the rest a DHW charge, so a growing span there said
+        nothing about the evidence the figure rests on.
+        """
+        window = cop_heating_window(
+            [7200.0, 3600.0, 0.0],
+            [2.5, 0.0],
+            [1.0, 0.0],
+            [3600.0, 0.0],
+        )
+
+        assert window is not None
+        assert window.span_seconds == pytest.approx(7200.0)
+        assert window.heating_seconds == pytest.approx(3600.0)
+        assert window.meets_floors is True
 
     def test_an_hour_below_the_electrical_floor_is_stretched(self):
         """7-8 counter steps an hour cannot reach a 10-step floor."""
@@ -186,6 +207,7 @@ class TestCopHeatingWindow:
     def test_mismatched_interval_lists_are_none(self):
         assert cop_heating_window([10.0, 0.0], [1.0], []) is None
         assert cop_heating_window([10.0, 0.0], [], [1.0]) is None
+        assert cop_heating_window([10.0, 0.0], [1.0], [1.0], [1.0, 0.0]) is None
 
     def test_a_long_poll_keeps_its_baseline(self):
         """A gap longer than the maximum is still one measured interval."""
@@ -458,7 +480,57 @@ class TestCalculateCop:
         assert window.span_seconds == pytest.approx(5400)
         assert window.thermal_kwh == pytest.approx(3.0)
         assert window.electrical_kwh == pytest.approx(1.2)
+        assert window.heating_seconds == pytest.approx(5400)
         assert window.meets_floors is True
+
+    def test_a_dhw_charge_inside_the_window_keeps_the_heating_evidence(self):
+        """The charge's interval is booked to the DHW ratio, not to this one.
+
+        Measured 2026-11-30 05:44-06:30: a DHW charge ran while the heating
+        window stretched behind it — 7 156 s of span, 1.0 kWh of electricity,
+        but only 73 min of it heating. The sums must not pick up the charge's
+        energy, and the heating seconds must say which part is real.
+        """
+        calculator = _Calculator()
+        t0 = datetime(2026, 11, 30, 4, 0, tzinfo=UTC)
+        polls = (
+            (0, _values()),
+            (30, _values(heatingenergy=101.0, compressorenergy=40.4)),
+            (60, _values(heatingenergy=102.0, compressorenergy=40.8)),
+            (90, _values(heatingenergy=103.0, compressorenergy=41.2)),
+            # 30 min of DHW charge: counters advance, but as DHW input.
+            (
+                120,
+                _values(
+                    heatingenergy=103.0,
+                    compressorenergy=41.5,
+                    hp_status=HP_STATUS_HOT_WATER,
+                    dhwdemand=1,
+                ),
+            ),
+            (150, _values(dhwenergy=52.0, heatingenergy=103.0, compressorenergy=41.5)),
+        )
+
+        for offset, values in polls:
+            with patch(
+                "custom_components.qvantum.calculations.dt_util.utcnow",
+                return_value=t0 + timedelta(minutes=offset),
+            ):
+                calculator._calculate_cop(values)
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        # The 90-min mark published (1.2 kWh el / 3.0 kWh heat); the charge's
+        # 30 min add span without heating time, and the quiet poll after it is
+        # in heating mode but moved nothing — so 7200 s of the 9000 s span is
+        # heating.
+        assert window.span_seconds == pytest.approx(9000)
+        assert window.heating_seconds == pytest.approx(7200)
+        assert window.thermal_kwh == pytest.approx(3.0)
+        assert window.electrical_kwh == pytest.approx(1.2)
+        assert calculator._cop_last_times["cop_heating"] == t0 + timedelta(
+            minutes=150
+        )
 
     def test_no_delivered_heat_holds_the_last_ratio(self):
         """Electrical input without a heat step must not publish a 0.

@@ -1378,6 +1378,7 @@ class TestQvantumEfficiencySensors:
             thermal_kwh=3.0,
             electrical_kwh=0.8,
             span_seconds=5400.0,
+            heating_seconds=3600.0,
             meets_floors=False,
         )
         mock_coordinator.data["values"].update({"cop_heating": 2.0})
@@ -1387,6 +1388,8 @@ class TestQvantumEfficiencySensors:
         assert attributes["window_seconds"] == 5400
         assert attributes["window_thermal_kwh"] == pytest.approx(3.0)
         assert attributes["window_electrical_kwh"] == pytest.approx(0.8)
+        # 30 min of the span was a DHW charge, not heating time.
+        assert attributes["window_heating_seconds"] == 3600
 
     def test_dhw_cop_sensor_attributes(self, mock_coordinator, mock_device):
         mock_coordinator.data["values"].update({"cop_dhw": 2.4, "hp_status": 2})

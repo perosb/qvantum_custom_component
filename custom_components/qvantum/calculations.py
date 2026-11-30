@@ -552,8 +552,17 @@ class QvantumCalculationsMixin:
 
         interval_thermal: list[float] = []
         interval_electrical: list[float] = []
-        for (_, before, _, _, _, _, _), (
+        interval_heating_seconds: list[float] = []
+        for (
+            before_ts,
+            before,
             _,
+            _,
+            _,
+            _,
+            _,
+        ), (
+            after_ts,
             after,
             mode,
             _,
@@ -577,8 +586,12 @@ class QvantumCalculationsMixin:
                 interval_thermal.append(
                     after["heatingenergy"] - before["heatingenergy"]
                 )
+                interval_heating_seconds.append(
+                    (after_ts - before_ts).total_seconds()
+                )
             else:
                 interval_thermal.append(0.0)
+                interval_heating_seconds.append(0.0)
             interval_electrical.append(interval_heating)
             if after is current:
                 # The window is re-walked on every poll, so an interval inside
@@ -601,6 +614,7 @@ class QvantumCalculationsMixin:
             [(now - sample_ts).total_seconds() for sample_ts, *_rest in history],
             interval_thermal,
             interval_electrical,
+            interval_heating_seconds,
         )
         # Reported on the sensor and in the dump, so a held figure explains
         # itself: the window either cleared the floors or is short of them.

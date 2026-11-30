@@ -350,6 +350,7 @@ async def test_cop_diagnostics_reports_held_figures_and_the_open_charge(hass):
         thermal_kwh=3.0,
         electrical_kwh=0.8,
         span_seconds=5400.0,
+        heating_seconds=3600.0,
         meets_floors=False,
     )
     coordinator._dhw_charge = SimpleNamespace(
@@ -372,6 +373,7 @@ async def test_cop_diagnostics_reports_held_figures_and_the_open_charge(hass):
     assert cop["heating_window_seconds"] == 5400.0
     assert cop["heating_window_thermal_kwh"] == 3.0
     assert cop["heating_window_electrical_kwh"] == 0.8
+    assert cop["heating_window_heating_seconds"] == 3600.0
     assert cop["heating_window_meets_floors"] is False
     assert cop["dhw_charge"]["started"] == "2026-10-18T09:03:00+00:00"
     assert cop["dhw_charge"]["start_tank_c"] == 57.3
