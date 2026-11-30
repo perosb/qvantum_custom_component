@@ -133,6 +133,15 @@ rest a charge. Diagnostics carries the same four values plus
 what this process observed, and the held figure's own `age_seconds` still tells
 how old it is.
 
+**`age_seconds` dates the evidence, not the arithmetic.** The timestamp behind
+it moves only when the window's two sums move — when new energy entered it.
+Re-walking a window whose sums are frozen derives the same number again, and
+stamping that no-op is what made the attribute read 0 through a DHW charge
+(measured 2026-11-30 05:44–06:30: 2.5 kWh / 1.0 kWh frozen for 46 min while
+`age_seconds` said "now"). So a charge ages the figure instead of refreshing
+it, and a figure that is re-derived from old evidence reports the age of that
+evidence.
+
 **The floors are set by quantisation, not by a "plausible" level.** Both counters
 step in 0.1 kWh, so a ratio of the two carries a relative error of roughly
 `0.1 / E + 0.1 / T`. At the two-step floors the sensor carried earlier (0.2 kWh

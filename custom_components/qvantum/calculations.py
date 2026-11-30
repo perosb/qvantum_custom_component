@@ -616,6 +616,9 @@ class QvantumCalculationsMixin:
             interval_electrical,
             interval_heating_seconds,
         )
+        # Captured before the slot moves: the two sums are what say whether
+        # this poll brought evidence the last one did not.
+        previous_window = self._cop_heating_window
         # Reported on the sensor and in the dump, so a held figure explains
         # itself: the window either cleared the floors or is short of them.
         self._cop_heating_window = window
@@ -623,7 +626,22 @@ class QvantumCalculationsMixin:
             heating_ratio = cop_ratio(window.thermal_kwh, window.electrical_kwh)
             if heating_ratio is not None:
                 self._cop_last["cop_heating"] = heating_ratio
-                self._cop_last_times["cop_heating"] = now
+                # The timestamp says when this figure was computed *from new
+                # evidence*, so a window whose sums did not move must not move
+                # it. A DHW charge freezes them — its energy is attributed to
+                # the DHW ratio — and re-walking the same sums derives the same
+                # number again; stamping that no-op made `age_seconds` read 0
+                # while the evidence aged. Measured 2026-11-30 05:44-06:30: a
+                # charge held 2.5 kWh / 1.0 kWh frozen for 46 min and the
+                # attribute said "now".
+                if previous_window is None or (
+                    window.thermal_kwh,
+                    window.electrical_kwh,
+                ) != (
+                    previous_window.thermal_kwh,
+                    previous_window.electrical_kwh,
+                ):
+                    self._cop_last_times["cop_heating"] = now
 
         self._update_dhw_charge(
             now=now,
