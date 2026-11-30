@@ -990,15 +990,18 @@ def test_trim_residuals_maps_indoor_error_to_supply() -> None:
 
     assert trims is not None
     # slope ≈ −0.6; a 1 °C indoor shortfall needs ≈ +0.6 °C supply where the
-    # house has been observed (+/-10 °C), nothing at the extrapolated ends.
-    assert trims["curve_10"] == pytest.approx(0.6)
-    assert trims["curve_minus_10"] == pytest.approx(0.6)
+    # house has been observed. The buckets sit at ±5 °C, so ±10 °C lies 5 K
+    # outside the span and keeps 1 − 5/7.5 of the line's value, while ±30 are
+    # past the horizon and carry nothing.
+    assert trims["curve_10"] == pytest.approx(0.2)
+    assert trims["curve_minus_10"] == pytest.approx(0.2)
+    assert trims["curve_0"] == pytest.approx(0.6)
     assert trims["curve_30"] == 0.0
     assert trims["curve_minus_30"] == 0.0
 
     warm = trim_residuals(BASELINE, _trim_observations(1.0), BASE_HOUR)
     assert warm is not None
-    assert warm["curve_10"] == pytest.approx(-0.6)
+    assert warm["curve_10"] == pytest.approx(-0.2)
 
 
 def test_trim_residuals_needs_evidence_and_clamps() -> None:
@@ -1011,7 +1014,10 @@ def test_trim_residuals_needs_evidence_and_clamps() -> None:
 
     strong = trim_residuals(BASELINE, _trim_observations(-10.0), BASE_HOUR)
     assert strong is not None
-    assert strong["curve_10"] == pytest.approx(TRIM_MAX_C)
+    # The clamp acts before the discount: a point inside the span keeps the
+    # capped residual, a point 5 K outside keeps a third of it.
+    assert strong["curve_0"] == pytest.approx(TRIM_MAX_C)
+    assert strong["curve_10"] == pytest.approx(TRIM_MAX_C / 3)
 
 
 def test_trim_residuals_filters_corrupt_input() -> None:
@@ -1021,7 +1027,55 @@ def test_trim_residuals_filters_corrupt_input() -> None:
     trims = trim_residuals(BASELINE, noisy, BASE_HOUR)
 
     assert trims is not None
-    assert trims["curve_10"] == pytest.approx(0.6)
+    assert trims["curve_10"] == pytest.approx(0.2)
+
+
+def test_trim_residuals_discounts_extrapolation_by_its_distance() -> None:
+    """An extrapolated residual fades to 0 at the evidence horizon.
+
+    Measured 2026-11-26: the qualifying buckets spanned −7…+2 °C, yet the −10
+    point received the full line value 3 K outside its support and stepped
+    0.596 K in one cycle. The discount is measured from the **span**, so a point
+    inside it keeps full authority and one past ``TRIM_MAX_DISTANCE_C`` keeps
+    none.
+    """
+    observations = [
+        (BASE_HOUR - index * 3600, outdoor, -1.0)
+        for outdoor in (-7.0, 2.0)
+        for index in range(8)
+    ]
+
+    trims = trim_residuals(BASELINE, observations, BASE_HOUR)
+
+    assert trims is not None
+    # Span −7…+2: −10 lies 3 K outside and keeps 1 − 3/7.5 of the line's 0.6.
+    assert trims["curve_minus_10"] == pytest.approx(0.36)
+    # 0 °C is inside the span (and between the buckets), so it keeps the full
+    # 0.6 °C.
+    assert trims["curve_0"] == pytest.approx(0.6)
+    # +10 lies 8 K outside, past the horizon; −20 lies 13 K outside.
+    assert trims["curve_10"] == 0.0
+    assert trims["curve_minus_20"] == 0.0
+
+
+def test_trim_residuals_keeps_full_authority_inside_the_span() -> None:
+    """Interpolated points must not lose authority to a bucket gap.
+
+    With buckets only at −2 and +2 °C, 0 °C is 2 K from the nearest bucket but
+    *inside* the span: the line is identified there, so the distance taper
+    (which measures from the span, not from the nearest bucket) leaves it at 1.
+    """
+    observations = [
+        (BASE_HOUR - index * 3600, outdoor, -1.0)
+        for outdoor in (-2.0, 2.0)
+        for index in range(8)
+    ]
+
+    trims = trim_residuals(BASELINE, observations, BASE_HOUR)
+
+    assert trims is not None
+    assert trims["curve_0"] == pytest.approx(0.6)
+    assert trims["curve_10"] == 0.0
 
 
 def test_compute_curve_applies_trims_and_pump_bounds() -> None:
