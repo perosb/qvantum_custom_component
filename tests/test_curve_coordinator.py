@@ -143,7 +143,9 @@ async def test_a_trim_at_the_cap_records_when_it_got_there() -> None:
     coordinator._last_trim_ts = None
     coordinator._async_trim_observations = AsyncMock(return_value=_trim_hours(-1.0))
     # Start one damped step below the cap so this update lands exactly on it.
-    coordinator._trims = {"curve_10": TRIM_MAX_C - TRIM_UPDATE_GAIN * 0.6}
+    # The step is the gain times the indication, and +10 °C lies 5 K outside
+    # the ±5 °C span, so the indication is a third of the line's 0.6 °C.
+    coordinator._trims = {"curve_10": TRIM_MAX_C - TRIM_UPDATE_GAIN * 0.2}
 
     await coordinator._async_update_trims(make_result(), 1_000_000.0)
 
@@ -1247,11 +1249,13 @@ async def test_the_indicated_residual_is_recorded_with_its_age() -> None:
 
     await coordinator._async_update_trims(make_result(), 1_000_000.0)
 
+    # The buckets sit at ±5 °C, so +10 °C is 5 K outside the span and keeps
+    # 1 − 5/7.5 = one third of the line's 0.6 °C.
     assert coordinator._trim_residual == coordinator._trim_residual
-    assert coordinator._trim_residual["curve_10"] == pytest.approx(0.6)
+    assert coordinator._trim_residual["curve_10"] == pytest.approx(0.2)
     assert coordinator._trim_residual_ts == 1_000_000.0
     assert store.saved is not None
-    assert store.saved["trim_residual"]["curve_10"] == pytest.approx(0.6)
+    assert store.saved["trim_residual"]["curve_10"] == pytest.approx(0.2)
     assert store.saved["trim_residual_ts"] == 1_000_000.0
     # The step is the gain times the indication, which is what makes the
     # indication the number worth publishing.
@@ -1362,10 +1366,10 @@ async def test_update_trims_applies_damped_step() -> None:
     await coordinator._async_update_trims(make_result(), 1_000_000.0)
 
     assert coordinator._trims["curve_10"] == pytest.approx(
-        cc.TRIM_UPDATE_GAIN * 0.6
+        cc.TRIM_UPDATE_GAIN * 0.2
     )
     assert coordinator._trims["curve_minus_10"] == pytest.approx(
-        cc.TRIM_UPDATE_GAIN * 0.6
+        cc.TRIM_UPDATE_GAIN * 0.2
     )
     assert coordinator._last_trim_ts == 1_000_000.0
 

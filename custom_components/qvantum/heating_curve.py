@@ -143,7 +143,10 @@ ROOM_GAIN_ACTIVE_MIN_R2 = 0.8
 TRIM_HALF_LIFE_DAYS = 2.0
 #: Hourly observations in an outdoor bucket before it carries evidence.
 TRIM_MIN_BUCKET_HOURS = 6
-#: A reference point with no qualifying bucket within this distance stays at 0.
+#: How far trim evidence reaches. A reference point with no qualifying bucket
+#: within this distance stays at 0, and the indicated residual is discounted
+#: linearly to 0 across the distance from the qualifying buckets' span, so a
+#: point the weather never came near carries no extrapolated authority.
 TRIM_MAX_DISTANCE_C = 7.5
 #: Cap on the accumulated trim per point and on a single indicated residual.
 TRIM_MAX_C = 2.0
@@ -1456,10 +1459,12 @@ def trim_residuals(
     The indoor error is converted to supply degrees through the local curve
     slope (the same conversion the solar term uses) and median-bucketed by
     outdoor with recency weights, so only weather the house has actually seen
-    produces a trim. A reference point without a qualifying bucket within
-    ``max_distance_c`` stays at 0 — no evidence, no correction — and the line
-    fit keeps the shape beyond the observed range. Returns ``None`` when there
-    is not enough evidence for any point.
+    produces a trim. The fitted line is read at every point, but its value is
+    discounted linearly with the distance from the **span** of the qualifying
+    buckets and reaches 0 at ``max_distance_c``: extrapolated authority shrinks
+    with the extrapolation, while a point inside the span — including one lying
+    between two qualifying buckets — keeps the full value. Returns ``None`` when
+    there is not enough evidence for any point.
     """
     try:
         base = normalize_baseline(baseline)
@@ -1494,16 +1499,28 @@ def trim_residuals(
         [_weighted_median(qualifying[x]) for x in bucket_x],
     )
 
+    span_low = float(bucket_x[0])
+    span_high = float(bucket_x[-1])
     trims: dict[str, float] = {}
     any_evidence = False
     for key, outdoor in HEATING_CURVE_OUTDOOR_TEMPS.items():
-        nearest = min(abs(outdoor - x) for x in bucket_x)
-        if nearest > max_distance_c:
+        distance = max(0.0, span_low - outdoor, outdoor - span_high)
+        if distance <= 0.0:
+            factor = 1.0
+        elif max_distance_c <= 0.0:
+            factor = 0.0
+        else:
+            factor = 1.0 - distance / max_distance_c
+        if factor <= 0.0:
             trims[key] = 0.0
             continue
         value = _clamp(slope * outdoor + intercept, -max_residual_c, max_residual_c)
-        trims[key] = value
-        if abs(value) > 1e-9:
+        # Clamp first, then discount: a discounted residual can never exceed
+        # ``max_residual_c``, and a point inside the span keeps the clamped
+        # value bit for bit (factor is exactly 1.0 there).
+        indicated = factor * value
+        trims[key] = indicated
+        if abs(indicated) > 1e-9:
             any_evidence = True
     return trims if any_evidence else None
 

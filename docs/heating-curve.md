@@ -505,15 +505,34 @@ Enough observations that the fit refuses (fewer than two qualifying buckets) is 
 measurement that indicates nothing, and clears it.
 
 **The indicated residual is a line, not a bucket.** `trim_residuals` fits a
-straight line through the median of each qualifying outdoor bucket and evaluates
-it at **every** point, so a point 3–8 K outside the observed span gets an
-extrapolation — and `max_residual_c` (currently `TRIM_MAX_C`) then caps a single
-extrapolated residual at the same value as the accumulated trim. Measured
-2026-11-26: the qualifying buckets spanned **−7…+2 °C**, and a single update
-pushed the −10 point by 0.596 K, i.e. `0.3 × 1.99` — the residual had saturated
-its clamp. That is the mechanism behind an integrator that will not settle at the
-cold end, and it is why the mobility of a point far outside its support should be
-judged from `trim_residual` rather than from the accumulated trim.
+straight line through the median of each qualifying outdoor bucket and reads it
+at **every** point, so a point outside the observed span gets an extrapolation.
+`max_residual_c` (currently `TRIM_MAX_C`) first caps a single residual at the
+same value as the accumulated trim; the result is then **discounted linearly
+with the extrapolation**: a point ``d`` kelvin outside the span keeps
+``1 − d / TRIM_MAX_DISTANCE_C`` of it and 0 at the 7.5 K horizon, while a point
+*inside* the span — including one lying between two qualifying buckets, where
+the line is interpolated rather than extrapolated — keeps the full value
+(factor exactly 1.0, so the clamped value passes through bit for bit).
+
+The discount was added because the grid used to be binary: a point within the
+horizon got the whole extrapolated value. Measured 2026-11-26: the qualifying
+buckets spanned **−7…+2 °C**, and a single update pushed the −10 point by
+0.596 K, i.e. `0.3 × 1.99` — the residual had saturated its clamp 3 K outside
+its support, and only 44 evidence hours stood behind it. With the taper that
+point keeps `1 − 3/7.5 = 0.6` of the indication, so the same line now asks for
+0.36 K per cycle instead of 0.6. The discount is measured from the **span**, not
+from the nearest bucket: a gap between buckets is interpolation, and tapering it
+would take authority from exactly the points the evidence covers.
+
+The taper is **prevention, not retraction**: the trim is an integrator
+(`old + TRIM_UPDATE_GAIN × residual`), so a value already accumulated outside
+the support stays until a reversion clears it — the discount only stops it from
+deepening. Two consequences for reading a dump: a point can show 44 evidence
+hours and a discounted indication (the hours say *how much data the bucket
+holds*, the indication says *how far from that data the point is*), and a trim
+frozen at the cap is still read from `trim_residual` rather than from the
+accumulated trim.
 
 **A period's trims are kept when it ends.** A reversion clears them — they
 were learned against the baseline that was current then — but they carry the
@@ -568,8 +587,10 @@ would fall back to a BT2 series that records −30 °C — a −50 K room error 
 the trims on their clamp and inflates the heat-loss coefficient, the time
 constant and the solar aperture. No series beats a plausible wrong one. A reference
 point with no observed hours within 7.5 °C stays at 0 — no evidence, no
-correction — each trim is capped at ±2 °C and updated with a damped step, so it
-converges and stops when the error is gone. Updates are at most once a day once
+correction — and the indicated residual fades linearly to 0 across the distance
+from the observed span (see below), so a point the weather moved away from stops
+being driven at all. Each trim is capped at ±2 °C and updated with a damped
+step, so it converges and stops when the error is gone. Updates are at most once a day once
 any trim exists; until then a shorter cadence applies, because the hours that
 justify the first correction are already in the window. Trims
 are only applied while active (in shadow the baseline learning owns the curve
