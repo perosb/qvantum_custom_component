@@ -528,8 +528,26 @@ class TestCalculateCop:
         assert window.heating_seconds == pytest.approx(7200)
         assert window.thermal_kwh == pytest.approx(3.0)
         assert window.electrical_kwh == pytest.approx(1.2)
+        # The figure still stands, but the charge's 30 min and the quiet poll
+        # brought no energy into the window, so its timestamp — and therefore
+        # `age_seconds` — keeps counting from the moment the evidence was
+        # gathered instead of being refreshed by a no-op.
         assert calculator._cop_last_times["cop_heating"] == t0 + timedelta(
-            minutes=150
+            minutes=90
+        )
+
+        # A heating interval that does move the sums re-stamps it.
+        later = _values(
+            dhwenergy=52.0, heatingenergy=103.5, compressorenergy=41.7
+        )
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0 + timedelta(minutes=180),
+        ):
+            calculator._calculate_cop(later)
+
+        assert calculator._cop_last_times["cop_heating"] == t0 + timedelta(
+            minutes=180
         )
 
     def test_no_delivered_heat_holds_the_last_ratio(self):
@@ -1146,7 +1164,7 @@ class TestCalculateCop:
         assert calculator._cop_heating_window.meets_floors is False
         assert calculator._cop_last_times["cop_heating"] == t1
 
-    def test_activity_inside_the_stretch_is_recomputed(self):
+    def test_old_activity_survives_the_stretch_and_keeps_its_age(self):
         """A 1.03 h old interval is still evidence once the window stretches."""
         calculator = _Calculator()
         t0 = datetime(2026, 10, 10, 0, 0, 0, tzinfo=UTC)
@@ -1174,7 +1192,9 @@ class TestCalculateCop:
             calculator._calculate_cop(values)
 
         assert values["cop_heating"] == 5.0
-        assert calculator._cop_last_times["cop_heating"] == t_later
+        # No new energy entered the window, so the figure keeps the timestamp
+        # of the evidence it rests on: `age_seconds` counts rather than reset.
+        assert calculator._cop_last_times["cop_heating"] == t1
         window = calculator._cop_heating_window
         assert window is not None
         assert window.meets_floors is True
