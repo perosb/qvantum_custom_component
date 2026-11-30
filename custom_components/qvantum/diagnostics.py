@@ -207,6 +207,11 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
         "heating_window_electrical_kwh": (
             None if window is None else round(window.electrical_kwh, 3)
         ),
+        # Heating-mode seconds inside the span: the rest can be a DHW charge,
+        # which the split attributes to the DHW ratio.
+        "heating_window_heating_seconds": (
+            None if window is None else round(window.heating_seconds, 1)
+        ),
         "heating_window_meets_floors": (
             None if window is None else window.meets_floors
         ),

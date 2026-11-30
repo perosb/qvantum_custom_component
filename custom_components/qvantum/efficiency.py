@@ -130,12 +130,21 @@ class CopHeatingWindow:
     reaches, and ``meets_floors`` says whether the pair cleared the
     quantisation floors. A window that did not is still reported, so the sensor
     can show how far short of them an hour fell instead of only that it did.
+
+    ``heating_seconds`` is how much of that span was actually spent in heating
+    mode. A window that straddles a DHW charge keeps its electrical and thermal
+    sums frozen while the clock runs — the charge's energy is attributed to the
+    DHW ratio, not to this one — so a growing span there says nothing about the
+    heating the figure rests on. Measured over the night of 2026-11-30: a
+    span of 7 156 s held 73 min of heating, the rest a charge; only the 73
+    minutes answer "how old is the evidence".
     """
 
     start: int
     thermal_kwh: float
     electrical_kwh: float
     span_seconds: float
+    heating_seconds: float
     meets_floors: bool
 
 
@@ -143,6 +152,7 @@ def cop_heating_window(
     ages: Sequence[float],
     interval_thermal: Sequence[float],
     interval_electrical: Sequence[float],
+    interval_heating: Sequence[float] | None = None,
     *,
     window_seconds: float = COP_WINDOW_SECONDS,
     max_window_seconds: float = COP_WINDOW_MAX_SECONDS,
@@ -153,7 +163,9 @@ def cop_heating_window(
 
     ``ages`` is the age of every counter sample in seconds, oldest first;
     ``interval_thermal[i]`` and ``interval_electrical[i]`` are the delivered
-    and consumed kWh between sample ``i`` and ``i + 1``. The result is the
+    and consumed kWh between sample ``i`` and ``i + 1``;
+    ``interval_heating[i]`` is the seconds that interval spent in heating mode
+    (every interval, when the caller does not split it). The result is the
     **shortest** window that clears both floors: one hour when an hour can, and
     longer — up to ``max_window_seconds`` — when the compressor ran so lightly
     that an hour held less than ``min_electrical_kwh``. A healthy hour is
@@ -170,6 +182,10 @@ def cop_heating_window(
     with ``meets_floors`` false and the longest span the samples allow, which
     is what makes "0.8 of 1.0 kWh" reportable.
     """
+    if interval_heating is None:
+        interval_heating = [ages[i] - ages[i + 1] for i in range(len(ages) - 1)]
+    if len(interval_heating) != len(ages) - 1:
+        return None
     if len(interval_thermal) != len(ages) - 1:
         return None
     if len(interval_electrical) != len(ages) - 1:
@@ -189,9 +205,11 @@ def cop_heating_window(
     # Suffix sums, so every candidate start is a lookup rather than a re-walk.
     thermal = [0.0] * len(ages)
     electrical = [0.0] * len(ages)
+    heating = [0.0] * len(ages)
     for index in range(len(ages) - 2, -1, -1):
         thermal[index] = thermal[index + 1] + interval_thermal[index]
         electrical[index] = electrical[index + 1] + interval_electrical[index]
+        heating[index] = heating[index + 1] + interval_heating[index]
 
     def window_at(start: int, *, meets_floors: bool) -> CopHeatingWindow:
         return CopHeatingWindow(
@@ -202,6 +220,7 @@ def cop_heating_window(
             thermal_kwh=round(thermal[start], 6),
             electrical_kwh=round(electrical[start], 6),
             span_seconds=round(ages[start], 3),
+            heating_seconds=round(heating[start], 3),
             meets_floors=meets_floors,
         )
 

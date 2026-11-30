@@ -123,7 +123,12 @@ instead would have bought a ±20 % error on the electrical leg alone
 The entity reports the window it used: `window_seconds` is the actual span
 (3600 when an hour sufficed, up to 10800) and `window_thermal_kwh` /
 `window_electrical_kwh` are the two sums, so a held figure explains itself
-("0.8 of 1.0 kWh"). Diagnostics carries the same three values plus
+("0.8 of 1.0 kWh"). `window_heating_seconds` is how much of that span was
+actually in heating mode — a DHW charge inside the window adds span and
+freezes the sums (its energy is attributed to the DHW ratio), so a growing
+`window_seconds` during a charge says nothing about the evidence; measured
+over the night of 2026-11-30: a span of 7 156 s held 73 min of heating, the
+rest a charge. Diagnostics carries the same four values plus
 `heating_window_meets_floors`. The window is not persisted: a restart empties
 what this process observed, and the held figure's own `age_seconds` still tells
 how old it is.
