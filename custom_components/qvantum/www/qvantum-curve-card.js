@@ -544,6 +544,7 @@ class QvantumCurveCard extends HTMLElement {
       allPoints: points,
       pump,
       pointCount,
+      poolUrl: safePoolUrl,
       known: {
         switch: known(SWITCH_METRIC),
         deviation: known(DEVIATION_METRIC),
@@ -578,7 +579,6 @@ class QvantumCurveCard extends HTMLElement {
         // Which terms are switched on, and whether the wind column could be
         // identified at all: "on but idle" must not look like "off".
         terms: attr(adj, "terms") || {},
-      poolUrl: safePoolUrl,
         windValid: attr(adj, "wind_valid") === true,
         windCold: num(attr(adj, "wind_cold_hours")),
         windRequired: num(attr(adj, "wind_required_cold_hours")),
