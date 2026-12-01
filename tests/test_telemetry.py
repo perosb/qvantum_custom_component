@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -107,6 +108,38 @@ async def test_grant_creates_a_random_token_and_closes_the_issue():
     assert len(data["token"]) == 32  # 16 random bytes as hex
     int(data["token"], 16)  # hex, so not a serial-like string
     delete_issue.assert_called_once()
+
+
+def test_pool_access_key_matches_the_site_derivation():
+    """The card link must verify against the Worker's accessKey()."""
+    token = "ab" * 16
+    key = telemetry.pool_access_key(token)
+    expected = hashlib.sha256(f"qvantum-pool:{token}".encode()).hexdigest()[:24]
+    assert key == expected
+    assert len(key) == 24
+
+
+@pytest.mark.asyncio
+async def test_pool_url_exists_only_with_a_granted_consent():
+    """A capability link is not a dashboard decoration for non-sharing entries."""
+    token = "d" * 32
+    store = FakeStore({"consent": telemetry.CONSENT_GRANTED, "token": token})
+    with patch.object(telemetry, "_store", return_value=store):
+        url = await telemetry.async_refresh_pool_url(_hass(), "pool-entry")
+
+    assert url == (
+        f"{telemetry.POOL_SITE_URL}/?k={telemetry.pool_access_key(token)}"
+    )
+    assert telemetry.pool_url_for("pool-entry") == url
+
+    store.data = {"consent": telemetry.CONSENT_DECLINED, "token": token}
+    with patch.object(telemetry, "_store", return_value=store):
+        assert await telemetry.async_refresh_pool_url(_hass(), "pool-entry") is None
+    assert telemetry.pool_url_for("pool-entry") is None
+
+    store.data = {"consent": telemetry.CONSENT_GRANTED}
+    with patch.object(telemetry, "_store", return_value=store):
+        assert await telemetry.async_refresh_pool_url(_hass(), "pool-entry") is None
 
 
 @pytest.mark.asyncio

@@ -59,6 +59,7 @@ from .solar_gain import (
     DAILY_MIN_COLD_WIND_DAYS as _MIN_COLD_WIND_DAYS,
     DAILY_MIN_COLD_WIND_HOURS as _MIN_COLD_WIND_HOURS,
 )
+from .telemetry import pool_url_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1133,7 +1134,7 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
         snapshot = self.coordinator.data
         if snapshot is None:
             return None
-        return {
+        attributes = {
             "outdoor_c": snapshot.outdoor_c,
             "night_day_c": snapshot.night_day_c,
             "solar_c": snapshot.solar_c,
@@ -1195,6 +1196,15 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             "clamped_points": list(snapshot.clamped_points),
             "floor_pinned_points": list(snapshot.floor_pinned_points),
         }
+        # The pool's capability URL is present **only** while the user has
+        # granted telemetry sharing; the card renders it as a link and never
+        # prints the key. Withdrawing consent clears the cache on the next
+        # consent change and this attribute disappears on the next poll.
+        entry = getattr(self.coordinator, "config_entry", None)
+        pool_url = pool_url_for(entry.entry_id) if entry is not None else None
+        if pool_url:
+            attributes["pool_url"] = pool_url
+        return attributes
 
 
 class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):

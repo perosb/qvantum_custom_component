@@ -94,6 +94,9 @@ const STRINGS = {
     blocker: "blocker",
     pumpUser: "Pump: User defined",
     pumpAuto: "Pump: Auto",
+    poolLink: "Open in the pool",
+    poolLinkTitle:
+      "Your installation in the anonymous pool — shown because telemetry sharing is on.",
     userCurveNote:
       "The pump runs a user-defined table and the integration is not writing — " +
       "this compares our baseline with your table, not a readiness verdict.",
@@ -139,6 +142,9 @@ const STRINGS = {
     blocker: "blockerare",
     pumpUser: "Pump: egen tabell",
     pumpAuto: "Pump: Auto",
+    poolLink: "Öppna i poolen",
+    poolLinkTitle:
+      "Din anläggning i den anonyma poolen — visas för att telemetridelning är på.",
     userCurveNote:
       "Pumpen kör en egen tabell och integrationen styr inte — jämförelsen är " +
       "vår baslinje mot din tabell, inte ett readiness-omdöme.",
@@ -509,6 +515,16 @@ class QvantumCurveCard extends HTMLElement {
 
     const adj = state(ADJUSTMENT_METRIC);
     const dev = state(DEVIATION_METRIC);
+    // Only a granted telemetry consent puts `pool_url` on the adjustment
+    // sensor; the card never builds the key itself and never prints it.
+    const poolUrl = attr(adj, "pool_url");
+    const safePoolUrl =
+      typeof poolUrl === "string" &&
+      /^https:\/\/qvantum-pool-site\.osbeck\.workers\.dev\/\?k=[0-9a-f]{24}$/.test(
+        poolUrl,
+      )
+        ? poolUrl
+        : null;
     const solar = state(SOLAR_METRIC);
     const coverage = state(COVERAGE_METRIC);
     const advice = state(ADVICE_METRIC);
@@ -562,6 +578,7 @@ class QvantumCurveCard extends HTMLElement {
         // Which terms are switched on, and whether the wind column could be
         // identified at all: "on but idle" must not look like "off".
         terms: attr(adj, "terms") || {},
+      poolUrl: safePoolUrl,
         windValid: attr(adj, "wind_valid") === true,
         windCold: num(attr(adj, "wind_cold_hours")),
         windRequired: num(attr(adj, "wind_required_cold_hours")),
@@ -661,6 +678,13 @@ class QvantumCurveCard extends HTMLElement {
       .term .label { font-size: 0.68rem; color: var(--secondary-text-color); }
       .term .value { font-size: 0.85rem; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
       .term.total { background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); }
+      .pool-link {
+        color: var(--primary-color);
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .pool-link:hover { text-decoration: underline; }
       .footer {
         margin-top: 8px; font-size: 0.72rem; color: var(--secondary-text-color);
         display: flex; flex-wrap: wrap; gap: 4px 14px;
@@ -1078,6 +1102,13 @@ class QvantumCurveCard extends HTMLElement {
         `<span>${esc(t.capBand)}: ${esc(t.roomError)} ${signed(
           model.capMargin,
         )} K</span>`,
+      );
+    }
+    if (model.poolUrl) {
+      footer.push(
+        `<a class="pool-link" href="${esc(model.poolUrl)}" target="_blank" ` +
+          `rel="noopener noreferrer" title="${esc(t.poolLinkTitle)}">` +
+          `${esc(t.poolLink)} ↗</a>`,
       );
     }
     return `<div class="terms">${terms.join("")}</div>${

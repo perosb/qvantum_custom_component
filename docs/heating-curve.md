@@ -1376,6 +1376,11 @@ use `/local/qvantum-curve-card.js` as the resource URL.
   The per-knot values and their evidence hours are in the footer, read from the
   **coverage** sensor — `trim_evidence` is not on the deviation one, and the card
   looked for it there, so the footer never rendered on a real installation.
+- **Pool link** — "Open in the pool" appears in the footer **only when the
+  installation has granted anonymous telemetry sharing**. The URL arrives as the
+  `pool_url` attribute on the adjustment sensor (derived from the install token);
+  the card renders it as a link and never prints the key. A declined or
+  undecided entry has no attribute and no link.
 - **Footer** — three facts the term chips cannot carry. *Baseline learned*: the
   hours and outdoor span the baseline rests on. *Trim evidence*: the hours
   behind each knot's trim, so "+3.8 K" is readable as 151 measured hours at

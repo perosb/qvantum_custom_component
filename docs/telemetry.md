@@ -32,6 +32,26 @@ raised once, after a week of use, with two one-click answers.
   `PROMPT_AFTER_DAYS` (7) of use — existing installs are covered because the
   clock starts on the first start with this version.
 
+### The pool link
+
+An installation that has granted consent can open the pool site with a
+per-installation link:
+
+```
+https://qvantum-pool-site.osbeck.workers.dev/?k=<sha256("qvantum-pool:" + token)[:24]>
+```
+
+The key is derived from the installation token, never stored separately, and
+the Worker verifies it against the tokens in KV. It is a **capability**, not an
+account: whoever holds the link can read the rendered pool.
+
+The link is exposed only while the consent is **granted** — the curve card
+shows "Open in the pool" from the `pool_url` attribute on the adaptive-curve
+adjustment sensor, and that attribute is absent for a declined or undecided
+entry. Withdrawing consent removes it on the next poll. The link never enters
+the summary export or the diagnostics dump; the card shows the label, not the
+key.
+
 ## What is sent
 
 One POST per week (at most), containing the same payload as

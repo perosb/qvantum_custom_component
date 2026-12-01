@@ -58,6 +58,7 @@ from .summary import QvantumSummaryView
 from .telemetry import (
     async_forget as async_forget_telemetry_state,
     async_maybe_prompt,
+    async_refresh_pool_url,
     async_schedule_uploads,
 )
 
@@ -471,6 +472,12 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
         await async_maybe_prompt(hass, config_entry.entry_id)
     except Exception as err:
         _LOGGER.debug("Telemetry prompt unavailable: %s", err)
+    try:
+        # Only a granted consent yields a URL; this fills the cache the curve
+        # card reads. Best effort, like the prompt itself.
+        await async_refresh_pool_url(hass, config_entry.entry_id)
+    except Exception as err:
+        _LOGGER.debug("Pool link unavailable: %s", err)
     try:
         config_entry.async_on_unload(
             await async_schedule_uploads(hass, config_entry.entry_id)

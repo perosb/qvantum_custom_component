@@ -17,6 +17,7 @@ question is not asked again.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import secrets
 import time
@@ -46,6 +47,10 @@ ISSUE_PREFIX = "telemetry_consent_"
 #: the payload contract and the intake live in the same repository, and an URL
 #: option would invite sending this data somewhere else without the prompt.
 ENDPOINT = "https://qvantum-summaries.osbeck.workers.dev/ingest"
+
+#: The read-only pool site. Its per-install capability link is derived from the
+#: installation token, never stored as a second secret.
+POOL_SITE_URL = "https://qvantum-pool-site.osbeck.workers.dev"
 ERASE_ENDPOINT = "https://qvantum-summaries.osbeck.workers.dev/install"
 
 #: Weekly: the review question is a rate over weeks, not a live stream.
@@ -123,6 +128,7 @@ async def async_set_consent(
     # only capability that can erase rows already sent, and the prompt promises
     # deletion. Only removing the entry forgets it.
     await async_save_state(hass, entry_id, data)
+    await async_refresh_pool_url(hass, entry_id)
     ir.async_delete_issue(hass, DOMAIN, telemetry_issue_id(entry_id))
     return data
 
@@ -163,6 +169,47 @@ async def async_maybe_prompt(
         translation_key="telemetry_consent",
     )
     return True
+
+
+def pool_access_key(token: str) -> str:
+    """The pool site's per-install key: sha256("qvantum-pool:" + token)[:24].
+
+    The site's Worker verifies this against the tokens in KV, so the integration
+    can build the link locally without a second registration. 96 bits: not
+    "super secret" (it travels in a URL), but never guessable.
+    """
+    return hashlib.sha256(f"qvantum-pool:{token}".encode()).hexdigest()[:24]
+
+
+#: entry_id -> capability URL, so a sensor attribute can read it synchronously.
+#: Filled at setup and whenever consent changes; never persisted by us.
+_POOL_URLS: dict[str, str] = {}
+
+
+async def async_refresh_pool_url(hass: HomeAssistant, entry_id: str) -> str | None:
+    """Recompute the pool link from the consent state, or clear it.
+
+    **Only a granted consent produces a link.** A declined or undecided entry
+    has no URL anywhere, which is what keeps the capability out of a dashboard
+    that does not contribute.
+    """
+    state = await async_load_state(hass, entry_id)
+    token = state.get("token")
+    if (
+        state.get("consent") != CONSENT_GRANTED
+        or not isinstance(token, str)
+        or len(token) != 32
+    ):
+        _POOL_URLS.pop(entry_id, None)
+        return None
+    url = f"{POOL_SITE_URL}/?k={pool_access_key(token)}"
+    _POOL_URLS[entry_id] = url
+    return url
+
+
+def pool_url_for(entry_id: str) -> str | None:
+    """The cached capability URL for one entry, or ``None`` when not sharing."""
+    return _POOL_URLS.get(entry_id)
 
 
 def _due(state: dict[str, Any], now: float) -> bool:
@@ -278,6 +325,7 @@ async def async_schedule_uploads(hass: HomeAssistant, entry_id: str):
 async def async_forget(hass: HomeAssistant, entry_id: str) -> None:
     """Drop the stored state and the issue when the entry is removed."""
     ir.async_delete_issue(hass, DOMAIN, telemetry_issue_id(entry_id))
+    _POOL_URLS.pop(entry_id, None)
     store = _store(hass, entry_id)
     if store is None:
         return
