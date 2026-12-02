@@ -585,6 +585,23 @@ def _curve_daily_model_diagnostics(model: Any) -> dict[str, Any] | None:
         "wind_notes": getattr(model, "wind_notes", None),
         "a_w_per_k_4col": getattr(model, "a_w_per_k_4col", None),
         "b_m2_4col": getattr(model, "b_m2_4col", None),
+        # The two diagnostic pairs added with schema 23: the winter wind fit
+        # (no GHI column, so the term can be identified where the aperture
+        # cannot) and the three-column balance with the pump's COP as a fourth
+        # column. Both are reported and never applied, and both are dumped
+        # because a field a support report cannot show is a field nobody can
+        # check.
+        "w_per_ms_winter": getattr(model, "w_per_ms_winter", None),
+        "w_t_stat_winter": getattr(model, "w_t_stat_winter", None),
+        "a_w_per_k_winter": getattr(model, "a_w_per_k_winter", None),
+        "wind_winter_vif": getattr(model, "wind_winter_vif", None),
+        "wind_winter_valid": getattr(model, "wind_winter_valid", None),
+        "wind_winter_notes": getattr(model, "wind_winter_notes", None),
+        "a_w_per_k_cop": getattr(model, "a_w_per_k_cop", None),
+        "b_m2_cop": getattr(model, "b_m2_cop", None),
+        "cop_lambda_w_per_cop": getattr(model, "cop_lambda_w_per_cop", None),
+        "cop_lambda_t_stat": getattr(model, "cop_lambda_t_stat", None),
+        "cop_days": getattr(model, "cop_days", None),
     }
 
 

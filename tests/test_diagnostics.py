@@ -276,6 +276,17 @@ def _solar_daily_model() -> SolarDailyModel:
         wind_notes="hours=612 w=2.40 t=4.80 jackknife=2.1-2.7",
         a_w_per_k_4col=150.0,
         b_m2_4col=1.85,
+        w_per_ms_winter=1.6,
+        w_t_stat_winter=2.8,
+        a_w_per_k_winter=150.0,
+        wind_winter_vif=1.4,
+        wind_winter_valid=True,
+        wind_winter_notes="cold_hours=612 w=1.60 t=2.80",
+        a_w_per_k_cop=93.9,
+        b_m2_cop=2.71,
+        cop_lambda_w_per_cop=15736.3,
+        cop_lambda_t_stat=8.0,
+        cop_days=25,
     )
 
 
@@ -737,6 +748,14 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["model_daily"]["wind_hours"] == 612
     assert curve["model_daily"]["wind_valid"] is True
     assert curve["model_daily"]["b_m2_4col"] == pytest.approx(1.85)
+    # The two diagnostic pairs added with schema 23: a dump must show that the
+    # winter wind fit ran without the aperture, and what the COP column did to
+    # `a`/`b` — neither of them applied, which `valid` and `b_m2` above prove.
+    assert curve["model_daily"]["w_per_ms_winter"] == pytest.approx(1.6)
+    assert curve["model_daily"]["wind_winter_valid"] is True
+    assert curve["model_daily"]["a_w_per_k_cop"] == pytest.approx(93.9)
+    assert curve["model_daily"]["b_m2_cop"] == pytest.approx(2.71)
+    assert curve["model_daily"]["cop_days"] == 25
     assert curve["calibrated_at"] == "2026-09-25T10:00:00+00:00"
     assert curve["calibration_ok"] is False
     # The measured slope beside the applied gain: the applied one may just be

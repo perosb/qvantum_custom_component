@@ -1224,3 +1224,154 @@ def test_wind_note_names_the_solar_gate_that_blocked_the_wind_fit() -> None:
     assert model.wind_hours > 0
     assert "solar balance was not valid" in model.wind_notes
     assert f"days 5 < {DAILY_MIN_DAYS}" in model.wind_notes
+
+
+def _winter_days(
+    *, n_days: int = 30, a: float = 150.0, w: float = 2.0, b: float = 0.0,
+    c: float = 100.0, noise: float = 60.0, seed: int = 11,
+) -> list[SolarDay]:
+    """Day blocks with wind, GHI variance and — deliberately — no solar effect.
+
+    GHI varies so the three-column balance *has* a column to fit, but b = 0, so
+    the aperture is undetermined and refused: the state the live window was in
+    (t 1.54, R² 0.60). Wind and ΔT are drawn independently, so the interaction
+    column is not a proxy for either and the winter fit can recover ``w``.
+    """
+    rng = random.Random(seed)
+    base = 1_760_000_000 - (1_760_000_000 % 86400)
+    days = []
+    for index in range(n_days):
+        delta_t = 18.0 + 6.0 * rng.random()
+        ghi = 2400.0 + 12000.0 * rng.random()
+        wind = 3.0 + 4.0 * rng.random()
+        sum_dt = delta_t * 24
+        sum_wind_dt = wind * delta_t * 24
+        q_heat = (
+            a * sum_dt + 24 * c + w * sum_wind_dt - b * ghi
+            + rng.uniform(-noise, noise)
+        )
+        days.append(
+            SolarDay(
+                day_ts=base + index * 86400,
+                sum_delta_t_k=sum_dt,
+                sum_ghi_wm2=ghi,
+                q_heat_wh=q_heat,
+                hours=24,
+                heating_hours=12,
+                sum_wind_delta_t_k_m_s=sum_wind_dt,
+                sum_wind_ms_h=wind * 24,
+                wind_hours=24,
+                cold_wind_hours=12,
+            )
+        )
+    return days
+
+
+def test_winter_wind_is_fitted_where_the_solar_balance_is_refused() -> None:
+    """The wind term must be identifiable in a window the aperture cannot be.
+
+    Measured 2026-12-02: the window held 231 cold+windy hours over 15 days — over
+    both evidence gates — while the solar balance was refused at `t 1.54 < 2.5`.
+    The coupled fit runs only after that gate, so `w_per_ms` stayed `None`: the
+    term was unreachable in the one season that carries its evidence. The winter
+    fit drops the GHI column, identifies ``w`` from the same interaction, and
+    reports it *without* enabling anything — `wind_valid` still belongs to the
+    coupled pair and stays false, which is what keeps the applied term honest.
+
+    Red before the change: `SolarDailyModel` had no `w_per_ms_winter`.
+    """
+    model = fit_daily_solar_model(_winter_days())
+
+    assert model.valid is False  # the aperture is still refused
+    assert model.w_per_ms is None  # the coupled fit never ran
+    assert model.wind_valid is False  # ... and nothing was switched on
+
+    assert model.wind_winter_valid is True
+    assert model.w_per_ms_winter == pytest.approx(2.0, abs=0.25)
+    assert model.w_t_stat_winter is not None
+    assert model.w_t_stat_winter >= DAILY_MIN_WIND_T_STAT
+    assert model.a_w_per_k_winter == pytest.approx(150.0, rel=0.1)
+    assert "w=" in model.wind_winter_notes
+
+
+def test_winter_wind_still_refuses_without_evidence_or_significance() -> None:
+    """Dropping the GHI column must not lower the bar the wind term has to clear."""
+    thin = fit_daily_solar_model(_winter_days(n_days=25)[:8])
+    assert thin.wind_winter_valid is False
+    assert "evidence" in thin.wind_winter_notes or "days" in thin.wind_winter_notes
+
+    negative = fit_daily_solar_model(_winter_days(w=-2.0))
+    assert negative.wind_winter_valid is False
+    assert "w < 0" in negative.wind_winter_notes
+
+
+def test_cop_column_pair_is_published_and_never_applied() -> None:
+    """The COP pair is reported and never applied — `b_m2` may not move.
+
+    Measured 2026-12-02: the cold half fits `a` at −10,4 W/K without the column
+    and +93,9 with it, against an independently identified envelope loss of
+    89,5 W/K. That is what makes the column interesting — and the reason it may
+    not act is the other half of the same measurement: `b` moves 29–47 % in the
+    windows it rescues, and no other installation has been asked yet.
+    """
+    rng = random.Random(5)
+    base = 1_760_000_000 - (1_760_000_000 % 86400)
+    lambda_w = 20_000.0
+    days = []
+    for index in range(30):
+        delta_t = 18.0 + 6.0 * rng.random()
+        ghi = 2400.0 + 9000.0 * rng.random()
+        cop = 1.4 + 1.6 * rng.random()  # independent of dT and GHI
+        sum_dt = delta_t * 24
+        q_heat = 150.0 * sum_dt + 24 * 100.0 - 2.0 * ghi + lambda_w * cop
+        q_heat += rng.uniform(-80.0, 80.0)
+        days.append(
+            SolarDay(
+                day_ts=base + index * 86400,
+                sum_delta_t_k=sum_dt,
+                sum_ghi_wm2=ghi,
+                q_heat_wh=q_heat,
+                hours=24,
+                heating_hours=12,
+                compressor_energy_wh=q_heat / cop,
+                compressor_energy_hours=24,
+            )
+        )
+
+    model = fit_daily_solar_model(days)
+    reference = fit_daily_solar_model(
+        [replace(day, compressor_energy_wh=0.0, compressor_energy_hours=0) for day in days]
+    )
+
+    assert model.cop_days == len(days)
+    assert model.cop_lambda_w_per_cop == pytest.approx(lambda_w, rel=0.1)
+    assert model.a_w_per_k_cop == pytest.approx(150.0, rel=0.1)
+    assert model.b_m2_cop == pytest.approx(2.0, rel=0.2)
+    # The applied pair is untouched by the extra column.
+    assert model.valid == reference.valid
+    assert model.b_m2 == pytest.approx(reference.b_m2)
+    assert model.a_w_per_k == pytest.approx(reference.a_w_per_k)
+    assert model.t_stat == pytest.approx(reference.t_stat)
+
+    assert reference.cop_days == 0
+    assert reference.a_w_per_k_cop is None
+    assert reference.b_m2_cop is None
+
+
+def test_aggregate_days_tracks_compressor_energy_on_its_own_hours() -> None:
+    """A day's energy must not be invented from hours the counter did not cover."""
+    base = 1_760_000_000 - (1_760_000_000 % (24 * 3600))
+    hours = {base + index * 3600: 20.0 for index in range(24)}
+    outdoor = {stamp: 0.0 for stamp in hours}
+    indoor = {stamp: 20.0 for stamp in hours}
+    ghi = {stamp: 100.0 for stamp in hours}
+    q = {stamp: 2000.0 for stamp in hours}
+    partial = {base + index * 3600: 50.0 for index in range(5)}
+
+    days = aggregate_days(q, indoor, outdoor, ghi, None, partial)
+    assert days[0].compressor_energy_wh == pytest.approx(250.0)
+    assert days[0].compressor_energy_hours == 5
+
+    absent = aggregate_days(q, indoor, outdoor, ghi)
+    assert absent[0].compressor_energy_wh == 0.0
+    assert absent[0].compressor_energy_hours == 0
