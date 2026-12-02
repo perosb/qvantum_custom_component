@@ -417,7 +417,7 @@ def _hourly_series(rows: Mapping[str, Any], entity_id: str) -> dict[int, float]:
 def _hourly_energy_series(
     rows: Mapping[str, Any], entity_id: str
 ) -> dict[int, float]:
-    """``{hour_start: Wh}`` from an energy counter's cumulative ``sum``.
+    """``{hour_start: kWh}`` from an energy counter's cumulative ``sum``.
 
     Long-term statistics keep a counter as a running ``sum``; the hourly energy
     is the difference between consecutive rows — but only when they are exactly

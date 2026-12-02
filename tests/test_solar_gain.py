@@ -1334,14 +1334,14 @@ def test_cop_column_pair_is_published_and_never_applied() -> None:
                 q_heat_wh=q_heat,
                 hours=24,
                 heating_hours=12,
-                compressor_energy_wh=q_heat / cop,
+                compressor_energy_kwh=q_heat / 1000.0 / cop,
                 compressor_energy_hours=24,
             )
         )
 
     model = fit_daily_solar_model(days)
     reference = fit_daily_solar_model(
-        [replace(day, compressor_energy_wh=0.0, compressor_energy_hours=0) for day in days]
+        [replace(day, compressor_energy_kwh=0.0, compressor_energy_hours=0) for day in days]
     )
 
     assert model.cop_days == len(days)
@@ -1379,7 +1379,7 @@ def test_winter_wind_needs_its_own_significance() -> None:
 def test_cop_pair_degrades_to_none_when_the_design_is_singular() -> None:
     """A window whose COP never varies cannot separate it from the intercept."""
     days = [
-        replace(day, compressor_energy_wh=day.q_heat_wh / 2.5,
+        replace(day, compressor_energy_kwh=day.q_heat_wh / 1000.0 / 2.5,
                 compressor_energy_hours=24)
         for day in _winter_days()
     ]
@@ -1403,11 +1403,11 @@ def test_aggregate_days_tracks_compressor_energy_on_its_own_hours() -> None:
     partial = {base + index * 3600: 50.0 for index in range(5)}
 
     days = aggregate_days(q, indoor, outdoor, ghi, None, partial)
-    assert days[0].compressor_energy_wh == pytest.approx(250.0)
+    assert days[0].compressor_energy_kwh == pytest.approx(250.0)
     assert days[0].compressor_energy_hours == 5
 
     absent = aggregate_days(q, indoor, outdoor, ghi)
-    assert absent[0].compressor_energy_wh == 0.0
+    assert absent[0].compressor_energy_kwh == 0.0
     assert absent[0].compressor_energy_hours == 0
 
 
@@ -1456,8 +1456,9 @@ def test_cop_is_a_ratio_of_means_not_of_sums() -> None:
                 hours=24,
                 heating_hours=12,
                 # The compressor ran for `measured_hours` at the same power, so
-                # the counter saw that share of the day's electricity.
-                compressor_energy_wh=q_heat / cop * measured_hours / 24.0,
+                # the counter saw that share of the day's electricity. Both sides
+                # are in the counter's unit: heat in Wh, electricity in kWh.
+                compressor_energy_kwh=q_heat / 1000.0 / cop * measured_hours / 24.0,
                 compressor_energy_hours=measured_hours,
             )
         )

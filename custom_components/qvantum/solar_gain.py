@@ -543,11 +543,13 @@ class SolarDay:
     #: windy enough (≥ WIND_EVIDENCE_MIN_MS) for the interaction to carry
     #: variance. This — not `wind_hours` — is the evidence the gate reads.
     cold_wind_hours: int = 0
-    #: Compressor electricity over the day, in Wh, and the hours it was measured
-    #: over. The hours count is what makes "no reading" distinguishable from
-    #: "the compressor did nothing": a day with two recorded hours has a COP
-    #: whose denominator is missing twenty-two, not a COP of zero.
-    compressor_energy_wh: float = 0.0
+    #: Compressor electricity over the day, in **kWh** — the counter's own unit,
+    #: because renaming it to Wh invites the 1000× error this field was born
+    #: with — and the hours it was measured over. The hours count is what makes
+    #: "no reading" distinguishable from "the compressor did nothing": a day
+    #: with two recorded hours has a COP whose denominator is missing
+    #: twenty-two, not a COP of zero.
+    compressor_energy_kwh: float = 0.0
     compressor_energy_hours: int = 0
 
 
@@ -648,7 +650,8 @@ def aggregate_days(
     payload without wind still produces the same days, with ``wind_hours`` 0 —
     the wind columns are evidence, and absent evidence must not look like calm.
 
-    ``compressor_energy_by_hour`` is optional for the same reason and is summed
+    ``compressor_energy_by_hour`` is optional for the same reason, is in the
+    counter's own unit (kWh) and is summed
     on its own hours, so a transport that does not carry the counter leaves the
     day's energy at 0 with 0 measured hours rather than biasing a COP.
     """
@@ -680,7 +683,7 @@ def aggregate_days(
                 "heat": 0,
                 "wind_hours": 0,
                 "cold_wind": 0,
-                "energy_wh": 0.0,
+                "energy_kwh": 0.0,
                 "energy_hours": 0,
             },
         )
@@ -692,7 +695,7 @@ def aggregate_days(
         if isinstance(energy, (int, float)) and not isinstance(energy, bool):
             value = float(energy)
             if math.isfinite(value) and value >= 0.0:
-                bucket["energy_wh"] += value
+                bucket["energy_kwh"] += value
                 bucket["energy_hours"] += 1
         wind_ms = None if wind_by_hour is None else wind_by_hour.get(ts)
         if isinstance(wind_ms, (int, float)) and not isinstance(wind_ms, bool):
@@ -722,7 +725,7 @@ def aggregate_days(
             sum_wind_ms_h=bucket["sum_wind"],
             wind_hours=int(bucket["wind_hours"]),
             cold_wind_hours=int(bucket["cold_wind"]),
-            compressor_energy_wh=bucket["energy_wh"],
+            compressor_energy_kwh=bucket["energy_kwh"],
             compressor_energy_hours=int(bucket["energy_hours"]),
         )
         for day_ts, bucket in sorted(buckets.items())
@@ -1256,7 +1259,7 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
         day
         for day in days
         if day.compressor_energy_hours >= DAILY_MIN_HOURS
-        and day.compressor_energy_wh > 0.0
+        and day.compressor_energy_kwh > 0.0
         and day.hours > 0
         and day.q_heat_wh > 0.0
     ]
@@ -1281,8 +1284,11 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
                 # inflates the COP by the coverage gap (a 20-of-24-hour day by
                 # 20 %). Measured power against measured power cancels it.
                 [
-                    (day.q_heat_wh / day.hours)
-                    / (day.compressor_energy_wh / day.compressor_energy_hours)
+                    # kWh of heat over kWh of electricity: both sides in the
+                    # counter's unit, so the column is the pump's real COP and
+                    # `cop_lambda_w_per_cop` is comparable across installations.
+                    (day.q_heat_wh / 1000.0 / day.hours)
+                    / (day.compressor_energy_kwh / day.compressor_energy_hours)
                     for day in usable
                 ],
             ),

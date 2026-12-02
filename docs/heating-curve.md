@@ -1124,8 +1124,10 @@ coefficient rather than the sky.
 
 #### The COP column
 
-`_fit_cop_pair` fits the same balance with the pump's daily COP
-(`heatingenergy / compressorenergy`) as a fourth column, publishes
+`_fit_cop_pair` fits the same balance with the pump's daily COP as a fourth
+column — the day's heat in kWh over the compressor electricity the counter
+recorded for the hours it actually covered, so a day with a recorder gap
+does not borrow another hour's energy: publishes
 `a_w_per_k_cop`, `b_m2_cop`, `cop_lambda_w_per_cop`, `cop_lambda_t_stat` and
 `cop_days`, and applies none of it.
 
