@@ -2325,6 +2325,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         rows: Mapping[str, Any],
         *,
         min_hours: int = INDOOR_METRIC_MIN_HOURS,
+        window_start_ts: int | None = None,
     ) -> tuple[str | None, dict[int, float]]:
         """Indoor series for the configured sensor, else the fallback.
 
@@ -2332,28 +2333,38 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         hours, which would otherwise silence everything that reads the indoor
         error. ``min_hours`` is how much history this caller needs before the
         configured sensor replaces BT2.
+
+        ``window_start_ts`` is for the caller that fits over a window: a series
+        starting inside it removes whole days from the fit, not just samples,
+        so the picker then prefers whichever candidate spans the window.
         """
         by_key = {
             key: _hourly_series(rows, entity_id)
             for key, entity_id in indoor_metric_entity_ids(resolved).items()
         }
         key = pick_indoor_metric_key(
-            resolved, self._main_values(), by_key, min_rows=min_hours
+            resolved,
+            self._main_values(),
+            by_key,
+            min_rows=min_hours,
+            cover_from_ts=window_start_ts,
         )
         return key, (dict(by_key.get(key, {})) if key else {})
 
     async def _async_hourly_maps(self) -> dict[str, dict[int, float]]:
         resolved = self._resolve_statistic_ids()
         statistic_ids = set(resolved.values())
-        rows = await self._async_statistics(
-            statistic_ids, dt_util.utcnow() - timedelta(days=CALIBRATION_DAYS)
-        )
+        window_start = dt_util.utcnow() - timedelta(days=CALIBRATION_DAYS)
+        rows = await self._async_statistics(statistic_ids, window_start)
         maps: dict[str, dict[int, float]] = {
             key: _hourly_series(rows, entity_id)
             for key, entity_id in resolved.items()
         }
         indoor_key, indoor = self._indoor_series(
-            resolved, rows, min_hours=MIN_CALIBRATION_SAMPLES
+            resolved,
+            rows,
+            min_hours=MIN_CALIBRATION_SAMPLES,
+            window_start_ts=int(window_start.timestamp()),
         )
         if indoor_key:
             maps["indoor"] = indoor
