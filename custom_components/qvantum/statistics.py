@@ -61,6 +61,16 @@ INDOOR_METRIC_MIN_HOURS = 24
 #: alone cannot tell a room sensor from a disconnected one.
 INDOOR_SERIES_MIN_C = -10.0
 INDOOR_SERIES_MAX_C = 45.0
+#: How late a series may start and still count as covering a window.
+#:
+#: ``cover_from_ts`` is a second-precision instant while hourly statistics sit
+#: on hour boundaries, so a series that covers the whole window still answers
+#: with its first row *after* the stamp — an exact comparison is never true and
+#: silently degrades the rule to "longest series wins". Measured on #607: the
+#: branch was unreachable in production for exactly that reason. A day of slack
+#: covers the boundary plus a recorder that missed the window's first hours,
+#: while a room sensor added mid-window is days late and still fails.
+INDOOR_COVERAGE_SLACK_HOURS = 24
 
 
 def indoor_metric_candidates(
@@ -209,7 +219,9 @@ def pick_indoor_metric_key(
     all 60 and gave ``t = 2.34`` — the aperture was refused for a reason that
     lived in the picker, not in the weather. With ``cover_from_ts`` the first
     candidate that spans the window wins; when none does, the longest series is
-    used, because it is the least truncated one.
+    used, because it is the least truncated one. "Spans" allows
+    :data:`INDOOR_COVERAGE_SLACK_HOURS`, since a full-coverage series still
+    answers with its first *hour boundary* after a second-precision stamp.
     """
     plausible: list[tuple[str, Sequence[Any]]] = []
     for key in indoor_metric_candidates(resolved, values):
@@ -227,9 +239,10 @@ def pick_indoor_metric_key(
     if not plausible:
         return None
     if cover_from_ts is not None:
+        earliest = cover_from_ts + INDOOR_COVERAGE_SLACK_HOURS * 3600
         for key, rows in plausible:
             first = _series_first_hour(rows)
-            if first is not None and first <= cover_from_ts:
+            if first is not None and first <= earliest:
                 return key
         longest = max(plausible, key=lambda item: len(item[1]))[0]
         if len(plausible) > 1:

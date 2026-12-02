@@ -304,3 +304,38 @@ def test_pick_indoor_metric_key_prefers_the_series_that_spans_the_window() -> No
         stats.pick_indoor_metric_key(resolved, values, rows, min_rows=72)
         == "room_temp_external"
     )
+
+
+def test_pick_indoor_metric_key_keeps_a_configured_sensor_that_spans_the_window() -> None:
+    """A second-precision window start must not turn the rule into "longest wins".
+
+    Hourly statistics sit on hour boundaries, so a series that covers the whole
+    window still answers with its first row *after* the stamp. Comparing exactly
+    made the "spans the window" branch unreachable, so the fallback silently
+    became the rule: a configured sensor with a handful of missing hours lost to
+    BT2 even though it covered the window from end to end (found in review of
+    #607, where the first test's fixture masked it by aligning rows exactly).
+    """
+    from custom_components.qvantum.const import SensorMode
+
+    resolved = {"room_temp_external": "sensor.external", "bt2": "sensor.indoor"}
+    values = {"sensor_mode": SensorMode.EXTERNAL}
+    window_start = 1_760_000_123  # 20:15:23 — deliberately off the hour boundary
+    first_hour = window_start + (3600 - window_start % 3600)
+    spanning = [
+        {"start": first_hour + hour * 3600, "mean": 20.0}
+        for hour in range(60 * 24)
+        if hour % 50  # a few hours missing mid-window: fewer rows, never later
+    ]
+    full = [
+        {"start": first_hour + hour * 3600, "mean": 20.0} for hour in range(60 * 24)
+    ]
+    rows = {"room_temp_external": spanning, "bt2": full}
+
+    assert len(spanning) < len(full)
+    assert (
+        stats.pick_indoor_metric_key(
+            resolved, values, rows, min_rows=72, cover_from_ts=window_start
+        )
+        == "room_temp_external"
+    )

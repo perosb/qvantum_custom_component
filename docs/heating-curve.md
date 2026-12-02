@@ -1168,8 +1168,9 @@ design, so this note is the only place a dump can see that ordering.
 The window is **however long the indoor series is**: `aggregate_days` needs every
 hour present in all four series, so a room sensor added mid-window removes the
 days before it (`hours = 0` fails `DAILY_MIN_HOURS`). The calibration therefore
-asks the indoor picker for a series that *spans* the window (`cover_from_ts`)
-and falls back to BT2 when the configured sensor starts too late — the picker's
+asks the indoor picker for a series that *spans* the window (`cover_from_ts`,
+with a day of tolerance for the hour boundary) and falls back to BT2 when the
+configured sensor starts too late — the picker's
 row count alone cannot see this, because a three-week-old sensor has 500 rows.
 Measured 2026-12-02: the configured sensor started 10 days into the 60-day
 window, leaving 50 usable days and `t = 1.58`, where BT2 covered all 60 and gave
