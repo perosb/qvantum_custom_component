@@ -50,7 +50,7 @@ ENDPOINT = "https://qvantum-summaries.osbeck.workers.dev/ingest"
 
 #: The read-only pool site. Its per-install capability link is derived from the
 #: installation token, never stored as a second secret.
-POOL_SITE_URL = "https://qvantum-pool-site.osbeck.workers.dev"
+POOL_SITE_URL = "https://qvantum-pool.osbeck.workers.dev"
 ERASE_ENDPOINT = "https://qvantum-summaries.osbeck.workers.dev/install"
 
 #: Weekly: the review question is a rate over weeks, not a live stream.

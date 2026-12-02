@@ -520,7 +520,7 @@ class QvantumCurveCard extends HTMLElement {
     const poolUrl = attr(adj, "pool_url");
     const safePoolUrl =
       typeof poolUrl === "string" &&
-      /^https:\/\/qvantum-pool-site\.osbeck\.workers\.dev\/\?k=[0-9a-f]{24}$/.test(
+      /^https:\/\/qvantum-pool\.osbeck\.workers\.dev\/\?k=[0-9a-f]{24}$/.test(
         poolUrl,
       )
         ? poolUrl

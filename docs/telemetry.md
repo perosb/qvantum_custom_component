@@ -38,7 +38,7 @@ An installation that has granted consent can open the pool site with a
 per-installation link:
 
 ```
-https://qvantum-pool-site.osbeck.workers.dev/?k=<sha256("qvantum-pool:" + token)[:24]>
+https://qvantum-pool.osbeck.workers.dev/?k=<sha256("qvantum-pool:" + token)[:24]>
 ```
 
 The key is derived from the installation token, never stored separately, and
