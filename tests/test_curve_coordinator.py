@@ -5632,6 +5632,18 @@ def test_hourly_energy_series_differences_a_cumulative_sum() -> None:
         1_760_007_200: 2.0,
         1_760_010_800: 1.0,
     }
+
+    # An hour the compressor sat out is measured, not missing: keeping the zero
+    # is what stops an idle day from falling below the coverage gate.
+    idle = {
+        "sensor.qvantum_compressor_energy": [
+            {"start": 1_760_000_000, "sum": 10.0},
+            {"start": 1_760_003_600, "sum": 10.0},
+        ]
+    }
+    assert cc._hourly_energy_series(idle, "sensor.qvantum_compressor_energy") == {
+        1_760_000_000: 0.0
+    }
     assert cc._hourly_energy_series({}, "sensor.missing") == {}
 
 

@@ -420,10 +420,12 @@ def _hourly_energy_series(
     """``{hour_start: Wh}`` from an energy counter's cumulative ``sum``.
 
     Long-term statistics keep a counter as a running ``sum``; the hourly energy
-    is the difference between consecutive rows. A non-positive difference is a
-    reset (or a re-based sum), not negative energy, so it is skipped rather than
-    subtracted — the day then has one hour fewer and drops below the coverage
-    gate, which is the honest outcome for a counter that was reset.
+    is the difference between consecutive rows. A **zero** difference is a
+    measured hour in which nothing was consumed, so it is kept as ``0.0`` — the
+    day's coverage must not shrink because the compressor was idle. A negative
+    difference is a reset (or a re-based sum), not negative energy, so it is
+    skipped rather than subtracted: that hour is *unmeasured*, and the day
+    honestly loses it.
     """
     points: list[tuple[int, float]] = []
     for row in rows.get(entity_id, []):
@@ -437,7 +439,7 @@ def _hourly_energy_series(
         points, points[1:], strict=False
     ):
         delta = next_total - total
-        if delta > 0.0:
+        if delta >= 0.0:
             series[start] = delta
     return series
 

@@ -737,14 +737,13 @@ The rules that must not drift:
   silence a valid model, never force an invalid one to act.
 - The wind coefficient is identified **twice**, and only one of them may act:
   the coupled four-column fit (`wind_valid` → `wind_c`) and a **winter** fit
-  without the GHI column (`wind_winter_*`), because wind evidence needs ΔT ≥ 15 K
-  while the aperture needs day-to-day GHI variation — in a Nordic winter those
-  are near-disjoint, and the pool shows the cost (0 of 26 rows with an
-  identifiable `w`). The winter pair is **reported, never applied**, exactly like
-  the COP column (`a_w_per_k_cop` / `b_m2_cop`, whose `b` moves 29–47 % in the
-  windows it rescues). A review asks which of the two a changed line feeds: no
-  diagnostic pair may reach `wind_c`, `b_m2`, `solar_c` or a written table
-  without a pool-validated reason.
+  without the GHI column (`wind_winter_*`), because wind evidence needs cold
+  weather while the aperture needs day-to-day GHI variation, and those
+  requirements are near-disjoint at high latitudes. The winter pair is
+  **reported, never applied**, exactly like the COP column (`a_w_per_k_cop` /
+  `b_m2_cop`, which moves the aperture in the windows it rescues). A review asks
+  which of the two a changed line feeds: no diagnostic pair may reach `wind_c`,
+  `b_m2`, `solar_c` or a written table without a pool-validated reason.
 - The **room-error integral** is the only term that reads the outcome, and its
   invariants are load-bearing: one-sided **output** (never raises — a cold house
   is the cap's floor and the trims' job) with a **magnitude that unwinds** when

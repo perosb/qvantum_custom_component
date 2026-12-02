@@ -1257,6 +1257,7 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
         for day in days
         if day.compressor_energy_hours >= DAILY_MIN_HOURS
         and day.compressor_energy_wh > 0.0
+        and day.hours > 0
         and day.q_heat_wh > 0.0
     ]
     fields: dict[str, Any] = {
@@ -1274,7 +1275,16 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
                 [day.sum_delta_t_k for day in usable],
                 [day.sum_ghi_wm2 for day in usable],
                 [1.0] * len(usable),
-                [day.q_heat_wh / day.compressor_energy_wh for day in usable],
+                # A ratio of means, not of sums: the day's heat spans
+                # `day.hours` while the electricity spans
+                # `compressor_energy_hours`, and dividing one sum by the other
+                # inflates the COP by the coverage gap (a 20-of-24-hour day by
+                # 20 %). Measured power against measured power cancels it.
+                [
+                    (day.q_heat_wh / day.hours)
+                    / (day.compressor_energy_wh / day.compressor_energy_hours)
+                    for day in usable
+                ],
             ),
             [day.q_heat_wh for day in usable],
         )

@@ -1425,3 +1425,45 @@ def test_winter_wind_refuses_a_window_without_a_positive_loss() -> None:
     assert model.wind_winter_valid is False
     assert model.w_per_ms_winter is not None
     assert "no loss to bound" in model.wind_winter_notes
+
+
+def test_cop_is_a_ratio_of_means_not_of_sums() -> None:
+    """A day measured for 20 of 24 hours must not inflate its COP by 20 %.
+
+    The day's heat spans ``day.hours`` while the electricity spans
+    ``compressor_energy_hours``, so dividing one sum by the other scales the
+    column by the coverage gap and biases λ. Measured power against measured
+    power cancels it — and the test mixes full and partial days, because with
+    uniform coverage the two forms agree (found in review of #608).
+    """
+    rng = random.Random(17)
+    base = 1_760_000_000 - (1_760_000_000 % 86400)
+    lambda_w = 20_000.0
+    days = []
+    for index in range(30):
+        delta_t = 18.0 + 6.0 * rng.random()
+        ghi = 2400.0 + 9000.0 * rng.random()
+        cop = 1.4 + 1.6 * rng.random()
+        sum_dt = delta_t * 24
+        q_heat = 150.0 * sum_dt + 24 * 100.0 - 2.0 * ghi + lambda_w * cop
+        measured_hours = 24 if index % 3 else 20
+        days.append(
+            SolarDay(
+                day_ts=base + index * 86400,
+                sum_delta_t_k=sum_dt,
+                sum_ghi_wm2=ghi,
+                q_heat_wh=q_heat,
+                hours=24,
+                heating_hours=12,
+                # The compressor ran for `measured_hours` at the same power, so
+                # the counter saw that share of the day's electricity.
+                compressor_energy_wh=q_heat / cop * measured_hours / 24.0,
+                compressor_energy_hours=measured_hours,
+            )
+        )
+
+    model = fit_daily_solar_model(days)
+
+    assert model.cop_days == len(days)
+    assert model.cop_lambda_w_per_cop == pytest.approx(lambda_w, rel=0.02)
+    assert model.a_w_per_k_cop == pytest.approx(150.0, rel=0.02)
