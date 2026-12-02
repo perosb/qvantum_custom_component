@@ -5625,13 +5625,10 @@ def test_hourly_energy_series_differences_a_cumulative_sum() -> None:
 
     series = cc._hourly_energy_series(rows, "sensor.qvantum_compressor_energy")
 
-    # The skipped reset hour leaves the next step to bridge the gap, and the
-    # row without a sum is dropped before pairing rather than counted as zero.
-    assert series == {
-        1_760_000_000: 2.5,
-        1_760_007_200: 2.0,
-        1_760_010_800: 1.0,
-    }
+    # Neither the reset nor the hole in the series yields an hour: a step across
+    # a gap is several hours of energy, and attributing it to one hour would
+    # inflate the measured power behind the COP.
+    assert series == {1_760_000_000: 2.5, 1_760_007_200: 2.0}
 
     # An hour the compressor sat out is measured, not missing: keeping the zero
     # is what stops an idle day from falling below the coverage gate.
