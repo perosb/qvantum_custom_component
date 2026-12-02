@@ -1228,7 +1228,7 @@ def test_wind_note_names_the_solar_gate_that_blocked_the_wind_fit() -> None:
 
 def _winter_days(
     *, n_days: int = 30, a: float = 150.0, w: float = 2.0, b: float = 0.0,
-    c: float = 100.0, noise: float = 60.0, seed: int = 11,
+    c: float = 100.0, noise: float = 60.0, seed: int = 11, w_of_day=None,
 ) -> list[SolarDay]:
     """Day blocks with wind, GHI variance and — deliberately — no solar effect.
 
@@ -1246,8 +1246,9 @@ def _winter_days(
         wind = 3.0 + 4.0 * rng.random()
         sum_dt = delta_t * 24
         sum_wind_dt = wind * delta_t * 24
+        day_w = w if w_of_day is None else w_of_day(index)
         q_heat = (
-            a * sum_dt + 24 * c + w * sum_wind_dt - b * ghi
+            a * sum_dt + 24 * c + day_w * sum_wind_dt - b * ghi
             + rng.uniform(-noise, noise)
         )
         days.append(
@@ -1356,6 +1357,39 @@ def test_cop_column_pair_is_published_and_never_applied() -> None:
     assert reference.cop_days == 0
     assert reference.a_w_per_k_cop is None
     assert reference.b_m2_cop is None
+
+
+def test_winter_wind_rejects_a_coefficient_larger_than_the_envelope_allows() -> None:
+    """Wind may at most double the loss at 5 m/s — the bound needs no aperture."""
+    model = fit_daily_solar_model(_winter_days(a=150.0, w=100.0))
+
+    assert model.wind_winter_valid is False
+    assert "W/K per m/s" in model.wind_winter_notes
+    assert model.w_per_ms_winter == pytest.approx(100.0, rel=0.3)
+
+
+def test_winter_wind_needs_its_own_significance() -> None:
+    """Dropping the GHI column does not lower the t-bar to "any number"."""
+    model = fit_daily_solar_model(_winter_days(w=0.02, noise=400.0))
+
+    assert model.wind_winter_valid is False
+    assert "t " in model.wind_winter_notes and "< " in model.wind_winter_notes
+
+
+def test_cop_pair_degrades_to_none_when_the_design_is_singular() -> None:
+    """A window whose COP never varies cannot separate it from the intercept."""
+    days = [
+        replace(day, compressor_energy_wh=day.q_heat_wh / 2.5,
+                compressor_energy_hours=24)
+        for day in _winter_days()
+    ]
+
+    model = fit_daily_solar_model(days)
+
+    assert model.cop_days == len(days)
+    assert model.a_w_per_k_cop is None
+    assert model.b_m2_cop is None
+    assert model.cop_lambda_t_stat is None
 
 
 def test_aggregate_days_tracks_compressor_energy_on_its_own_hours() -> None:

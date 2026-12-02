@@ -5602,3 +5602,63 @@ async def test_the_factor_floor_round_trips_through_the_store() -> None:
         coordinator._state_payload()["room_gain_factor_since_ts"]
         == 1_760_050_000.0
     )
+
+
+def test_hourly_energy_series_differences_a_cumulative_sum() -> None:
+    """The energy series is a difference of ``sum``, and a reset is not energy.
+
+    Long-term statistics keep a counter as a running ``sum``; a day's energy is
+    the step between consecutive rows. A non-positive step is a reset or a
+    re-based sum, never negative energy — skipping it leaves the day one hour
+    short, which is the honest reading of a counter that was reset.
+    """
+    rows = {
+        "sensor.qvantum_compressor_energy": [
+            {"start": 1_760_000_000, "sum": 10.0},
+            {"start": 1_760_003_600, "sum": 12.5},
+            {"start": 1_760_007_200, "sum": 11.0},  # reset: skipped
+            {"start": 1_760_010_800, "sum": 13.0},
+            {"start": 1_760_014_400, "sum": None},  # incomplete row
+            {"start": 1_760_018_000, "sum": 14.0},
+        ]
+    }
+
+    series = cc._hourly_energy_series(rows, "sensor.qvantum_compressor_energy")
+
+    # The skipped reset hour leaves the next step to bridge the gap, and the
+    # row without a sum is dropped before pairing rather than counted as zero.
+    assert series == {
+        1_760_000_000: 2.5,
+        1_760_007_200: 2.0,
+        1_760_010_800: 1.0,
+    }
+    assert cc._hourly_energy_series({}, "sensor.missing") == {}
+
+
+async def test_hourly_maps_carry_the_compressor_energy_series() -> None:
+    """The COP diagnostic reads a counter, so the maps must carry its energy.
+
+    The wiring is one line and it is the whole feature: without
+    ``maps["compressor_energy"]`` every day block reports zero measured hours and
+    the COP pair silently degrades to ``None`` — a green suite over a diagnostic
+    that never runs.
+    """
+    coordinator = make_coordinator()
+    coordinator._resolve_statistic_ids = lambda: {
+        "bt1": "sensor.outdoor",
+        "compressorenergy": "sensor.compressorenergy",
+    }
+    coordinator._async_statistics = AsyncMock(
+        return_value={
+            "sensor.compressorenergy": [
+                {"start": 1_760_000_000, "sum": 10.0},
+                {"start": 1_760_003_600, "sum": 12.5},
+                {"start": 1_760_007_200, "sum": 16.0},
+            ]
+        }
+    )
+
+    maps = await coordinator._async_hourly_maps()
+
+    assert maps["compressor_energy"] == {1_760_000_000: 2.5, 1_760_003_600: 3.5}
+    assert maps["outdoor"] == {}
