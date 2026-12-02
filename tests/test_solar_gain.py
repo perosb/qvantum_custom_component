@@ -1180,3 +1180,47 @@ def test_wind_coefficient_reports_its_collinearity() -> None:
     assert model.wind_valid is True
     assert model.wind_vif is not None and model.wind_vif < 5.0
     assert model.wind_cold_hours == 30 * 24
+
+
+def test_refused_window_still_reports_its_halves_and_jackknife() -> None:
+    """A failed gate must not also erase the evidence that would explain it.
+
+    Measured 2026-12-02 on the live window: it was refused on ``t 1.54 < 2.5``
+    and the dump carried ``b_first_half_m2 = None``, ``b_second_half_m2 = None``
+    and both jackknife ends as ``None``, because every one of them was computed
+    after the gates. A support dump could therefore say *that* the day block was
+    invalid and nothing about *where* — the halves are the field that separates
+    "unusable everywhere" from "one stretch of the window".
+    """
+    # Heavy noise keeps a and b positive and well-signed but drops R² below its
+    # gate — the refusal the pool sees in 7 windows whose t already passed.
+    days = make_daily_rows(days=DAILY_MIN_DAYS + 6, noise=2500.0, seed=5)
+    model = fit_daily_solar_model(days)
+
+    assert model.valid is False
+    assert model.b_m2 > 0.0
+    assert model.notes.startswith("r2 ")
+    assert model.b_first_half_m2 is not None
+    assert model.b_second_half_m2 is not None
+    assert model.b_jackknife_min_m2 is not None
+    assert model.b_jackknife_max_m2 is not None
+    assert model.b_jackknife_min_m2 <= model.b_jackknife_max_m2
+
+
+def test_wind_note_names_the_solar_gate_that_blocked_the_wind_fit() -> None:
+    """The wind note must say *which* upstream gate refused, not just "invalid".
+
+    The wind column runs only on a balance that already holds, so a refused
+    solar model always carries ``w_per_ms = None``. Without the reason in the
+    note, "no identifiable wind term" and "the wind fit was never attempted"
+    look identical in a dump — measured 2026-12-02, when the wind evidence was
+    over both of its gates (219 h ≥ 200, 14 days ≥ 10) and the fields were
+    still empty.
+    """
+    model = fit_daily_solar_model(_wind_days(n_days=5, w=2.5))
+
+    assert model.valid is False
+    assert model.w_per_ms is None
+    assert model.wind_hours > 0
+    assert "solar balance was not valid" in model.wind_notes
+    assert f"days 5 < {DAILY_MIN_DAYS}" in model.wind_notes

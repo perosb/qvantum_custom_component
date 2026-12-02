@@ -150,12 +150,39 @@ def _bt2_is_reported_missing(values: Mapping[str, Any]) -> bool:
     )
 
 
+def _series_first_hour(rows: Sequence[Any] | Mapping[Any, Any]) -> int | None:
+    """The earliest hour a series covers, whatever shape the caller keeps.
+
+    Same shapes as :func:`_series_values`: ``{hour_ts: mean}`` from the curve
+    coordinator's hourly maps, ``[(hour_ts, mean), ...]`` from the efficiency
+    coordinator, and ``[{"start": ..., "mean": ...}, ...]`` from a raw
+    statistics fetch. Recorder rows may answer in milliseconds, so a stamp
+    above 10^11 is normalised to seconds.
+    """
+    stamps: list[int] = []
+    items = rows.items() if isinstance(rows, Mapping) else rows
+    for item in items:
+        if isinstance(rows, Mapping):
+            stamp = item[0]
+        elif isinstance(item, Mapping):
+            stamp = item.get("start")
+        elif isinstance(item, (tuple, list)) and item:
+            stamp = item[0]
+        else:
+            stamp = None
+        if isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
+            value = int(stamp)
+            stamps.append(value // 1000 if value > 10**11 else value)
+    return min(stamps) if stamps else None
+
+
 def pick_indoor_metric_key(
     resolved: Mapping[str, str],
     values: Mapping[str, Any],
     rows_by_key: Mapping[str, Sequence[Any]],
     *,
     min_rows: int = INDOOR_METRIC_MIN_HOURS,
+    cover_from_ts: int | None = None,
 ) -> str | None:
     """First configured indoor metric with enough usable hourly rows.
 
@@ -173,7 +200,18 @@ def pick_indoor_metric_key(
     the trims, the heat-loss fit or the thermal-mass identification turns every
     one of them into a plausible-looking wrong number (a -50 K room error puts
     the trims on their clamp). No series is better than that.
+
+    ``cover_from_ts`` is for consumers that fit over a *window* rather than
+    over the rows: a room series that starts halfway through it does not just
+    add fewer samples, it removes the days before it. Measured 2026-12-02 on a
+    60-day day block: a room sensor added 10 days into the window left 50
+    usable days and the fit at ``t = 1.58``, where the pump's own BT2 covered
+    all 60 and gave ``t = 2.34`` — the aperture was refused for a reason that
+    lived in the picker, not in the weather. With ``cover_from_ts`` the first
+    candidate that spans the window wins; when none does, the longest series is
+    used, because it is the least truncated one.
     """
+    plausible: list[tuple[str, Sequence[Any]]] = []
     for key in indoor_metric_candidates(resolved, values):
         if key == "bt2" and _bt2_is_reported_missing(values):
             continue
@@ -185,8 +223,21 @@ def pick_indoor_metric_key(
                 "Ignoring indoor series %s: median is not a room temperature", key
             )
             continue
-        return key
-    return None
+        plausible.append((key, rows))
+    if not plausible:
+        return None
+    if cover_from_ts is not None:
+        for key, rows in plausible:
+            first = _series_first_hour(rows)
+            if first is not None and first <= cover_from_ts:
+                return key
+        longest = max(plausible, key=lambda item: len(item[1]))[0]
+        if len(plausible) > 1:
+            _LOGGER.debug(
+                "No indoor series spans the window; using %s (the longest)", longest
+            )
+        return longest
+    return plausible[0][0]
 
 
 async def async_statistics_during_period(

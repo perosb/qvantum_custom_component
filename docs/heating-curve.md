@@ -1153,6 +1153,31 @@ hourly fit** (below), and is 0 only when that fit is unusable too. Because the
 evidence is measured in heating days, a fresh install needs a few weeks of
 heating season before the day-block term appears.
 
+A window the gates refuse still carries the evidence that refused it: the two
+half-window apertures and the leave-one-day-out band are computed **before** the
+gates, because they are the fields that separate "unusable everywhere" from
+"one stretch of the window". Measured 2026-12-02 on the owner's QE-6: the live
+window was refused on `t 1.54 < 2.5` (R² 0.60 also failed) and reported both
+halves and both jackknife ends as `null` — a dump could say that the day block
+was invalid and nothing about where. The same window's `wind_notes` said only
+"the solar balance was not valid", which could not distinguish an unidentifiable
+wind term from one that was never attempted; it now names the gate,
+`… (t 1.54 < 2.5)`. The wind column is downstream of every solar gate by
+design, so this note is the only place a dump can see that ordering.
+
+The window is **however long the indoor series is**: `aggregate_days` needs every
+hour present in all four series, so a room sensor added mid-window removes the
+days before it (`hours = 0` fails `DAILY_MIN_HOURS`). The calibration therefore
+asks the indoor picker for a series that *spans* the window (`cover_from_ts`)
+and falls back to BT2 when the configured sensor starts too late — the picker's
+row count alone cannot see this, because a three-week-old sensor has 500 rows.
+Measured 2026-12-02: the configured sensor started 10 days into the 60-day
+window, leaving 50 usable days and `t = 1.58`, where BT2 covered all 60 and gave
+`t = 2.34`; the two windows ending 2026-11-04 and 2026-11-18 were **valid** with
+BT2 (`t 5.44` / `4.61`, R² 0.91 / 0.90) and refused with the truncated series.
+The choice is scoped to the calibration consumer — the trims, the room-gain fit
+and the building metrics keep reading the configured sensor, as they should.
+
 When the day-block model is valid it is the one the term uses (its `b` and its
 `a` are converted with each other); the hourly fit remains as the fallback and
 still feeds the load term's demand estimate. Both are visible in diagnostics

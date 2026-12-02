@@ -1026,6 +1026,15 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
     a poor R², or a leave-one-day-out band that is too wide. The caller then
     applies no *day-block* term: an unidentifiable aperture must degrade to
     "off" rather than to a guess, and the term falls back to the hourly fit.
+
+    A refused window still carries the evidence that refused it: the two
+    half-window apertures and the leave-one-day-out band are computed *before*
+    the gates, and `wind_notes` names the gate that kept the wind column from
+    ever being fitted. Measured 2026-12-02: the live window reported
+    `b_first_half_m2 = null`, `b_jackknife_* = null` and a fixed "solar balance
+    was not valid" sentence, so a dump could not say which gate failed nor
+    whether the wind fit had been refused or never attempted — both were true
+    and the dump could express neither.
     """
     usable = [
         day
@@ -1053,17 +1062,37 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         "wind_hours": wind_hours,
         "wind_cold_hours": cold_wind_hours,
         "wind_evidence_days": wind_evidence_days,
-        "wind_notes": "no wind term: the solar balance was not valid in this window",
         "valid": False,
     }
+
+    def refused(reason: str, fields: dict[str, Any] | None = None) -> SolarDailyModel:
+        """A refused balance, carrying *why* the wind column stayed idle.
+
+        The wind column is fitted only on a balance that already holds, so every
+        refusal here also refuses the wind term — but for a reason that lives
+        upstream of the wind gates. Naming it keeps "refused" apart from "never
+        attempted", which is the difference between a coefficient that cannot be
+        identified and one that was never asked for.
+        """
+        return SolarDailyModel(
+            **{
+                **(fields or empty),
+                "wind_notes": (
+                    "no wind term: the solar balance was not valid in this window "
+                    f"({reason})"
+                ),
+            },
+            notes=reason,
+        )
+
     if n_days < DAILY_MIN_DAYS:
-        return SolarDailyModel(**empty, notes=f"days {n_days} < {DAILY_MIN_DAYS}")
+        return refused(f"days {n_days} < {DAILY_MIN_DAYS}")
 
     ordered = sorted(usable, key=lambda day: day.day_ts)
     try:
         a, b, c, se_b, t_stat, r2 = _fit_daily_rows(ordered)
     except ValueError as err:
-        return SolarDailyModel(**empty, notes=f"daily fit failed: {err}")
+        return refused(f"daily fit failed: {err}")
     measured: dict[str, Any] = {
         **empty,
         "a_w_per_k": a,
@@ -1073,39 +1102,11 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         "b_std_err": se_b,
         "t_stat": t_stat,
     }
-    if a <= 0.0:
-        return SolarDailyModel(**measured, notes="a ≤ 0")
-    if b <= 0.0 or b > DAILY_MAX_B_M2:
-        # The fourth column is the candidate explanation for an aperture with the
-        # wrong sign or size: a clear day is often a windy one, so the wind loss
-        # it carries can land on the GHI coefficient. It is reported here and
-        # nowhere else, because `_fit_wind_coefficient` runs only *after* this
-        # gate — so without this call a refused aperture can never be examined.
-        # Measured on the pool 2026-11-27: 3 of 10 mature windows fitted a
-        # negative aperture (-0.22, -5.25, -8.47 m²) and none of them could say
-        # whether wind explained the sign. Nothing is applied: `valid` stays
-        # False, so the term still cannot act.
-        measured = {**measured, **_four_column_pair(ordered)}
-    if b <= 0.0:
-        return SolarDailyModel(**measured, notes=f"no positive aperture (b={b:.3f} m²)")
-    if b > DAILY_MAX_B_M2:
-        return SolarDailyModel(
-            **measured, notes=f"b {b:.2f} m² > {DAILY_MAX_B_M2:.0f} m²"
-        )
-    if t_stat is None or t_stat < DAILY_MIN_T_STAT:
-        return SolarDailyModel(
-            **measured,
-            notes=(
-                "t-stat unavailable"
-                if t_stat is None
-                else f"t {t_stat:.2f} < {DAILY_MIN_T_STAT:.1f}"
-            ),
-        )
-    if r2 < DAILY_MIN_R2:
-        return SolarDailyModel(**measured, notes=f"r2 {r2:.2f} < {DAILY_MIN_R2:.2f}")
 
-    # Diagnostics: the two halves of the window, reported (never gated) so a
-    # support dump shows when the older half carried no information at all.
+    # Diagnostics first, gates second: the two halves and the leave-one-out band
+    # are what say *whether* a window is unusable everywhere or in one stretch,
+    # and computing them after the gates left them null on exactly the windows
+    # that needed them.
     half = n_days // 2
     b_halves: list[float | None] = []
     for part in (ordered[:half], ordered[half:]):
@@ -1118,8 +1119,6 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
             if math.isfinite(candidate):
                 value = candidate
         b_halves.append(value)
-
-    # Stability: no single day may carry the estimate.
     jackknife: list[float] = []
     for index in range(n_days):
         try:
@@ -1127,16 +1126,47 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         except ValueError:
             candidate = float("nan")
         jackknife.append(candidate)
-    if not all(math.isfinite(value) for value in jackknife):
-        return SolarDailyModel(**measured, notes="jackknife fit failed")
+    jackknife_ok = bool(jackknife) and all(math.isfinite(value) for value in jackknife)
+    measured.update(
+        {
+            "b_first_half_m2": b_halves[0],
+            "b_second_half_m2": b_halves[1],
+            "b_jackknife_min_m2": min(jackknife) if jackknife_ok else None,
+            "b_jackknife_max_m2": max(jackknife) if jackknife_ok else None,
+        }
+    )
+
+    if a <= 0.0:
+        return refused("a ≤ 0", measured)
+    if b <= 0.0 or b > DAILY_MAX_B_M2:
+        # The fourth column is the candidate explanation for an aperture with the
+        # wrong sign or size: a clear day is often a windy one, so the wind loss
+        # it carries can land on the GHI coefficient. It is reported here and
+        # nowhere else, because `_fit_wind_coefficient` runs only *after* this
+        # gate — so without this call a refused aperture can never be examined.
+        # Measured on the pool 2026-11-27: 3 of 10 mature windows fitted a
+        # negative aperture (-0.22, -5.25, -8.47 m²) and none of them could say
+        # whether wind explained the sign. Nothing is applied: `valid` stays
+        # False, so the term still cannot act.
+        measured = {**measured, **_four_column_pair(ordered)}
+    if b <= 0.0:
+        return refused(f"no positive aperture (b={b:.3f} m²)", measured)
+    if b > DAILY_MAX_B_M2:
+        return refused(f"b {b:.2f} m² > {DAILY_MAX_B_M2:.0f} m²", measured)
+    if t_stat is None:
+        return refused("t-stat unavailable", measured)
+    if t_stat < DAILY_MIN_T_STAT:
+        return refused(f"t {t_stat:.2f} < {DAILY_MIN_T_STAT:.1f}", measured)
+    if r2 < DAILY_MIN_R2:
+        return refused(f"r2 {r2:.2f} < {DAILY_MIN_R2:.2f}", measured)
+    if not jackknife_ok:
+        return refused("jackknife fit failed", measured)
+
     band = DAILY_JACKKNIFE_BAND
     if not all(band * b <= value <= (1.0 + band) * b for value in jackknife):
-        return SolarDailyModel(
-            **measured,
-            notes=(
-                f"jackknife {min(jackknife):.2f}-{max(jackknife):.2f} m² "
-                f"vs {b:.2f} m²"
-            ),
+        return refused(
+            f"jackknife {min(jackknife):.2f}-{max(jackknife):.2f} m² vs {b:.2f} m²",
+            measured,
         )
 
     trust = max(0.0, min(1.0, _trust_from_t_stat(t_stat)))
