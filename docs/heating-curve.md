@@ -1106,8 +1106,10 @@ Q = a·ΣΔT + 24c + w·Σ(v·ΔT)
 so the coefficient no longer waits on an aperture it does not use. The loss
 coefficient comes out of the *same* fit that carries `w` — the self-consistency
 the coupled version requires — and the plausibility bound against `a` stays,
-because "wind may at most double the loss at 5 m/s" is a statement about wind,
-not about the sun. The gates that remain are the ones that need no aperture:
+refusing when there is no positive loss to bound against (the coupled fit never
+sees that case, because `fit_daily_solar_model` refuses `a ≤ 0` upstream; this
+one runs on exactly those windows), because "wind may at most double the loss at
+5 m/s" is a statement about wind, not about the sun. The gates that remain are the ones that need no aperture:
 the two evidence bars, `w ≥ 0`, the `a`-relative bound, t ≥ 2.5
 (`DAILY_MIN_WIND_T_STAT`), both halves agreeing and the one-day-out band. Only
 the "aperture moved" check is gone, because there is no aperture to compare.

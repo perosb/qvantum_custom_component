@@ -1409,3 +1409,19 @@ def test_aggregate_days_tracks_compressor_energy_on_its_own_hours() -> None:
     absent = aggregate_days(q, indoor, outdoor, ghi)
     assert absent[0].compressor_energy_wh == 0.0
     assert absent[0].compressor_energy_hours == 0
+
+
+def test_winter_wind_refuses_a_window_without_a_positive_loss() -> None:
+    """No positive loss means no bound, and an unbounded `w` is false evidence.
+
+    The coupled fit never sees this case — `fit_daily_solar_model` refuses
+    `a ≤ 0` upstream — but the winter fit runs on exactly the windows that fit
+    refuses. Skipping the bound there would let a degenerate balance publish a
+    `w` that had absorbed ΔT, and the pool would count it as an identifiable
+    wind term (found in review of #608).
+    """
+    model = fit_daily_solar_model(_winter_days(a=-20.0, w=2.0, c=500.0))
+
+    assert model.wind_winter_valid is False
+    assert model.w_per_ms_winter is not None
+    assert "no loss to bound" in model.wind_winter_notes

@@ -1156,15 +1156,23 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
     if w < 0.0:
         fields["wind_winter_notes"] = f"w < 0 (w={w:.2f} W/K per m/s)"
         return fields
-    if a > 0.0:
-        limit = a * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS
-        if w > limit:
-            fields["wind_winter_notes"] = (
-                f"w {w:.2f} > {limit:.2f} W/K per m/s "
-                f"({DAILY_MAX_WIND_FRACTION:.0%} of a at "
-                f"{DAILY_WIND_REFERENCE_MS:.0f} m/s)"
-            )
-            return fields
+    # The bound needs a positive loss to bound against, and this fit runs on the
+    # windows `fit_daily_solar_model` refuses — including `a ≤ 0`. Skipping the
+    # bound there would let a degenerate balance (the loss term saying the house
+    # heats as it gets colder) publish a `w` that has absorbed ΔT, and the pool
+    # would count it as identifiable wind. Refuse instead: no positive loss, no
+    # wind coefficient.
+    if a <= 0.0:
+        fields["wind_winter_notes"] = f"a {a:.2f} <= 0 W/K: no loss to bound w against"
+        return fields
+    limit = a * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS
+    if w > limit:
+        fields["wind_winter_notes"] = (
+            f"w {w:.2f} > {limit:.2f} W/K per m/s "
+            f"({DAILY_MAX_WIND_FRACTION:.0%} of a at "
+            f"{DAILY_WIND_REFERENCE_MS:.0f} m/s)"
+        )
+        return fields
     if t_w is None:
         fields["wind_winter_notes"] = "w t-stat unavailable"
         return fields
