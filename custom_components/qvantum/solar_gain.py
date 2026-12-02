@@ -543,6 +543,14 @@ class SolarDay:
     #: windy enough (≥ WIND_EVIDENCE_MIN_MS) for the interaction to carry
     #: variance. This — not `wind_hours` — is the evidence the gate reads.
     cold_wind_hours: int = 0
+    #: Compressor electricity over the day, in **kWh** — the counter's own unit,
+    #: because renaming it to Wh invites the 1000× error this field was born
+    #: with — and the hours it was measured over. The hours count is what makes
+    #: "no reading" distinguishable from "the compressor did nothing": a day
+    #: with two recorded hours has a COP whose denominator is missing
+    #: twenty-two, not a COP of zero.
+    compressor_energy_kwh: float = 0.0
+    compressor_energy_hours: int = 0
 
 
 @dataclass(frozen=True)
@@ -576,6 +584,24 @@ class SolarDailyModel:
     w_per_ms: float | None = None
     w_std_err: float | None = None
     w_t_stat: float | None = None
+    #: The **winter** wind column: the same interaction fitted without the GHI
+    #: column, so it can be identified in a window the aperture cannot be.
+    #: Reported, never applied — `wind_c` still reads the coupled pair above,
+    #: because a coefficient may only act where it was validated.
+    w_per_ms_winter: float | None = None
+    w_t_stat_winter: float | None = None
+    a_w_per_k_winter: float | None = None
+    wind_winter_vif: float | None = None
+    wind_winter_valid: bool = False
+    wind_winter_notes: str = ""
+    #: The three-column balance with the pump's daily COP as a fourth column.
+    #: Reported, never applied: `valid`, `b_m2` and `solar_c` come from the
+    #: three-column fit alone.
+    a_w_per_k_cop: float | None = None
+    b_m2_cop: float | None = None
+    cop_lambda_w_per_cop: float | None = None
+    cop_lambda_t_stat: float | None = None
+    cop_days: int = 0
     #: Hours with a wind reading behind the fit, how many of them were cold
     #: and windy, and over how many days those hours are spread — the two
     #: evidence counts the gate reads (hours for volume, days for degrees of
@@ -615,6 +641,7 @@ def aggregate_days(
     outdoor_by_hour: Mapping[int, float],
     ghi_by_hour: Mapping[int, float],
     wind_by_hour: Mapping[int, float] | None = None,
+    compressor_energy_by_hour: Mapping[int, float] | None = None,
 ) -> list[SolarDay]:
     """Sum hourly maps into UTC day blocks.
 
@@ -622,6 +649,11 @@ def aggregate_days(
     skipped rather than poisoning a day's sums. ``wind_by_hour`` is optional: a
     payload without wind still produces the same days, with ``wind_hours`` 0 —
     the wind columns are evidence, and absent evidence must not look like calm.
+
+    ``compressor_energy_by_hour`` is optional for the same reason, is in the
+    counter's own unit (kWh) and is summed
+    on its own hours, so a transport that does not carry the counter leaves the
+    day's energy at 0 with 0 measured hours rather than biasing a COP.
     """
     buckets: dict[int, dict[str, float]] = {}
     for ts in sorted(
@@ -651,12 +683,20 @@ def aggregate_days(
                 "heat": 0,
                 "wind_hours": 0,
                 "cold_wind": 0,
+                "energy_kwh": 0.0,
+                "energy_hours": 0,
             },
         )
         bucket["sum_delta_t"] += delta_t
         bucket["sum_ghi"] += max(0.0, irradiance)
         bucket["q_heat"] += max(0.0, q_heat)
         bucket["hours"] += 1
+        energy = None if compressor_energy_by_hour is None else compressor_energy_by_hour.get(ts)
+        if isinstance(energy, (int, float)) and not isinstance(energy, bool):
+            value = float(energy)
+            if math.isfinite(value) and value >= 0.0:
+                bucket["energy_kwh"] += value
+                bucket["energy_hours"] += 1
         wind_ms = None if wind_by_hour is None else wind_by_hour.get(ts)
         if isinstance(wind_ms, (int, float)) and not isinstance(wind_ms, bool):
             wind = float(wind_ms)
@@ -685,6 +725,8 @@ def aggregate_days(
             sum_wind_ms_h=bucket["sum_wind"],
             wind_hours=int(bucket["wind_hours"]),
             cold_wind_hours=int(bucket["cold_wind"]),
+            compressor_energy_kwh=bucket["energy_kwh"],
+            compressor_energy_hours=int(bucket["energy_hours"]),
         )
         for day_ts, bucket in sorted(buckets.items())
     ]
@@ -840,21 +882,24 @@ def _four_column_pair(days: Sequence[SolarDay]) -> dict[str, float | None]:
 
 
 def _variance_inflation(
-    days: Sequence[SolarDay],
+    days: Sequence[SolarDay], *, with_ghi: bool = True
 ) -> tuple[float | None, list[float]]:
     """VIF of the interaction column against {ΣΔT, ΣGHI, const}.
 
     Reported, not gated: on real windows it measured 1.6–2.2, so collinearity
     is not what breaks the fit there — a drifting coefficient is (see the
     half-split gate).
+
+    ``with_ghi=False`` drops the GHI column, for the winter fit that has none:
+    a VIF quoted against a regressor the model does not contain would describe
+    a different design.
     """
+    columns = [[day.sum_delta_t_k for day in days], [1.0] * len(days)]
+    if with_ghi:
+        columns.insert(1, [day.sum_ghi_wm2 for day in days])
     try:
         _beta, _stderr, partial_r2 = _ols_columns(
-            (
-                [day.sum_delta_t_k for day in days],
-                [day.sum_ghi_wm2 for day in days],
-                [1.0] * len(days),
-            ),
+            tuple(columns),
             [day.sum_wind_delta_t_k_m_s for day in days],
         )
     except ValueError:
@@ -1018,6 +1063,251 @@ def _fit_wind_coefficient(
     return solar, wind
 
 
+def _fit_winter_wind_rows(
+    days: Sequence[SolarDay],
+) -> tuple[float, float, float, float | None, float | None, float]:
+    """Three-column OLS → ``(a, c, w, se_w, t_w, r2)``, without GHI.
+
+    ``Q = a·ΣΔT + 24c + w·Σ(v·ΔT)``. Dropping the solar column is the whole
+    point: the aperture is not needed for the wind term, and requiring it is
+    what made the term unreachable in a Nordic winter.
+    """
+    beta, stderr, r2 = _ols_columns(
+        (
+            [day.sum_delta_t_k for day in days],
+            [1.0] * len(days),
+            [day.sum_wind_delta_t_k_m_s for day in days],
+        ),
+        [day.q_heat_wh for day in days],
+    )
+    a, intercept, w = beta
+    se_w = stderr[2]
+    t_w = None if se_w <= 1e-12 else w / se_w
+    return a, intercept / float(DAILY_BLOCK_HOURS), w, se_w, t_w, r2
+
+
+def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
+    """Identify ``w`` from the same balance *without* the solar aperture.
+
+    The coupled wind fit runs only where the three-column balance already
+    holds, and that balance needs day-to-day GHI variation a Nordic winter does
+    not have: measured 2026-12-02, mean daily ΣGHI 0.38 kWh/m² in the cold half
+    against 0.93 in the mild one, while the wind evidence needs ΔT ≥ 15 K — so
+    the only season that carries the evidence is the season the aperture cannot
+    be identified in. The pool shows the consequence: 0 of 26 rows have an
+    identifiable ``w``, and the one installation with 231 cold+windy hours
+    refused the solar balance at t 1.54.
+
+    So this fit drops the GHI column. The aperture is not identified here (it is
+    not needed) and the loss coefficient comes out of the *same* fit that
+    carries ``w`` — the self-consistency the coupled version requires, without
+    the gate that cannot open. The plausibility bound against ``a`` is kept,
+    because it is a physical bound on wind rather than a statement about the
+    sun: wind may at most double the envelope loss at 5 m/s.
+
+    **Reported, never applied.** A valid winter coefficient does not reach
+    ``wind_c``, does not enable the term and does not touch the coupled fields;
+    ``terms.wind`` stays the user's switch, and a coefficient that has never
+    been validated across installations is not a coefficient that may act.
+    """
+    cold_hours = sum(day.cold_wind_hours for day in days)
+    evidence_days = sum(
+        1
+        for day in days
+        if day.cold_wind_hours >= DAILY_MIN_COLD_WIND_HOURS_PER_DAY
+    )
+    fields: dict[str, Any] = {
+        "w_per_ms_winter": None,
+        "w_t_stat_winter": None,
+        "a_w_per_k_winter": None,
+        "wind_winter_vif": None,
+        "wind_winter_valid": False,
+        "wind_winter_notes": "",
+    }
+    wind_hours = sum(day.wind_hours for day in days)
+    if (
+        cold_hours < DAILY_MIN_COLD_WIND_HOURS
+        or evidence_days < DAILY_MIN_COLD_WIND_DAYS
+    ):
+        missing: list[str] = []
+        if cold_hours < DAILY_MIN_COLD_WIND_HOURS:
+            missing.append(f"hours {cold_hours} < {DAILY_MIN_COLD_WIND_HOURS}")
+        if evidence_days < DAILY_MIN_COLD_WIND_DAYS:
+            missing.append(f"days {evidence_days} < {DAILY_MIN_COLD_WIND_DAYS}")
+        fields["wind_winter_notes"] = (
+            f"cold+windy evidence: {', '.join(missing)} (of {wind_hours} wind hours)"
+            if wind_hours
+            else "no wind data in the window"
+        )
+        return fields
+
+    try:
+        a, _c, w, _se_w, t_w, _r2 = _fit_winter_wind_rows(days)
+    except ValueError as err:
+        fields["wind_winter_notes"] = f"winter fit failed: {err}"
+        return fields
+
+    vif, _ = _variance_inflation(days, with_ghi=False)
+    fields.update(
+        {
+            "w_per_ms_winter": w,
+            "w_t_stat_winter": t_w,
+            "a_w_per_k_winter": a,
+            "wind_winter_vif": vif,
+        }
+    )
+    if w < 0.0:
+        fields["wind_winter_notes"] = f"w < 0 (w={w:.2f} W/K per m/s)"
+        return fields
+    # The bound needs a positive loss to bound against, and this fit runs on the
+    # windows `fit_daily_solar_model` refuses — including `a ≤ 0`. Skipping the
+    # bound there would let a degenerate balance (the loss term saying the house
+    # heats as it gets colder) publish a `w` that has absorbed ΔT, and the pool
+    # would count it as identifiable wind. Refuse instead: no positive loss, no
+    # wind coefficient.
+    if a <= 0.0:
+        fields["wind_winter_notes"] = f"a {a:.2f} <= 0 W/K: no loss to bound w against"
+        return fields
+    limit = a * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS
+    if w > limit:
+        fields["wind_winter_notes"] = (
+            f"w {w:.2f} > {limit:.2f} W/K per m/s "
+            f"({DAILY_MAX_WIND_FRACTION:.0%} of a at "
+            f"{DAILY_WIND_REFERENCE_MS:.0f} m/s)"
+        )
+        return fields
+    if t_w is None:
+        fields["wind_winter_notes"] = "w t-stat unavailable"
+        return fields
+    if t_w < DAILY_MIN_WIND_T_STAT:
+        fields["wind_winter_notes"] = f"t {t_w:.2f} < {DAILY_MIN_WIND_T_STAT:.1f}"
+        return fields
+
+    half = len(days) // 2
+    halves: list[float | None] = []
+    for part in (days[:half], days[half:]):
+        value: float | None = None
+        if len(part) >= DAILY_MIN_WIND_HALF_DAYS:
+            try:
+                candidate = _fit_winter_wind_rows(part)[2]
+            except ValueError:
+                candidate = float("nan")
+            if math.isfinite(candidate):
+                value = candidate
+        halves.append(value)
+    band = DAILY_WIND_HALF_BAND
+    for value in halves:
+        if value is None:
+            fields["wind_winter_notes"] = "window half too short to check w"
+            return fields
+        if value <= 0.0 or not (band * w <= value <= (1.0 + band) * w):
+            fields["wind_winter_notes"] = (
+                f"halves disagree: {halves[0]:.2f}/{halves[1]:.2f} W/K per m/s "
+                f"vs {w:.2f}"
+            )
+            return fields
+
+    jackknife: list[float] = []
+    remaining = list(days)
+    for index in range(len(days)):
+        try:
+            jackknife.append(
+                _fit_winter_wind_rows(
+                    remaining[:index] + remaining[index + 1 :]
+                )[2]
+            )
+        except ValueError:
+            jackknife.append(float("nan"))
+    if not all(math.isfinite(value) for value in jackknife):
+        fields["wind_winter_notes"] = "winter jackknife fit failed"
+        return fields
+    band = DAILY_WIND_JACKKNIFE_BAND
+    if not all(band * w <= value <= (1.0 + band) * w for value in jackknife):
+        fields["wind_winter_notes"] = (
+            f"winter jackknife {min(jackknife):.2f}-{max(jackknife):.2f} vs {w:.2f}"
+        )
+        return fields
+
+    fields["wind_winter_valid"] = True
+    fields["wind_winter_notes"] = (
+        f"cold_hours={cold_hours} w={w:.2f} t={t_w:.2f} "
+        f"halves={halves[0]:.2f}/{halves[1]:.2f} "
+        f"jackknife={min(jackknife):.2f}-{max(jackknife):.2f}"
+    )
+    return fields
+
+
+def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
+    """The three-column balance with the pump's daily COP as a fourth column.
+
+    Measured 2026-12-02 on a QE-6: the cold half of the window fits ``a`` at
+    −10,4 W/K without the column and +93,9 with it, against an envelope loss
+    identified independently from the indoor decay at 89,5 W/K — which is what
+    makes the column more than a statistical repair. It is still only
+    *partly* independent: COP is ``Q/electricity``, so the regressor shares a
+    term with the dependent variable, and an electricity column used as the
+    control lifts the number of valid windows from 1/19 to 2/19 where COP lifts
+    it to 5/19.
+
+    Hence: **reported, never applied**, and no significance gate. The pair is
+    published so the pool can answer whether ``a_cop`` lands on the identified
+    loss elsewhere and whether ``b`` moves like this install's 29–47 %, which is
+    the evidence that would let it act. ``cop_days`` is the support behind it,
+    because a four-parameter fit on five days deserves to be visible as such.
+    """
+    usable = [
+        day
+        for day in days
+        if day.compressor_energy_hours >= DAILY_MIN_HOURS
+        and day.compressor_energy_kwh > 0.0
+        and day.hours > 0
+        and day.q_heat_wh > 0.0
+    ]
+    fields: dict[str, Any] = {
+        "a_w_per_k_cop": None,
+        "b_m2_cop": None,
+        "cop_lambda_w_per_cop": None,
+        "cop_lambda_t_stat": None,
+        "cop_days": len(usable),
+    }
+    if len(usable) < DAILY_MIN_HALF_DAYS:
+        return fields
+    try:
+        beta, stderr, _r2 = _ols_columns(
+            (
+                [day.sum_delta_t_k for day in usable],
+                [day.sum_ghi_wm2 for day in usable],
+                [1.0] * len(usable),
+                # A ratio of means, not of sums: the day's heat spans
+                # `day.hours` while the electricity spans
+                # `compressor_energy_hours`, and dividing one sum by the other
+                # inflates the COP by the coverage gap (a 20-of-24-hour day by
+                # 20 %). Measured power against measured power cancels it.
+                [
+                    # kWh of heat over kWh of electricity: both sides in the
+                    # counter's unit, so the column is the pump's real COP and
+                    # `cop_lambda_w_per_cop` is comparable across installations.
+                    (day.q_heat_wh / 1000.0 / day.hours)
+                    / (day.compressor_energy_kwh / day.compressor_energy_hours)
+                    for day in usable
+                ],
+            ),
+            [day.q_heat_wh for day in usable],
+        )
+    except ValueError:
+        return fields
+    se_lambda = stderr[3]
+    fields.update(
+        {
+            "a_w_per_k_cop": beta[0],
+            "b_m2_cop": -beta[1],
+            "cop_lambda_w_per_cop": beta[3],
+            "cop_lambda_t_stat": None if se_lambda <= 1e-12 else beta[3] / se_lambda,
+        }
+    )
+    return fields
+
+
 def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
     """Identify ``a``/``c``/``b`` from UTC day blocks, gated on evidence.
 
@@ -1042,6 +1332,14 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         if day.hours >= DAILY_MIN_HOURS
         and day.heating_hours >= DAILY_MIN_HEATING_HOURS
     ]
+    ordered = sorted(usable, key=lambda day: day.day_ts)
+    # Both diagnostics are computed once, before the gates, so a refused window
+    # carries them too: the winter wind pair answers "could wind be identified
+    # here at all?" and the COP pair answers "would an efficiency column change
+    # the verdict?" — questions a dump has to be able to ask of a window that
+    # was refused, which is the only kind that exists right now.
+    winter = _fit_winter_wind(ordered)
+    cop = _fit_cop_pair(ordered)
     n_days = len(usable)
     wind_hours = sum(day.wind_hours for day in usable)
     cold_wind_hours = sum(day.cold_wind_hours for day in usable)
@@ -1063,6 +1361,8 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         "wind_cold_hours": cold_wind_hours,
         "wind_evidence_days": wind_evidence_days,
         "valid": False,
+        **winter,
+        **cop,
     }
 
     def refused(reason: str, fields: dict[str, Any] | None = None) -> SolarDailyModel:
@@ -1088,7 +1388,6 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
     if n_days < DAILY_MIN_DAYS:
         return refused(f"days {n_days} < {DAILY_MIN_DAYS}")
 
-    ordered = sorted(usable, key=lambda day: day.day_ts)
     try:
         a, b, c, se_b, t_stat, r2 = _fit_daily_rows(ordered)
     except ValueError as err:
@@ -1194,6 +1493,8 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         ),
         **wind_solar,
         **wind,
+        **winter,
+        **cop,
     )
 
 

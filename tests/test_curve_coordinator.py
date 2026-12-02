@@ -5602,3 +5602,72 @@ async def test_the_factor_floor_round_trips_through_the_store() -> None:
         coordinator._state_payload()["room_gain_factor_since_ts"]
         == 1_760_050_000.0
     )
+
+
+def test_hourly_energy_series_differences_a_cumulative_sum() -> None:
+    """The energy series is a difference of ``sum``, and a reset is not energy.
+
+    Long-term statistics keep a counter as a running ``sum``; a day's energy is
+    the step between consecutive rows. A non-positive step is a reset or a
+    re-based sum, never negative energy — skipping it leaves the day one hour
+    short, which is the honest reading of a counter that was reset.
+    """
+    rows = {
+        "sensor.qvantum_compressor_energy": [
+            {"start": 1_760_000_000, "sum": 10.0},
+            {"start": 1_760_003_600, "sum": 12.5},
+            {"start": 1_760_007_200, "sum": 11.0},  # reset: skipped
+            {"start": 1_760_010_800, "sum": 13.0},
+            {"start": 1_760_014_400, "sum": None},  # incomplete row
+            {"start": 1_760_018_000, "sum": 14.0},
+        ]
+    }
+
+    series = cc._hourly_energy_series(rows, "sensor.qvantum_compressor_energy")
+
+    # Neither the reset nor the hole in the series yields an hour: a step across
+    # a gap is several hours of energy, and attributing it to one hour would
+    # inflate the measured power behind the COP.
+    assert series == {1_760_000_000: 2.5, 1_760_007_200: 2.0}
+
+    # An hour the compressor sat out is measured, not missing: keeping the zero
+    # is what stops an idle day from falling below the coverage gate.
+    idle = {
+        "sensor.qvantum_compressor_energy": [
+            {"start": 1_760_000_000, "sum": 10.0},
+            {"start": 1_760_003_600, "sum": 10.0},
+        ]
+    }
+    assert cc._hourly_energy_series(idle, "sensor.qvantum_compressor_energy") == {
+        1_760_000_000: 0.0
+    }
+    assert cc._hourly_energy_series({}, "sensor.missing") == {}
+
+
+async def test_hourly_maps_carry_the_compressor_energy_series() -> None:
+    """The COP diagnostic reads a counter, so the maps must carry its energy.
+
+    The wiring is one line and it is the whole feature: without
+    ``maps["compressor_energy"]`` every day block reports zero measured hours and
+    the COP pair silently degrades to ``None`` — a green suite over a diagnostic
+    that never runs.
+    """
+    coordinator = make_coordinator()
+    coordinator._resolve_statistic_ids = lambda: {
+        "bt1": "sensor.outdoor",
+        "compressorenergy": "sensor.compressorenergy",
+    }
+    coordinator._async_statistics = AsyncMock(
+        return_value={
+            "sensor.compressorenergy": [
+                {"start": 1_760_000_000, "sum": 10.0},
+                {"start": 1_760_003_600, "sum": 12.5},
+                {"start": 1_760_007_200, "sum": 16.0},
+            ]
+        }
+    )
+
+    maps = await coordinator._async_hourly_maps()
+
+    assert maps["compressor_energy"] == {1_760_000_000: 2.5, 1_760_003_600: 3.5}
+    assert maps["outdoor"] == {}

@@ -1083,6 +1083,75 @@ summary pool's median is 4.5 h against the 200 h bar. So the hours gate is a
 statement about the climate, not about identifiability; the day gate is the one
 that would notice.
 
+#### The winter fit, and why the wind term was unreachable
+
+The coupled fit above runs only where the three-column balance already holds,
+and that balance needs day-to-day GHI variation. A Nordic winter does not carry
+it: measured 2026-12-02 on the owner's QE-6, mean daily ΣGHI was **0.38 kWh/m²**
+in the cold half against 0.93 in the mild one, and 8 of 25 days cleared
+0.5 kWh/m². The wind evidence needs the opposite condition — ΔT ≥ 15 K, which
+only winter supplies — so the two requirements are nearly **disjoint**, and the
+pool shows what that costs: **0 of 26 rows** have an identifiable `w`, median
+66.5 cold+windy hours against the 200 h bar. On this installation the window
+held **231 hours over 15 days** while the solar balance was refused on
+`t 1.54 < 2.5`: the term was unreachable in the only season that carries its
+evidence.
+
+`_fit_winter_wind` therefore drops the GHI column entirely and fits
+
+```
+Q = a·ΣΔT + 24c + w·Σ(v·ΔT)
+```
+
+so the coefficient no longer waits on an aperture it does not use. The loss
+coefficient comes out of the *same* fit that carries `w` — the self-consistency
+the coupled version requires — and the plausibility bound against `a` stays,
+refusing when there is no positive loss to bound against (the coupled fit never
+sees that case, because `fit_daily_solar_model` refuses `a ≤ 0` upstream; this
+one runs on exactly those windows), because "wind may at most double the loss at
+5 m/s" is a statement about wind, not about the sun. The gates that remain are the ones that need no aperture:
+the two evidence bars, `w ≥ 0`, the `a`-relative bound, t ≥ 2.5
+(`DAILY_MIN_WIND_T_STAT`), both halves agreeing and the one-day-out band. Only
+the "aperture moved" check is gone, because there is no aperture to compare.
+
+It is **reported, never applied**: `w_per_ms_winter`, `w_t_stat_winter`,
+`a_w_per_k_winter`, `wind_winter_vif`, `wind_winter_valid` and
+`wind_winter_notes` sit beside the coupled pair, `wind_c` still reads the
+coupled one, and `terms.wind` stays the user's switch. Measured on this window
+the decoupled fit gives `w = 0.71 ± 1.37` (`t 0.52`, VIF 1.40) — it fails its
+own t-gate, but for the first time the number exists, and the reason is the
+coefficient rather than the sky.
+
+#### The COP column
+
+`_fit_cop_pair` fits the same balance with the pump's daily COP as a fourth
+column — the day's heat in kWh over the compressor electricity the counter
+recorded for the hours it actually covered, so a day with a recorder gap
+does not borrow another hour's energy: publishes
+`a_w_per_k_cop`, `b_m2_cop`, `cop_lambda_w_per_cop`, `cop_lambda_t_stat` and
+`cop_days`, and applies none of it.
+
+The measurement that motivates it: on the cold half, `a` is **−10.4 W/K**
+without the column and **+93.9** with it, against an envelope loss identified
+*independently* from the indoor decay (`efficiency.heat_loss_w_per_k`,
+89.5 W/K — it never reads the heat meter). Over the whole window the column
+gives `a = 97.8`. That agreement is what makes it more than a statistical
+repair.
+
+The measurement that withholds it: `b` moves **29–47 %** in the windows the
+column rescues (11-25: 3.01 → 2.08 m², 10-28: 3.04 → 1.60), and the column is
+partly circular — COP is `Q/electricity`, so it shares a term with the
+dependent variable. As a control, the day's compressor **electricity** (which
+does not) lifts the number of valid windows from 1/19 to 2/19 where COP lifts
+it to 5/19. Until the pool says whether `a_cop` lands on the identified loss
+elsewhere *and* whether `b` moves the same way, the pair is evidence, not a
+model.
+
+Both pairs ride the same `model_daily` block (diagnostics) and the same curve
+block of the summary export (schema 23), and both are computed **before** the
+gates, so a refused window carries them too — which is the only kind of window
+that exists right now.
+
 The **wind term** is optional and off by default
 (`qvantum.set_curve_terms: wind: true`), like the other optional terms. When
 enabled *and* `wind_valid`, it adds

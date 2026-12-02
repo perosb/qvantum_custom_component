@@ -414,6 +414,40 @@ def _hourly_series(rows: Mapping[str, Any], entity_id: str) -> dict[int, float]:
     return series
 
 
+def _hourly_energy_series(
+    rows: Mapping[str, Any], entity_id: str
+) -> dict[int, float]:
+    """``{hour_start: kWh}`` from an energy counter's cumulative ``sum``.
+
+    Long-term statistics keep a counter as a running ``sum``; the hourly energy
+    is the difference between consecutive rows — but only when they are exactly
+    one hour apart. The recorder leaves no row for an hour it did not cover, and
+    the step across such a gap spans several hours of energy; attributing it to
+    one hour would inflate the measured power and bias the COP low. A gap, a
+    reset (a negative difference) and a row without a sum are all *unmeasured*
+    hours, and the day honestly loses them.
+
+    A **zero** difference is different: it is a measured hour in which nothing
+    was consumed, so it is kept as ``0.0``. The day's coverage must not shrink
+    because the compressor was idle.
+    """
+    points: list[tuple[int, float]] = []
+    for row in rows.get(entity_id, []):
+        total = row.get("sum")
+        start = row.get("start")
+        if total is None or start is None:
+            continue
+        points.append((int(start), float(total)))
+    series: dict[int, float] = {}
+    for (start, total), (_next_start, next_total) in zip(
+        points, points[1:], strict=False
+    ):
+        delta = next_total - total
+        if delta >= 0.0 and _next_start - start == 3600:
+            series[start] = delta
+    return series
+
+
 def curve_deviation_c(
     points: Mapping[str, float],
     outdoor_c: float | None,
@@ -697,6 +731,20 @@ def _daily_to_state(model: SolarDailyModel | None) -> dict[str, Any] | None:
         "b_4col": model.b_m2_4col,
         "w_first_half": model.w_first_half_ms,
         "w_second_half": model.w_second_half_ms,
+        # The two diagnostic pairs are part of the same identification and
+        # round-trip with it for the same reason the wind column does: a
+        # restart must not blank a measurement the pool is waiting for.
+        "w_winter": model.w_per_ms_winter,
+        "w_winter_t": model.w_t_stat_winter,
+        "a_winter": model.a_w_per_k_winter,
+        "wind_winter_vif": model.wind_winter_vif,
+        "wind_winter_valid": model.wind_winter_valid,
+        "wind_winter_notes": model.wind_winter_notes,
+        "a_cop": model.a_w_per_k_cop,
+        "b_cop": model.b_m2_cop,
+        "cop_lambda": model.cop_lambda_w_per_cop,
+        "cop_lambda_t": model.cop_lambda_t_stat,
+        "cop_days": model.cop_days,
     }
 
 
@@ -733,6 +781,17 @@ def _daily_from_state(state: Any) -> SolarDailyModel | None:
             b_m2_4col=finite(state.get("b_4col")),
             w_first_half_ms=finite(state.get("w_first_half")),
             w_second_half_ms=finite(state.get("w_second_half")),
+            w_per_ms_winter=finite(state.get("w_winter")),
+            w_t_stat_winter=finite(state.get("w_winter_t")),
+            a_w_per_k_winter=finite(state.get("a_winter")),
+            wind_winter_vif=finite(state.get("wind_winter_vif")),
+            wind_winter_valid=bool(state.get("wind_winter_valid", False)),
+            wind_winter_notes=str(state.get("wind_winter_notes", "")),
+            a_w_per_k_cop=finite(state.get("a_cop")),
+            b_m2_cop=finite(state.get("b_cop")),
+            cop_lambda_w_per_cop=finite(state.get("cop_lambda")),
+            cop_lambda_t_stat=finite(state.get("cop_lambda_t")),
+            cop_days=int(state.get("cop_days") or 0),
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -2251,6 +2310,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 maps.get("outdoor", {}),
                 ghi,
                 history.wind_by_hour,
+                maps.get("compressor_energy"),
             )
         )
 
@@ -2306,6 +2366,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "cal_heat_temp",
                 "room_temp_external",
                 "room_temp_ext",
+                "compressorenergy",
             ),
         )
 
@@ -2315,9 +2376,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         ).get(metric_key)
 
     async def _async_statistics(
-        self, statistic_ids: set[str], start: datetime
+        self,
+        statistic_ids: set[str],
+        start: datetime,
+        *,
+        types: set[str] | None = None,
     ) -> dict[str, list[Any]]:
-        return await async_statistics_during_period(self.hass, statistic_ids, start)
+        return await async_statistics_during_period(
+            self.hass, statistic_ids, start, types=types
+        )
 
     def _indoor_series(
         self,
@@ -2355,11 +2422,19 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         resolved = self._resolve_statistic_ids()
         statistic_ids = set(resolved.values())
         window_start = dt_util.utcnow() - timedelta(days=CALIBRATION_DAYS)
-        rows = await self._async_statistics(statistic_ids, window_start)
+        # ``sum`` as well as ``mean``: the compressor counter is only usable as
+        # a difference of its cumulative sum, and the COP diagnostic needs it.
+        rows = await self._async_statistics(
+            statistic_ids, window_start, types={"mean", "sum"}
+        )
         maps: dict[str, dict[int, float]] = {
             key: _hourly_series(rows, entity_id)
             for key, entity_id in resolved.items()
         }
+        if "compressorenergy" in resolved:
+            maps["compressor_energy"] = _hourly_energy_series(
+                rows, resolved["compressorenergy"]
+            )
         indoor_key, indoor = self._indoor_series(
             resolved,
             rows,

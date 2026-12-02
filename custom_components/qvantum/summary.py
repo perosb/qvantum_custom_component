@@ -262,7 +262,21 @@ _ENTITY_PREFIXES = (
 #: null rather than guessed when nothing distinguishes the families. The size in
 #: the model name (QE-4/QE-6, QA-9/QA-15, QG-14) is nominal heating output, not a
 #: sensor reading, and is not inferred. Additive.
-SUMMARY_SCHEMA_VERSION = 22
+#: 23: the two day-balance diagnostics, both **reported and never applied**.
+#: `curve.daily_wind_winter_*` is the wind interaction fitted *without* the GHI
+#: column, so it can be identified in a window whose aperture cannot be — wind
+#: evidence needs ΔT ≥ 15 K (winter) while the aperture needs day-to-day GHI
+#: variation, and in a Nordic winter those two requirements are nearly disjoint
+#: (measured 2026-12-02: 231 cold+windy hours, solar balance refused at t 1.54;
+#: pool-wide 0 of 26 rows had an identifiable `w`). `curve.daily_solar_*_cop*`
+#: is the same balance with the pump's daily COP as a fourth column, which on
+#: the cold half moves `a` from −10,4 to +93,9 W/K against an independently
+#: identified envelope loss of 89,5 W/K — and moves the aperture 29–47 %, which
+#: is why it may not act yet. `daily_solar_cop_days` is the support behind the
+#: pair, because a four-parameter fit on five days should be visible as such.
+#: Additive; `daily_solar_valid`, `b_m2`, `wind_c` and the applied table are
+#: unchanged by both.
+SUMMARY_SCHEMA_VERSION = 23
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -764,6 +778,43 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         ),
         "daily_wind_vif": _number(getattr(daily, "wind_vif", None)),
         "daily_wind_valid": bool(getattr(daily, "wind_valid", False)),
+        # v23: the wind interaction fitted WITHOUT the GHI column, so it can be
+        # identified in a window whose aperture cannot be. Wind evidence needs
+        # ΔT ≥ 15 K (winter) and the aperture needs day-to-day GHI variation,
+        # which a Nordic winter does not carry — the two requirements are nearly
+        # disjoint, so the coupled column is unreachable exactly where the term
+        # matters. Reported, never applied: `wind_c` still reads the coupled
+        # pair, and `terms.wind` stays the user's switch.
+        "daily_wind_winter_w_per_ms": _number(
+            getattr(daily, "w_per_ms_winter", None)
+        ),
+        "daily_wind_winter_t_stat": _number(
+            getattr(daily, "w_t_stat_winter", None)
+        ),
+        "daily_wind_winter_a_w_per_k": _number(
+            getattr(daily, "a_w_per_k_winter", None)
+        ),
+        "daily_wind_winter_vif": _number(getattr(daily, "wind_winter_vif", None)),
+        "daily_wind_winter_valid": bool(
+            getattr(daily, "wind_winter_valid", False)
+        ),
+        # v23: the same three-column balance with the pump's daily COP as a
+        # fourth column. Measured 2026-12-02: the cold half fits a = −10,4 W/K
+        # without it and +93,9 with, against an envelope loss identified
+        # independently at 89,5 W/K. Reported, never applied — and `b_cop` is
+        # why: the column moves the aperture 29–47 %, which the pool has to
+        # confirm or refute before anything acts on it.
+        "daily_solar_a_w_per_k_cop": _number(
+            getattr(daily, "a_w_per_k_cop", None)
+        ),
+        "daily_solar_b_m2_cop": _number(getattr(daily, "b_m2_cop", None)),
+        "daily_solar_cop_lambda_w_per_cop": _number(
+            getattr(daily, "cop_lambda_w_per_cop", None)
+        ),
+        "daily_solar_cop_lambda_t_stat": _number(
+            getattr(daily, "cop_lambda_t_stat", None)
+        ),
+        "daily_solar_cop_days": _number(getattr(daily, "cop_days", None)),
         "wind_c": _number(getattr(snapshot, "wind_c", None)),
         # The only term that reads the outcome, and the only one whose *size
         # over days* is a verdict: it carries whatever offset the proportional
