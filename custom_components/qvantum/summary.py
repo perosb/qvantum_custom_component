@@ -281,6 +281,10 @@ _ENTITY_PREFIXES = (
 #: with a flag only for values a 30-day window cannot produce (≤ 1.0 or ≥ 8.0).
 #: It is an identity check, so it needs no new series: four pool rows published
 #: an implied 10.01, 6.02, 1.15 and 0.83 without anything downstream noticing.
+#: `fitted.compressor_counter_stalled` joins it: the counter the ratio needs is
+#: read flat as 0.0 (a QA-15 with no element must not lose its SCOP), so the
+#: compressor's own speed is the second signal that separates a stalled counter
+#: from an idle window. `null` when either input is missing.
 SUMMARY_SCHEMA_VERSION = 23
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -327,6 +331,12 @@ SHORT_STRING_EFFICIENCY_KEYS: tuple[str, ...] = (
     "scop_compressor_implied_flag",
 )
 
+#: The efficiency fields that are verdicts rather than measurements, so the
+#: export keeps them as booleans instead of rounding them into numbers.
+BOOLEAN_EFFICIENCY_KEYS: tuple[str, ...] = (
+    "compressor_counter_stalled",
+)
+
 #: Identified building/envelope figures, straight off the efficiency snapshot.
 FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     "heat_loss_w_per_k",
@@ -370,6 +380,9 @@ FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     # improbable stays unflagged and readable.
     "scop_compressor_implied",
     "scop_compressor_implied_flag",
+    # A flat counter reads as 0.0 by design, so the row cannot otherwise tell a
+    # stalled counter from an idle window — and they need opposite conclusions.
+    "compressor_counter_stalled",
     "efficiency_health_grade",
     "efficiency_health_score",
     "efficiency_health_coverage",
@@ -405,6 +418,16 @@ def _number(value: Any) -> float | int | None:
     if isinstance(value, float) and value != value:  # NaN
         return None
     return round(value, 3) if isinstance(value, float) else value
+
+
+def _boolean(value: Any) -> bool | None:
+    """Return ``value`` when it is a real boolean, else ``None``.
+
+    A boolean is a verdict, not a measurement, so it must not travel through
+    ``_number`` — ``True == 1`` would make a flag look like a reading, and the
+    coercion would drop it to ``None`` and lose the distinction entirely.
+    """
+    return value if isinstance(value, bool) else None
 
 
 def _short_string(value: Any) -> str | None:
@@ -975,7 +998,11 @@ def fitted_summary(snapshot: Any) -> dict[str, Any]:
         derived[f"efficiency_health_{key}_score"] = _number(components.get(key))
     return {
         key: (
-            _short_string(getattr(snapshot, _SNAPSHOT_ATTRIBUTE.get(key, key), None))
+            _boolean(getattr(snapshot, _SNAPSHOT_ATTRIBUTE.get(key, key), None))
+            if key in BOOLEAN_EFFICIENCY_KEYS
+            else _short_string(
+                getattr(snapshot, _SNAPSHOT_ATTRIBUTE.get(key, key), None)
+            )
             if key in SHORT_STRING_EFFICIENCY_KEYS
             else _number(getattr(snapshot, _SNAPSHOT_ATTRIBUTE.get(key, key), None))
         )

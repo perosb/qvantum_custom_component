@@ -1026,3 +1026,19 @@ def test_the_curve_block_carries_both_sides_of_the_load_term() -> None:
     assert curve["load_power_mean_w"] == 1348.6
     assert curve["load_power_mean_electrical_w"] == 1386.0
     assert curve["load_power_coverage_hours"] == 2.2
+
+
+def test_the_row_says_whether_the_counter_stalled() -> None:
+    """Flat is 0.0 by design, so the export needs the second signal.
+
+    A counter that did not move while the compressor was turning makes the ratio
+    a lie; an idle window makes it zero. Without this field the row cannot tell
+    them apart (found while adding the implied-COP identity).
+    """
+    assert fitted_summary(SimpleNamespace(compressor_counter_stalled=True))[
+        "compressor_counter_stalled"
+    ] is True
+    assert fitted_summary(SimpleNamespace(compressor_counter_stalled=False))[
+        "compressor_counter_stalled"
+    ] is False
+    assert fitted_summary(None)["compressor_counter_stalled"] is None

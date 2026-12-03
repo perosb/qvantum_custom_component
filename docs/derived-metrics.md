@@ -379,6 +379,21 @@ The flag beside it speaks only of **possibility**:
 | ≥ 8.0 | `high` | the Carnot limit at a 20 °C source and 40 °C condensing is ~15.7, and real machines reach 30–40 % of it |
 | 1.0 < value < 8.0 | — | the merely improbable stays unflagged and readable; 6.02 is unreasonable for that pump and still not impossible |
 
+### Telling a stalled counter from an idle window
+
+A flat cumulative counter reads as **0.0**, and that is the correct rule: measured
+on a QA-15, treating flat as missing blanked the SCOP, the auxiliary share and the
+health letter on every installation without an element over 30 days. The cost is
+that a *stalled* counter and an idle window look identical in the export, and the
+two need opposite conclusions — the first makes the ratio a lie, the second makes
+it zero.
+
+`fitted.compressor_counter_stalled` is the second signal the rule needs: the
+compressor's own speed (`compressormeasuredspeed`, which every transport reports,
+unlike `compressor_power`). A counter that did not move while the pump was
+turning is a contradiction. `null` when either input is missing — a transport
+that reports no speed must not look like a stall.
+
 The pool's 1.5–6.0 band is deliberately **not** used: a ground-source QG sits
 above 5 by design and an air-source unit in a cold climate near 2.0, so that band
 would flag families rather than contradictions.

@@ -29,6 +29,7 @@ from custom_components.qvantum.efficiency import (
     cap_dhw_ratio,
     cop_heating_window,
     cop_ratio,
+    counter_stalled_while_running,
     energy_delta,
     implied_compressor_cop,
     implied_compressor_cop_flag,
@@ -1422,3 +1423,20 @@ def test_a_two_step_electrical_window_publishes_nothing():
     values = _values(heatingenergy=100.2, compressorenergy=43.0)
     calculator._calculate_cop(values)
     assert values["cop_heating"] is None
+
+
+class TestCounterStalledWhileRunning:
+    """A flat counter is 0.0 by design, so the speed is the second signal."""
+
+    def test_flat_while_turning_is_a_contradiction(self):
+        assert counter_stalled_while_running(0.0, True) is True
+
+    def test_flat_and_idle_is_an_idle_window(self):
+        assert counter_stalled_while_running(0.0, False) is False
+
+    def test_a_stepping_counter_is_never_stalled(self):
+        assert counter_stalled_while_running(12.5, True) is False
+
+    def test_missing_input_is_none_not_a_stall(self):
+        assert counter_stalled_while_running(None, True) is None
+        assert counter_stalled_while_running(0.0, None) is None

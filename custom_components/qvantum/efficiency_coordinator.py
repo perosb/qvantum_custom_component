@@ -48,6 +48,7 @@ from .dhw_loss import (
 from .efficiency import (
     SCOP_DELTA_FIELDS,
     aux_heat_share,
+    counter_stalled_while_running,
     implied_compressor_cop,
     implied_compressor_cop_flag,
     scop_from_counters,
@@ -197,6 +198,10 @@ class EfficiencySnapshot:
     #: merely improbable has to stay readable.
     scop_compressor_implied: float | None = None
     scop_compressor_implied_flag: str | None = None
+    #: True when the compressor counter did not step while the compressor was
+    #: turning — the one case where a flat counter is a contradiction rather
+    #: than an idle window. ``None`` when either input is missing.
+    compressor_counter_stalled: bool | None = None
     aux_heat_share: float | None = None
     heat_loss_w_per_k: float | None = None
     heating_degree_hours: float | None = None
@@ -716,6 +721,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         aux_share = None
         implied_cop = None
         implied_cop_flag = None
+        stalled = None
         if short_coverage >= MIN_COVERAGE_DAYS:
             scop_total = scop_from_counters(
                 short_deltas.get("heatingenergy"),
@@ -738,6 +744,19 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                 short_deltas.get("compressorenergy"),
             )
             implied_cop_flag = implied_compressor_cop_flag(implied_cop)
+            # A flat counter reads as 0.0 by design (a QA-15 with no element must
+            # not lose its SCOP), so the export cannot tell a stalled counter from
+            # an idle window without the compressor's own speed.
+            window_start = now_ts - SCOP_WINDOW_DAYS * 86400.0
+            speeds = [
+                value
+                for stamp, value in mean_series.get("compressormeasuredspeed", [])
+                if window_start <= stamp <= now_ts and value is not None
+            ]
+            running = any(value > 0.0 for value in speeds) if speeds else None
+            stalled = counter_stalled_while_running(
+                short_deltas.get("compressorenergy"), running
+            )
         if long_coverage >= MIN_COVERAGE_DAYS:
             scop_total_90d = scop_from_counters(
                 long_deltas.get("heatingenergy"),
@@ -812,6 +831,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             aux_heat_share=aux_share,
             scop_compressor_implied=implied_cop,
             scop_compressor_implied_flag=implied_cop_flag,
+            compressor_counter_stalled=stalled,
             heat_loss_w_per_k=heat_loss_w_per_k,
             thermal_time_constant=thermal_time_constant,
             thermal_gain_k_per_h=thermal_gain_k_per_h,
