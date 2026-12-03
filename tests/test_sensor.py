@@ -1558,6 +1558,37 @@ class TestQvantumEfficiencySensors:
         assert attributes["coverage"] == 0.75
         assert attributes["components"] == {"scop": 1.0, "aux_share": 0.0}
 
+    def test_health_sensor_says_which_window_the_letter_covers(self, mock_device):
+        """An unchanged house can move a step: say so, and say over what.
+
+        The components look back different distances — SCOP and the auxiliary
+        share 30 days, cycling one — so a bare letter invites the reading that
+        the pump changed. The attribute is the only place a user can see that;
+        how Home Assistant renders it is not covered here.
+        """
+        coordinator = _efficiency_coordinator(
+            EfficiencySnapshot(
+                efficiency_health_grade="D",
+                efficiency_health_score=0.47,
+                efficiency_health_coverage=1.0,
+                efficiency_health_components={
+                    "scop": 0.09,
+                    "aux_share": 0.7,
+                    "cycling": 0.98,
+                },
+            )
+        )
+        entity = QvantumEfficiencyHealthSensor(coordinator, mock_device)
+
+        attributes = entity.extra_state_attributes
+        assert attributes["window_days"] == {
+            "scop": 30,
+            "aux_share": 30,
+            "cycling": 1,
+        }
+        assert "30 days" in attributes["attribution"]
+        assert "between weeks" in attributes["attribution"]
+
     def test_health_sensor_unavailable_without_grade(self, mock_device):
         coordinator = _efficiency_coordinator(EfficiencySnapshot())
         entity = QvantumEfficiencyHealthSensor(coordinator, mock_device)
