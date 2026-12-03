@@ -1,4 +1,4 @@
-"""Pure standing-loss math for the DHW tank.
+"""Pure standing-loss math for the accumulator tank.
 
 No Home Assistant imports. A window where the tank cools freely (no draw, no
 reheating) yields an average loss rate; the coordinator decides when a window
@@ -8,6 +8,12 @@ The model is a lumped tank: the energy lost while the temperature falls by
 ``ΔT`` is ``V · c · ΔT``. That is the standing loss (insulation + pipe
 circulation) plus any draws too small to be seen, which is exactly why the
 coordinator requires zero measured flow.
+
+The tank is the **accumulator**, not a domestic-hot-water cylinder: on every
+Qvantum family the tap water is heated through a heat exchanger as it is drawn
+(QE: EP31; QG and QA+QH: through-flow by design), so what cools between draws is
+the store of heating water that feeds that exchanger. Naming it "the hot-water
+cylinder" claimed a component the hardware does not have.
 """
 
 from __future__ import annotations

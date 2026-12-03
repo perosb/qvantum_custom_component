@@ -675,7 +675,7 @@
         "name": "Termisk massa"
       },
       "dhw_standing_loss": {
-        "name": "Varmvattenberedarens ståförlust"
+        "name": "Tankens ståförlust"
       },
       "efficiency_health": {
         "name": "Effektivitetshälsa"
