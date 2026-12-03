@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +21,11 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryError,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceEntry, DeviceInfo
 from homeassistant.helpers.entity_registry import (
@@ -33,17 +38,23 @@ from .client.cloud import QvantumCloudClient
 from .client.constants import DHW_MODE_NORMAL
 from .client.modbus import QvantumModbusClient
 from .client.models import result_applied
+from .client.mqtt import QvantumMqttClient
 from .const import (
     CONF_MODBUS_WRITE,
+    CONF_MQTT_SERIAL,
+    CONF_MQTT_TOPIC_PREFIX,
+    CONF_MQTT_WRITE,
     CONFIG_VERSION,
     DEFAULT_MODBUS_HOST,
     DEFAULT_MODBUS_PORT,
     DEFAULT_MODBUS_UNIT_ID,
+    DEFAULT_MQTT_TOPIC_PREFIX,
     DOMAIN,
     FIRMWARE_KEYS,
     HTTP_CLOUD_LOOKUP_TIMEOUT,
     TRANSPORT_CLOUD,
     TRANSPORT_MODBUS,
+    TRANSPORT_MQTT,
     VERSION,
     HeatingCurveType,
     modbus_link_settings,
@@ -122,6 +133,50 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     except Exception as err:
         _LOGGER.debug("Could not register Qvantum curve card asset: %s", err)
     return True
+
+
+async def _async_mqtt_client(
+    hass: HomeAssistant, config_entry: ConfigEntry
+) -> QvantumMqttClient:
+    """Build the MQTT transport on top of Home Assistant's MQTT integration."""
+    from homeassistant.components import mqtt
+
+    if not await mqtt.async_wait_for_mqtt_client(hass):
+        raise ConfigEntryNotReady(
+            "The MQTT integration is not configured; it is required for the "
+            "MQTT transport"
+        )
+
+    def _option(name: str, default: object) -> object:
+        return config_entry.options.get(
+            name, config_entry.data.get(name, default)
+        )
+
+    prefix = str(_option(CONF_MQTT_TOPIC_PREFIX, DEFAULT_MQTT_TOPIC_PREFIX))
+    serial = str(_option(CONF_MQTT_SERIAL, ""))
+    writable = bool(_option(CONF_MQTT_WRITE, False))
+
+    async def _subscribe(topic: str, callback) -> Callable[[], None]:
+        def _on_message(message) -> None:
+            # The broker's callback can arrive on a worker thread; hand it to
+            # the event loop so the coordinator is only touched from there.
+            hass.loop.call_soon_threadsafe(callback, message.payload)
+
+        return await mqtt.async_subscribe(hass, topic, _on_message, qos=1)
+
+    async def _publish(topic: str, payload: str, retain: bool = False) -> None:
+        await mqtt.async_publish(hass, topic, payload, qos=1, retain=retain)
+
+    client = QvantumMqttClient(
+        topic_prefix=prefix,
+        serial=serial,
+        device_id=serial,
+        subscribe=_subscribe,
+        publish=_publish,
+        writable=writable,
+    )
+    await client.async_start()
+    return client
 
 
 def _qvantum_entry_is_active(entry: ConfigEntry) -> bool:
@@ -296,8 +351,17 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
         username = None
         password = None
     else:
-        username = config_entry.data[CONF_USERNAME]
-        password = config_entry.data[CONF_PASSWORD]
+        # A KeyError here means the entry says "cloud" while carrying no
+        # credentials — the shape a transport switch leaves behind if the code
+        # that wrote it and the code that reads it disagree. Say so instead of
+        # raising from a dict lookup.
+        username = config_entry.data.get(CONF_USERNAME)
+        password = config_entry.data.get(CONF_PASSWORD)
+        if not username or not password:
+            raise ConfigEntryError(
+                "The cloud transport needs a username and password. Reconfigure "
+                "the entry to add them, or pick a transport that has none."
+            )
     try:
         modbus_unit = _async_modbus_unit(hass, config_entry)
     except HomeAssistantError as err:
@@ -307,8 +371,12 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
         ) from err
 
     extra_dhw: ExtraDhwTimer | None = None
-    if modbus_enabled:
-        client: QvantumCloudClient | QvantumModbusClient = QvantumModbusClient(
+    if transport == TRANSPORT_MQTT:
+        client: QvantumCloudClient | QvantumModbusClient | QvantumMqttClient = (
+            await _async_mqtt_client(hass, config_entry)
+        )
+    elif modbus_enabled:
+        client: QvantumCloudClient | QvantumModbusClient | QvantumMqttClient = QvantumModbusClient(
             modbus_unit,
             writable=_modbus_write_enabled(config_entry),
         )

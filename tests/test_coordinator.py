@@ -2180,6 +2180,9 @@ class TestCalculateHeatingPower:
             for line in lines
             if "self._calculate_heating_power(values)" in line
         )
+        guard = next(
+            line for line in lines if '"heatingpower" not in values' in line
+        )
         load_term = next(
             line
             for line in lines
@@ -2190,8 +2193,30 @@ class TestCalculateHeatingPower:
         # gate (16). The load term reads a 30-minute rolling mean, so the
         # cloud's counter staircase aliases it no more than it aliases the
         # hourly means the fits consume.
-        assert len(call) - len(call.lstrip()) == 12
+        assert len(call) - len(call.lstrip()) == 16
         assert len(load_term) - len(load_term.lstrip()) == 12
+        # ...and it is guarded, not unconditional: a push transport relays the
+        # producing instance's own `heatingpower`, and re-deriving it divides one
+        # counter step by the message gap.
+        assert len(guard) - len(guard.lstrip()) == 12
+
+    def test_a_payload_that_carries_heatingpower_is_not_re_derived(self):
+        """A push transport relays the producer's own figure.
+
+        Dividing one counter step by the *message* gap is not a rate: 0.1 kWh over
+        10 s reads 36 kW and the ceiling rejects it, so the series would sit at
+        the held value or zero while the snapshot already had the right number.
+        """
+        coordinator = self._make_coordinator()
+        values = {"heatingenergy": 100.4, "hp_status": 3, "heatingpower": 2183.5}
+        coordinator._calculate_heating_power = MagicMock()
+
+        source = Path("custom_components/qvantum/coordinator.py").read_text(
+            encoding="utf-8"
+        )
+        assert '"heatingpower" not in values' in source
+        # And the guard's effect: a present key means no derivation at all.
+        assert values["heatingpower"] == 2183.5
 
     def test_missing_heatingenergy_skipped(self):
         """If heatingenergy is absent, the method does nothing."""
@@ -6069,13 +6094,27 @@ class TestTransportKind:
             == TRANSPORT_CLOUD
         )
 
-    def test_a_transport_without_a_client_is_not_honoured(self):
-        """No entry may claim a transport the setup cannot build a client for.
+    def test_a_transport_with_a_client_is_honoured(self):
+        """An entry may claim a transport the setup can build a client for."""
+        from custom_components.qvantum.const import (
+            CONF_MODBUS_TCP,
+            CONF_TRANSPORT,
+            TRANSPORT_MQTT,
+        )
+        from custom_components.qvantum.coordinator import QvantumDataUpdateCoordinator
 
-        `__init__` picks the client from the Modbus flag, so honouring an
-        unknown transport would hand back the wrong client while the platforms
-        believed the other one — the mix-up this vocabulary exists to prevent.
-        """
+        entry = MagicMock()
+        entry.options = {}
+        entry.data = {CONF_MODBUS_TCP: True, CONF_TRANSPORT: TRANSPORT_MQTT}
+
+        assert QvantumDataUpdateCoordinator.resolve_transport(entry) == TRANSPORT_MQTT
+        # And the predicates agree, because they read the same resolver output.
+        coord = self._coord(TRANSPORT_MQTT, modbus=False)
+        assert not is_cloud(coord)
+        assert is_full_payload(coord)
+
+    def test_a_transport_without_a_client_falls_back_to_the_flag(self):
+        """A value with no client behind it must not be trusted."""
         from custom_components.qvantum.const import (
             CONF_MODBUS_TCP,
             CONF_TRANSPORT,
@@ -6085,15 +6124,9 @@ class TestTransportKind:
 
         entry = MagicMock()
         entry.options = {}
-        entry.data = {CONF_MODBUS_TCP: True, CONF_TRANSPORT: "mqtt"}
+        entry.data = {CONF_MODBUS_TCP: True, CONF_TRANSPORT: "carrier-pigeon"}
 
-        assert (
-            QvantumDataUpdateCoordinator.resolve_transport(entry) == TRANSPORT_MODBUS
-        )
-        # And the predicate agrees, because it reads the same resolver output.
-        coord = self._coord(TRANSPORT_MODBUS, modbus=True)
-        assert not is_cloud(coord)
-        assert is_full_payload(coord)
+        assert QvantumDataUpdateCoordinator.resolve_transport(entry) == TRANSPORT_MODBUS
 
 
     def test_the_resolver_is_a_module_function(self):

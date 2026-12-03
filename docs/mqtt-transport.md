@@ -1,0 +1,272 @@
+# MQTT transport — proof of concept
+
+A third transport beside cloud HTTP and local Modbus, on the same
+`QvantumClient` contract. It exists to answer one question: what does a third
+transport cost, and does the existing architecture absorb it? ~640 lines of
+production code, and yes.
+
+**Not a shipped feature, and not on `main`.** The protocol below is still
+**ours**: it assumes the pump carries the whole snapshot — metrics, settings and
+commands — which is what the display's own MQTT API does not do. That API
+publishes a telemetry feed and its control parameters as an event (see the last
+section); the path is a display publishing to a broker, and the one thing still
+missing is a capture of its real topics.
+
+## Protocol
+
+Everything rides one envelope, matching the shape the display's own MQTT API
+uses (`{"hpid": ..., "p": ...}`):
+
+```
+qvantum/<serial>/state         retained   {"metrics": {...}, "settings": {...}}
+qvantum/<serial>/cmd           write      {"set": {name: value, ...}}
+                                          {"cmd": {"name": ..., "args": {...}}}
+qvantum/<serial>/cmd-res       ack        {"ok": true, "applied": {...}}
+                                          {"ok": true, "result": {...}}
+qvantum/<serial>/availability  retained   online / offline (last will, from the pump;
+                                          this client only subscribes)
+```
+
+The names live in one place, `topics.TopicLayout`. `POC_LAYOUT` is the shape
+above; `DISPLAY_LAYOUT` adds the display's event topics — **`events/control`**
+and **`events/alarms`** and **`events/compressor_state`** — and is
+what the client follows when it is constructed with it. The firmware's two new
+literals carry a leading slash and `events/control` does not, so *how* each is
+joined to the prefix is the one part a broker capture still has to settle.
+
+With that layout the client subscribes to all three and keeps the last document
+per topic (`events`, keyed by the suffix; `control_parameters` is the settings
+one). Nothing is merged into `metrics` or `settings`: the 55 parameter names and
+the alarm/compressor packages still need a mapping decision. The config flow
+builds `POC_LAYOUT` until the capture says what the display's telemetry and
+command topics actually are.
+
+The three verbs are the three things a transport has to carry: **metrics**
+(read), **settings** (read and write) and **commands** (operations that are
+neither, such as the setpoint list or the compressor speed cap). Qvantum signs
+their responses with a certificate in the display; we cannot, so the ack is a
+plain `p` and the difference is documented rather than faked.
+
+Reads are served from the last pushed snapshot. Writes and commands are
+request/response with a timeout, one at a time. A new snapshot asks the
+coordinator for a refresh, so derived metrics still go through the one path they
+always did.
+
+**The transport does not poll.** `resolve_poll_interval` returns `None` for MQTT,
+so the coordinator runs no timer at all: freshness comes from the broker and
+liveness comes from the availability topic. That is the point of a push
+transport, and it is why the availability handling is not optional — without it
+a dead pump would serve its last snapshot forever, and nothing would say so.
+
+## How the code is arranged
+
+- `client/mqtt/topics.py` — topic layout and envelope.
+- `client/mqtt/client.py` — `QvantumMqttClient`. Home-Assistant-free: the broker
+  is reached through two injected coroutines.
+- `client/protocol.py` — `QvantumMqttClientProtocol` narrows the shared contract
+  to what only MQTT can do (`writable`, `send_command`), the way
+  `QvantumModbusClientProtocol` does for holding registers.
+- The HA layer (`__init__.py`) wires those two coroutines to
+  `mqtt.async_subscribe` / `mqtt.async_publish`.
+- **The adaptive curve runs here too**, for the same reason it does on the
+  cloud: its writes are settings, and `write_access` asks the link's own flag.
+  Left out for now: the external-room-temperature feed, which writes holding 14
+  on a Modbus timer.
+- `config_flow.py` — the transport is chosen with `CONF_TRANSPORT`, which falls
+  back to `CONF_MODBUS_TCP`, so no entry needs migrating. Both the setup menu and
+  reconfigure offer it: an existing entry can be moved onto the broker without
+  being deleted and recreated (which would also revert the curve to Auto on the
+  way out).
+
+## Running it
+
+The target is a display publishing to a broker: nothing in this branch connects
+to the display, and the display is configured on its own panel (**Host**,
+**Status**, **Telemetry**, **Telemetry interval**, **Events**).
+
+1. **Install this branch** into the instance's `custom_components/qvantum/`
+   (HACS → custom repository → this repo → this branch, or copy the folder).
+   Home Assistant's MQTT integration must be configured on the same broker.
+2. **Add the entry**: Settings → Devices & Services → Add integration → Qvantum
+   → **MQTT**, topic prefix `qvantum`, serial = the display's, writes on if you
+   want the write path.
+3. **Point the display at the broker** and watch what it actually publishes.
+   The literals in the firmware are `qvantum/` (telemetry prefix), `events/control`
+   and `availability`; the rest of each topic is composed at runtime and has not
+   been measured, so a capture comes before the client's topic table is final:
+
+   ```sh
+   mosquitto_sub -h <broker> -v -t '#'
+   ```
+
+   The client already reads the display's **flat telemetry document**
+   (`inventory.py` maps the names that differ from the canonical keys) beside
+   this POC's own snapshot shape, so the payload half is in place; the topic
+   names are the open item.
+
+**`single_config_entry` is still on.** If the instance already has a Qvantum
+entry, the flow aborts; remove it, or test on an instance without one.
+
+**Entity ids get a suffix.** A second entry on an instance that already has one
+produces `sensor.qvantum_…_2` for every entity whose name collides.
+
+## What this branch adds to `main`
+
+`main` already carries the transport vocabulary (`transport_kind`, `is_cloud`,
+`is_full_payload`, `write_access`) and runs the adaptive curve on every transport
+that can write. This branch adds only the transport itself:
+
+- `client/mqtt/` — the client, topics and envelope;
+- `CONF_TRANSPORT = "mqtt"` and the `CONF_MQTT_*` options, with `transport_kind`
+  and `resolve_transport` accepting the third value;
+- no poll interval (`resolve_poll_interval` returns `None`), plus the one-shot
+  offline retry that replaces it when an update fails;
+- the config flow's MQTT step and reconfigure step, and the options dialog's
+  curve terms without an interval.
+
+## What is proven, and what is not
+
+The transport is proven against Home Assistant's own broker with unit tests
+(`tests/test_mqtt_client.py`, `tests/test_mqtt_transport.py`): reads served from
+the pushed snapshot, writes as request/response with a timeout, the tap-water
+capacity mapping, the flat telemetry document through `inventory.py`, and the
+three-way availability document (online / deliberate offline / last will).
+
+It was also exercised end to end — 99 metrics and 31 settings read, `curve_10`
+30 → 31 round-tripped, an unknown key rejected, the entry loading with 129
+entities, a `number.set_value` 15 → 16 from the UI through the broker — against
+a simulator that stood in for the pump. **That simulator has been removed**: it
+published a snapshot shape the display does not, and keeping it working would
+have meant maintaining a fiction beside the real contract.
+
+Two requirements therefore sit on the publisher (the display, once it is
+configured against a broker): it must set a retained `offline` last will (or its
+death is invisible) and republish a retained `online` on connect (or its return
+is). **The payload is a JSON document**
+(`{"status": "online"}` / `{"status": "offline", "client_initiated_disconnect":
+<bool>}`), which is what `topics.encode_availability` / `decode_availability`
+speak; the bare words are still read, so a retained message from an older run
+does not strand an installation after an upgrade. This client only subscribes —
+publishing `online` on the pump's topic would hide a dead pump and feed our own
+message back as if it were the pump's.
+
+Because a lost `online` would otherwise strand the entities until Home
+Assistant restarts, a **failed** update arms a single retry five minutes out
+(`_OFFLINE_RETRY_SECONDS`). It exists only in the failure state: the first
+success cancels it, and it is never armed on a transport that has a poll
+interval to retry on its own. So working installations still run no timer —
+the timer is what happens *instead of* polling only when something is already
+broken.
+
+Not proven: that the feed carries the **Modbus equivalents**. It publishes a
+named telemetry list to a configured broker and pushes the control parameters as
+an event, and the working assumption is that the rest follows — `heatingenergy`
+above all, because the COP is derived from counters. Until `get_telemetry_inventory`
+shows them, read an absent item as "not in this build", not as "not planned".
+`send_command` is still shaped from the display's own command set
+(`read_all_setpoints`, `set_setpoint`, `limit_max_compressor_speed`) rather than
+from a response we have seen.
+
+## The display's MQTT API
+
+It is configured on the panel (host, status, telemetry, events) and speaks a
+configuration document with three sections — `{connection, telemetry, events}`.
+Commands are served whenever the broker is configured rather than through a
+section of their own:
+
+The three sections are:
+
+- `connection` — `enabled`, `host`, `port`, `tls`, and `auth_type`
+  (`username` with `username`/`password`, or `cert` with a client certificate);
+- **`telemetry`** — `enabled`, `frequency` (seconds, **minimum 5**) and `items`
+  (`"default"`, **`"all"`**, or an explicit list). It publishes on a topic under
+  the prefix **`qvantum/`**, and `get_telemetry_inventory` returns the catalogue.
+- commands are **not a section any more**: `Modbus::MqttAPI::CommandConfig`,
+  `Command JSON must contain 'enabled' field of type bool` and the log
+  `Commands: enabled=%s` are gone from that build, so the channel is served
+  whenever the broker is configured. The allowlist is unchanged — a command
+  that is not exposed still answers `Command is not exposed over MQTT API` —
+  and a request is still `heatpump_command_id`, version 1 and an `arguments`
+  object, with `status_code` in the response.
+
+  **A version-2 path exists beside it.** The version is then
+  read from the outer command object and an inner one is ignored with a warning
+  (`… get_config command recieved a version in the internal object, this will be
+  ignored. We are now using the outer API version to decide path`), v2 **rejects
+  the target id** (`Version 2 does not accept a target id`) while v1 still
+  requires it (`Expected an unsigned heatpump_command_id`), and
+  `get_settings`/`update_settings` answer `Expected API version 2 for
+  get_settings` / `Unsupported API version for update_settings`. The v1 format
+  errors (`Expected command version 1`, `Unsupported command json version`,
+  `Unsupported command json format v%d`) are gone, so the version field is
+  validated as "a positive integer" rather than "1". A v1 request — what this
+  client sends — is therefore unchanged; sending 2 is the new option, not a
+  replacement, and the strings alone do not say whether the local API or the
+  cloud envelope is meant to use it. Measure against a display before changing
+  `send_command`.
+- **`events`** — `enabled`, and its topics. **`events/control`** publishes the
+  control parameters — the same names the parameters API reads (`source_pump`,
+  `desired_room_temp`, `heating_curve_at_minus_30` … `smart_grid_enabled`) —
+  together with a `%Y-%m-%dT%H:%M:%SZ` timestamp and `uptime_us`; and
+  **`events/alarms`** and **`events/compressor_state`** carry the display's
+  alarm and compressor-state packages.
+
+The catalogue is a list of **named items**, not the whole snapshot this POC's own
+`state` topic carries — 60 items, and the ones a heat meter would want are
+Modbus map does not have:
+`bt24` crank-case temperature, `bp1_pressure`/`bp2_pressure` (low- and high-side
+refrigerant pressure, unitless in the catalogue) and `compressor_current`, beside
+`bt12` (external heating supply) and `dm` (degree minutes). A renamed
+description is not a renamed item: `bt14`/`bt15` are now "heat-source
+inlet/outlet", the heater relays carry their wattage, and
+`compressormeasuredspeed` is documented as the **maximum** of two units rather
+than their sum.
+
+`client/mqtt/inventory.py` maps the items whose names are **not** the canonical
+ones (`compressor_energy_kwh` → `compressorenergy`, `qn8_position` →
+`qn8position`, `dm` → `degree_minute`, …) and passes anything it does not know
+straight through, so a firmware that adds an item needs no release here. The
+client accepts both payload shapes: this POC's `{"metrics", "settings"}` snapshot
+and the firmware's flat item document.
+
+**What this build's feed does not carry: `heatingenergy`.** It repeats
+`compressor_power` (input 94, validated against a whole-house meter at a 0.95
+ratio over 135 defrosts) and, of the energy counters, only
+`compressor_energy_kwh` and `additional_energy_kwh`; there is no heating-water
+counter and no flow, so the heating-energy question — the counter reads below the
+compressor's own input — is untouched by the build we can read.
+
+**The working assumption closes that gap.** Everything the Modbus transport
+reads is expected to appear in the feed, `heatingenergy` included, so this
+transport is designed *for* the counters rather than around their absence:
+`heatingpower` is a counter rate and the COP is derived from counters, so both
+work unchanged the moment the counter is in the item list. Two consequences for
+whoever wires it up: `get_telemetry_inventory` has to be checked against the
+Modbus map rather than assumed, and `inventory.py` is where an item name becomes
+the key the coordinator reads (`heatingenergy` is already canonical, so it needs
+no entry).
+
+### Availability and the pull read
+
+Two parts of the contract beside the telemetry selection:
+
+- **`availability`** — the display now publishes its own liveness as a document
+  (`{"status": "online"}`, `{"status": "offline", "client_initiated_disconnect":
+  <bool>}`), with `Availability publish failed` and `Offline availability publish
+  was not acknowledged before stopping MQTT` in its log. The
+  `client_initiated_disconnect` flag is `true` for a deliberate shutdown and
+  `false` for a last will — the split the display makes, and the reason this
+  client never publishes availability itself.
+  The key `mqtt_client_connected` persists the state across reboots.
+- **`get_telemetry`** — a second, on-demand telemetry command beside
+  `get_telemetry_inventory`, taking `{"items": "default" | "all" | [keys]}`. It
+  is a **pull beside the push**, not a replacement: the interval publish is still
+  the transport, and this is for the first value without waiting out `frequency`,
+  for items outside the published selection, and for a re-sync after a reconnect.
+  Each call is a command round-trip and the response queue is bounded
+  (`Command response queue is full`). `QvantumMqttClient.get_telemetry()` wraps
+  it and validates the selection the way the firmware does.
+
+Still blocked: QT (Qvantum's own) configuration cannot be read or written
+through the third-party MQTT API, advanced settings need `AL30`/`AL20` with a
+service-access token, and some commands require `developer_mode`.
