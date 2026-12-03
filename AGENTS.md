@@ -111,9 +111,9 @@ Full reference, sensor map, formulas and the measurement behind each claim:
 shared across the families — an accumulator of heating water feeding a
 through-flow DHW exchanger, which is why the standing loss is fitted on every
 family, not only the QE (the pool evidence is in `docs/telemetry.md`) — but the
-**volume** is model-specific (175 L on QE/QG/QG-C/QH-175, an unpublished
-135–145 L on the wall-mounted QH100) and so are the registers and the draw-power
-model. Never carry the QE numbers to another model without checking its volume. The integration creates entities only for metrics
+**volume** is model-specific — 175 L on QE/QG/QG-C/QH-175, smaller and
+unpublished on the wall-mounted QH100 (`const.py` carries the reasoning) — and so
+are the registers and the draw-power model. Never carry the QE numbers to another model without checking its volume. The integration creates entities only for metrics
 present in the payload, so absent registers degrade to no entity.
 
 ## Client vs Home Assistant

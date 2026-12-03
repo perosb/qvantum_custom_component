@@ -16,9 +16,11 @@ through-flow DHW exchanger; Qvantum's product pages describe QG as an
 "integrerad ackumulatortank" and QA+QH as "genomströmningsberedning … vattnet
 står aldrig stilla i en tank", and the pool fits the standing loss on all three
 (2026-12-03: 12/12 QE, 1/1 QG, 5/5 QA installations carry a value). What does
-**not** transfer is the **volume** and the register set: 175 L here, an
-unpublished 135–145 L on the wall-mounted QH100, and every tank-balance figure
-scales linearly with it.
+**not** transfer is the **volume** and the register set: 175 L here, smaller and
+unpublished on the wall-mounted QH100 (its declared *tap* volume is 135–145 L
+against 235 L for the 175 L units — a draw figure, not a tank volume; by that
+ratio the tank is roughly 100 L, an inference rather than a datasheet figure),
+and every tank-balance figure scales linearly with it.
 
 ## Ten facts that must be right
 
