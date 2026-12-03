@@ -82,6 +82,17 @@ Note that the level is **not** a capacity figure: 175 L ≈ 0.20 kWh/K while a
 6-minute shower needs ≈ 1.76 kWh, i.e. ≈ 8.6 K per shower, so a 1 °C step cannot
 mean one shower and no mapping follows from physics.
 
+## What `tap_water_start` and `tap_water_stop` are
+
+Both are **tank** temperatures — the band the pump charges the buffer tank within
+for hot-water readiness (52 → 62 °C on the owner's QE) — not tap-water
+temperatures. The tap water is heated through-flow in the plate exchanger as it is
+drawn, so nothing measures its temperature here. Measured 2026-12-03: the Swedish
+entity names said "Varmvattentemperatur start/stopp", which read as a tap-water
+temperature and contradicted `docs/qe-architecture.md` §1; every other language
+already said "tank". The names are now "Tanktemperatur nedre/övre gräns" — the
+lower and upper bound of the same band, matching the other translations.
+
 ## Writes
 
 Cloud writes levels 2–5 as the level setting and only 1/6/7 as a start/stop

@@ -453,10 +453,10 @@
         "name": "Varmvattentemperatur (BT30)"
       },
       "tap_water_start": {
-        "name": "Varmvattentemperatur start"
+        "name": "Tanktemperatur nedre gräns"
       },
       "tap_water_stop": {
-        "name": "Varmvattentemperatur stopp"
+        "name": "Tanktemperatur övre gräns"
       },
       "tap_water_cap": {
         "name": "Duschar kvar"
@@ -791,10 +791,10 @@
         "name": "Innegivare kompensationsfaktor"
       },
       "tap_water_stop": {
-        "name": "Varmvattentemperatur stopp"
+        "name": "Tanktemperatur övre gräns"
       },
       "tap_water_start": {
-        "name": "Varmvattentemperatur start"
+        "name": "Tanktemperatur nedre gräns"
       },
       "fan_normal": {
         "name": "Normal fläkthastighet"
