@@ -288,6 +288,69 @@ SCOP_DELTA_FIELDS: tuple[tuple[str, str], ...] = (
 SCOP_DELTA_KEYS: tuple[str, ...] = tuple(field for field, _ in SCOP_DELTA_FIELDS)
 
 
+#: The band a **30-day** implied compressor COP must lie inside to be
+#: physically possible. Not a health band: a heat pump that beats resistive
+#: heating cannot average at or below 1.0 over a month (every hour would have to
+#: be element-only), and no vapour-compression cycle reaches 8 at the lifts a
+#: house needs — the Carnot limit at 20 °C source and 40 °C condensing is ~15.7,
+#: and real machines reach 30–40 % of it. The pool's 1.5–6.0 heuristic is
+#: deliberately **not** used: a ground-source QG sits above 5 by design and an
+#: air-source unit in a cold climate near 2.0, so that band would flag families
+#: rather than contradictions.
+IMPLIED_COMPRESSOR_COP_FLOOR = 1.0
+IMPLIED_COMPRESSOR_COP_CEILING = 8.0
+
+
+def implied_compressor_cop(
+    heating_kwh: object,
+    dhw_kwh: object,
+    additional_kwh: object,
+    compressor_kwh: object,
+) -> float | None:
+    """The compressor's own COP implied by the four counter deltas.
+
+    ``(heating + DHW − auxiliary) / compressor``: the element's heat sits in the
+    delivered counters and its electricity in the auxiliary one, so taking it
+    out of the numerator leaves what the compressor contributed. This is an
+    *identity check*, not a second measurement — the same four numbers
+    ``scop_total`` divides, rearranged so a pair that contradicts itself becomes
+    visible. Measured on the pool 2026-12-02: four rows imply 10.01, 6.02, 1.15
+    and 0.83, none of which a machine can produce over 30 days.
+
+    ``None`` when a delta is missing, when the window carried no compressor
+    electricity (element-only), or when the element's heat exceeds the delivered
+    total — that is a contradiction in the *negation*, not a negative COP.
+    """
+    heating = finite(heating_kwh)
+    dhw = finite(dhw_kwh)
+    additional = finite(additional_kwh)
+    compressor = finite(compressor_kwh)
+    if heating is None or dhw is None or additional is None or compressor is None:
+        return None
+    if compressor <= 0.0:
+        return None
+    implied = (heating + dhw - additional) / compressor
+    return implied if implied > 0.0 else None
+
+
+def implied_compressor_cop_flag(value: object) -> str | None:
+    """``"low"``/``"high"`` for a value no 30-day window can produce.
+
+    A flag is a statement about *possibility*, so it is silent on the merely
+    improbable: 6.02 is unreasonable for the pump that published it and is
+    still not physically impossible, so it stays unflagged and readable. The
+    number is the diagnostic; the flag only catches the contradictions.
+    """
+    implied = finite(value)
+    if implied is None:
+        return None
+    if implied <= IMPLIED_COMPRESSOR_COP_FLOOR:
+        return "low"
+    if implied >= IMPLIED_COMPRESSOR_COP_CEILING:
+        return "high"
+    return None
+
+
 def scop_from_counters(
     heating_kwh: object,
     dhw_kwh: object,

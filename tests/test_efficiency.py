@@ -30,6 +30,8 @@ from custom_components.qvantum.efficiency import (
     cop_heating_window,
     cop_ratio,
     energy_delta,
+    implied_compressor_cop,
+    implied_compressor_cop_flag,
     scop_from_counters,
 )
 
@@ -246,6 +248,37 @@ class TestScopFromCounters:
 
     def test_no_thermal_output_is_none(self):
         assert scop_from_counters(0.0, 0.0, 60.0, 40.0) is None
+
+
+class TestImpliedCompressorCop:
+    """The identity check: four deltas rearranged, not a second measurement."""
+
+    def test_the_compressor_share_of_the_delivered_heat(self):
+        # 1119.4 + 207.3 delivered, 1.6 of it from the element, over 616.2 kWh
+        # of compressor electricity — the live installation's own 30-day window.
+        assert implied_compressor_cop(1119.4, 207.3, 1.6, 616.2) == pytest.approx(2.15, abs=0.01)
+
+    def test_an_element_bearing_window_is_lower_not_invalid(self):
+        assert implied_compressor_cop(1119.4, 207.3, 400.0, 616.2) == pytest.approx(1.50, abs=0.01)
+
+    def test_no_compressor_electricity_is_none(self):
+        assert implied_compressor_cop(10.0, 5.0, 0.0, 0.0) is None
+
+    def test_a_missing_delta_is_none(self):
+        assert implied_compressor_cop(None, 5.0, 0.0, 2.0) is None
+        assert implied_compressor_cop(10.0, 5.0, None, 2.0) is None
+
+    def test_more_element_heat_than_delivered_is_none(self):
+        """The negation contradicts itself: that is not a negative COP."""
+        assert implied_compressor_cop(1.0, 0.0, 5.0, 2.0) is None
+
+    def test_flags_only_what_no_month_can_produce(self):
+        assert implied_compressor_cop_flag(0.83) == "low"
+        assert implied_compressor_cop_flag(1.0) == "low"
+        assert implied_compressor_cop_flag(10.01) == "high"
+        assert implied_compressor_cop_flag(6.02) is None  # improbable, not impossible
+        assert implied_compressor_cop_flag(2.29) is None
+        assert implied_compressor_cop_flag(None) is None
 
 
 class TestCapDhwRatio:

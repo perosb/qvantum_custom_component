@@ -257,6 +257,12 @@ class TestComputeSnapshot:
         ) / (
             snapshot.scop_compressor_kwh + snapshot.scop_additional_kwh
         ) == pytest.approx(snapshot.scop_total)
+        # The same deltas rearranged: (H + D − A) / C. No heat pump averages at
+        # or below resistive over a month, so a contradictory pair is flagged —
+        # four pool rows published an implied 10.01, 6.02, 1.15 and 0.83 while
+        # nothing downstream noticed.
+        assert snapshot.scop_compressor_implied == pytest.approx(260.0 / 60.0)
+        assert snapshot.scop_compressor_implied_flag is None
         assert stats.await_args.kwargs["types"] == {"sum", "mean"}
 
     async def test_a_flat_aux_counter_does_not_blank_the_scop(self):

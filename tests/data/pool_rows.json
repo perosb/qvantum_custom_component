@@ -981,6 +981,8 @@
    "eta_s_percent_90d": 112.4,
    "eu_class_90d": "A+",
    "aux_heat_share": null,
+   "scop_compressor_implied": 2.766,
+   "scop_compressor_implied_flag": null,
    "efficiency_health_grade": "B",
    "efficiency_health_score": 0.72,
    "efficiency_health_coverage": 0.8,

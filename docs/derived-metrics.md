@@ -348,6 +348,41 @@ summary export precisely so the longer window can be read *without* the letter
 being computed from it — switching the grade to it would make the letter lag a
 fix by three months and leave it `null` on every installation younger than that.
 
+## The implied compressor COP, and what `scop_total` is not
+
+Two different statements, and they are easy to confuse:
+
+**What `scop_total` is.** Delivered heat over consumed electricity — heat
+*metered at the water side*, not heat the house received. The buffer tank's
+standing loss has its electricity in the denominator and no numerator anywhere:
+measured 2.82 kWh/d at the 40 K reference, against 6.9 kWh/d of DHW draw over the
+same 30 days. For the house that heat is often not lost (the pump stands inside
+the conditioned envelope); for the meter it is. So the figure is
+*tap-delivered* efficiency, and comparing it with a declaration that counts
+useful heat is comparing two questions.
+
+**What the compressor's own COP is.** `scop_compressor_implied` =
+`(heating + DHW − auxiliary) / compressor`, the same four counter deltas
+rearranged. The element's heat sits in the delivered counters and its
+electricity in the auxiliary one, so taking it out of the numerator leaves what
+the compressor contributed. It is an **identity check, not a second
+measurement**: it needs no new series, and its whole purpose is that a pair of
+counters which contradicts itself becomes visible. Measured on the pool
+2026-12-02: four rows implied **10.01, 6.02, 1.15 and 0.83**, none of which the
+pump that published them can produce over 30 days.
+
+The flag beside it speaks only of **possibility**:
+
+| value | flag | why |
+|---|---|---|
+| ≤ 1.0 | `low` | a month at or below resistive heating means every hour was element-only |
+| ≥ 8.0 | `high` | the Carnot limit at a 20 °C source and 40 °C condensing is ~15.7, and real machines reach 30–40 % of it |
+| 1.0 < value < 8.0 | — | the merely improbable stays unflagged and readable; 6.02 is unreasonable for that pump and still not impossible |
+
+The pool's 1.5–6.0 band is deliberately **not** used: a ground-source QG sits
+above 5 by design and an air-source unit in a cold climate near 2.0, so that band
+would flag families rather than contradictions.
+
 ## `cop_heating`
 
 A rolling one-hour window of counter deltas over **heating-mode electrical

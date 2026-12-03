@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.qvantum.client.modbus.maps import MODBUS_HOLDING_TO_SETTINGS_MAP
 from custom_components.qvantum.const import DOMAIN
 from custom_components.qvantum.curve_coordinator import CURVE_KEYS
+from custom_components.qvantum.efficiency import implied_compressor_cop_flag
 from custom_components.qvantum.heating_curve import ActiveRoomGain
 from custom_components.qvantum.summary import (
     FITTED_EFFICIENCY_KEYS,
@@ -149,6 +150,11 @@ def efficiency_snapshot():
         scop_dhw_kwh=88.1,
         scop_compressor_kwh=176.4,
         scop_additional_kwh=12.8,
+        # The same four deltas rearranged: the compressor's share of the
+        # delivered heat, which is an identity check rather than a second
+        # measurement.
+        scop_compressor_implied=(412.6 + 88.1 - 12.8) / 176.4,
+        scop_compressor_implied_flag=None,
         # One component missing on purpose: coverage 0.8 is the available weight,
         # and a missing score must export null rather than 0.0.
         efficiency_health_components={"scop": 0.9, "cycling": 0.36},
@@ -356,6 +362,31 @@ def test_the_fitted_block_carries_the_counters_behind_the_scop() -> None:
     assert fitted["scop_additional_kwh"] == 12.8
     recomputed = (412.6 + 88.1) / (176.4 + 12.8)
     assert recomputed == pytest.approx(fitted["scop_total"], rel=0.01)
+    # …and the same deltas rearranged into the compressor's own share, so a
+    # pair that contradicts itself is visible in the row rather than inferable.
+    implied = (412.6 + 88.1 - 12.8) / 176.4
+    assert fitted["scop_compressor_implied"] == pytest.approx(implied, rel=0.01)
+    assert fitted["scop_compressor_implied_flag"] is None
+
+
+def test_a_contradictory_counter_pair_is_flagged_in_the_row() -> None:
+    """The flag speaks of possibility only, and only when it must.
+
+    Measured on the pool 2026-12-02: four rows imply 10.01, 6.02, 1.15 and 0.83.
+    The first is above any vapour-compression cycle, the last two are at or below
+    resistive heating over a month — those three are impossible. 6.02 is merely
+    improbable for the pump that published it, so it stays unflagged: the number
+    is the diagnostic, and a flag that hides it would be the wrong instrument.
+    """
+    for value, expected in ((0.83, "low"), (1.0, "low"), (10.01, "high"), (6.02, None)):
+        snapshot = SimpleNamespace(
+            scop_total=2.4,
+            scop_compressor_implied=value,
+            scop_compressor_implied_flag=implied_compressor_cop_flag(value),
+        )
+        fitted = fitted_summary(snapshot)
+        assert fitted["scop_compressor_implied"] == pytest.approx(value)
+        assert fitted["scop_compressor_implied_flag"] == expected
 
 
 def test_the_health_letter_travels_with_its_component_scores() -> None:
