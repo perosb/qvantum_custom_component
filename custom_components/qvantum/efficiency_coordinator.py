@@ -747,14 +747,26 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             # A flat counter reads as 0.0 by design (a QA-15 with no element must
             # not lose its SCOP), so the export cannot tell a stalled counter from
             # an idle window without the compressor's own speed.
+            # The speed series is sparse (a row exists when the value moves), so
+            # counting rows cannot say whether it covers the window. What it must
+            # do is *start* no later than the span: an entity enabled mid-window
+            # has no history before that date, and "no sample" there is not "the
+            # compressor was still". Then a flat counter in the uncovered part
+            # would be published as a confident idle window.
+            samples = [
+                (stamp, value)
+                for stamp, value in mean_series.get("compressormeasuredspeed", [])
+                if value is not None
+            ]
+            starts_in_time = bool(
+                samples and short_span is not None and samples[0][0] <= short_span[0] + 86400
+            )
             speeds = [
                 value
-                for stamp, value in mean_series.get("compressormeasuredspeed", [])
-                if short_span is not None
-                and short_span[0] <= stamp <= short_span[1]
-                and value is not None
+                for stamp, value in samples
+                if short_span is not None and short_span[0] <= stamp <= short_span[1]
             ]
-            running = any(value > 0.0 for value in speeds) if speeds else None
+            running = any(value > 0.0 for value in speeds) if starts_in_time else None
             stalled = counter_stalled_while_running(
                 short_deltas.get("compressorenergy"), running
             )

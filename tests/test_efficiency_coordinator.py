@@ -593,6 +593,46 @@ class TestCyclingAndHealth:
         assert snapshot.efficiency_health_coverage == 0.0
 
 
+class TestStallMarkerCoverage:
+    """A speed history that starts mid-window must not read as "still"."""
+
+    async def test_a_late_speed_series_withholds_the_verdict(self):
+        """No history before the span means "not measured", never "idle"."""
+        coordinator = make_coordinator()
+        now = ec.dt_util.utcnow().timestamp()
+        # Flat compressor counter over the whole window, and a speed entity that
+        # only exists for the last three days: the flat part before it is
+        # unobserved, so the marker must stay undecided.
+        start = now - 30 * 86400
+        counters = [
+            (int(start + hour * 3600), 100.0) for hour in range(30 * 24)
+        ]
+        rows = {
+            "sensor.compressorenergy": counters,
+            "sensor.additionalenergy": counters,
+            "sensor.dhwenergy": counters,
+            "sensor.heatingenergy": counters,
+            "sensor.compressormeasuredspeed": [
+                (int(now - 3 * 86400 + hour * 3600), 900.0) for hour in range(72)
+            ],
+        }
+        with (
+            patch.object(
+                ec,
+                "resolve_statistic_entity_ids",
+                return_value={key: f"sensor.{key}" for key in
+                              ("heatingenergy", "dhwenergy", "compressorenergy",
+                               "additionalenergy", "compressormeasuredspeed")},
+            ),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.compressor_counter_stalled is None
+
+
 class TestOperatingPoint:
     @staticmethod
     def _patch_resolve():
