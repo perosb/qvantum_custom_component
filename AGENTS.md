@@ -432,15 +432,22 @@ details — the rules below are what is easy to break:
   run (bumps the version on `main`, rebuilds the zip). **Actions → Release
   highlights → Run workflow** on the draft writes the overview, and nothing else,
   so the publish email carries it.
-- **Labels come from the PR title via `.github/workflows/pr-labels.yml`, which
-  must stay on `pull_request_target`** — a fork's `pull_request` run carries a
-  read-only token for issues/PRs (measured on #576, 2026-11-26: `addLabels` 403,
-  so the label had to be applied by hand), and since `release-drafter.yml`
+- **Labels come from the PR title via `.github/workflows/pr-labels.yml`, on
+  `workflow_run` of the signal workflow `PR title`** (a five-second no-op, so
+  `edited` reaches the job without running the test matrix — a renamed title has
+  to move the label, measured on #597). Not `pull_request`: a fork's run
+  carries a read-only token for issues/PRs (measured on #576, 2026-11-26:
+  `addLabels` 403, label applied by hand), and since `release-drafter.yml`
   filters on `include-labels`, an unlabelled PR drops out of the notes entirely.
-  The job reads the title from the event payload and labels; it **checks nothing
-  out, runs no file from the pull request and holds no secret**. Adding
-  `actions/checkout` or a secret there is what turns the trigger into
-  fork-controlled code execution.
+  Not `pull_request_target` either: GitHub's default Actions event policy now
+  **blocks that event in public repositories** (enforced 2026-12-02) and a
+  personal account has no org-level event policy to opt back in with — measured
+  2026-12-03 07:27Z, the run for #609 is a `startup_failure`. The job still
+  **checks nothing out, runs no file from the pull request and reads no
+  artifact**: the pull request is data — a number looked up by head, a title
+  fetched over the API. Adding `actions/checkout`, a secret or an artifact read
+  there is what would turn a privileged base-branch workflow into fork-controlled
+  code execution.
 
 Regenerate one release with:
 

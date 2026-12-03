@@ -1,0 +1,29 @@
+name: PR title
+
+# A five-second signal, not a test run.
+#
+# `PR labels` needs to fire when a pull request's **title** changes — measured on
+# #597 (2026-11-29): the bot re-added `enhancement` four minutes after the owner
+# had moved the PR to `chore`, because the label had been derived from the old
+# title. The `Test` workflow does not run on `edited`, and adding it there would
+# run the whole matrix on every description edit, so this workflow exists only so
+# that `PR labels`' `workflow_run` trigger has a completion to react to.
+#
+# It holds no secret and runs no code from the pull request: it echoes a fixed
+# string. Its companion reads the title over the REST API, as data.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  ping:
+    name: PR title
+    runs-on: ubuntu-latest
+    # Nothing is read or written: this job only produces the run that `PR labels`
+    # waits for.
+    permissions: {}
+    steps:
+      - name: Signal
+        run: echo "title event"
