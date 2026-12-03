@@ -33,6 +33,7 @@ from custom_components.qvantum.efficiency import (
     energy_delta,
     implied_compressor_cop,
     implied_compressor_cop_flag,
+    scop_for_grade,
     scop_from_counters,
 )
 
@@ -280,6 +281,23 @@ class TestImpliedCompressorCop:
         assert implied_compressor_cop_flag(6.02) is None  # improbable, not impossible
         assert implied_compressor_cop_flag(2.29) is None
         assert implied_compressor_cop_flag(None) is None
+
+
+class TestScopForGrade:
+    """A pair the identity check rejects is not scored by the health letter."""
+
+    def test_a_possible_pair_is_scored_as_it_is(self):
+        assert scop_for_grade(2.29, None) == pytest.approx(2.29)
+
+    def test_a_flagged_pair_is_withheld(self):
+        # The pool's own row: SCOP 0.92 beside an implied compressor COP of 0.83.
+        assert scop_for_grade(0.92, "low") is None
+        # And the other direction: 8.03 beside an implied 8.04 scored an A.
+        assert scop_for_grade(8.03, "high") is None
+
+    def test_a_missing_scop_stays_none(self):
+        assert scop_for_grade(None, None) is None
+        assert scop_for_grade(None, "low") is None
 
 
 class TestCapDhwRatio:

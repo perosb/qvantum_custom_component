@@ -67,6 +67,29 @@ def _hourly_rows(
     ]
 
 
+async def _snapshot_from_counters(
+    *, heating: float, dhw: float, compressor: float, additional: float
+):
+    """One window built from the four SCOP counter deltas and nothing else."""
+    coordinator = make_coordinator()
+    keys = ("heatingenergy", "dhwenergy", "compressorenergy", "additionalenergy")
+    rows = {
+        "sensor.heatingenergy": _hourly_rows(heating),
+        "sensor.dhwenergy": _hourly_rows(dhw),
+        "sensor.compressorenergy": _hourly_rows(compressor),
+        "sensor.additionalenergy": _hourly_rows(additional),
+    }
+    with (
+        patch.object(
+            ec,
+            "resolve_statistic_entity_ids",
+            return_value={key: f"sensor.{key}" for key in keys},
+        ),
+        patch.object(ec, "async_statistics_during_period", AsyncMock(return_value=rows)),
+    ):
+        return await coordinator._async_compute_snapshot()
+
+
 class TestCumulativeSeries:
     def test_filters_bad_rows_and_sorts(self):
         rows = [
@@ -294,6 +317,35 @@ class TestComputeSnapshot:
         assert snapshot.scop_total == pytest.approx(5.0)
         assert snapshot.aux_heat_share == pytest.approx(0.0)
         assert snapshot.scop_additional_kwh == pytest.approx(0.0)
+        assert snapshot.efficiency_health_coverage == pytest.approx(0.75)
+
+    async def test_a_contradictory_pair_is_not_scored_by_the_letter(self):
+        """SCOP 0.92 beside an implied 0.83 is a broken measurement, not an F.
+
+        The pool's own row (2026-12-03) carried SCOP 0.918, an implied
+        compressor COP of 0.832 and the letter F, so half the grade rested on a
+        pair the identity check had already rejected. The raw figure stays in
+        the export beside its flag; only the letter's input is withheld.
+        """
+        snapshot = await _snapshot_from_counters(
+            heating=1081.4, dhw=265.2, compressor=716.2, additional=750.7
+        )
+
+        assert snapshot.scop_total == pytest.approx(0.918, abs=0.001)
+        assert snapshot.scop_compressor_implied == pytest.approx(0.832, abs=0.001)
+        assert snapshot.scop_compressor_implied_flag == "low"
+        assert "scop" not in snapshot.efficiency_health_components
+        # 0.5 of the weight removed, the auxiliary share is what remains.
+        assert snapshot.efficiency_health_coverage == pytest.approx(0.25)
+
+    async def test_a_possible_pair_still_reaches_the_letter(self):
+        """The same window with an element that really was idle is scored."""
+        snapshot = await _snapshot_from_counters(
+            heating=1081.4, dhw=265.2, compressor=716.2, additional=1.6
+        )
+
+        assert snapshot.scop_compressor_implied_flag is None
+        assert "scop" in snapshot.efficiency_health_components
         assert snapshot.efficiency_health_coverage == pytest.approx(0.75)
 
     async def test_short_history_yields_no_values(self):

@@ -51,6 +51,7 @@ from .efficiency import (
     counter_stalled_while_running,
     implied_compressor_cop,
     implied_compressor_cop_flag,
+    scop_for_grade,
     scop_from_counters,
 )
 from .numeric import finite
@@ -843,7 +844,10 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         solar = await self._async_solar(mean_series, now_ts)
         health = health_grade(
             {
-                "scop": scop_total,
+                # A pair the identity check calls impossible is withheld from
+                # the letter, not scored as the worst (or best) value it could
+                # produce: see `scop_for_grade`. The raw figure stays published.
+                "scop": scop_for_grade(scop_total, implied_cop_flag),
                 "aux_share": aux_share,
                 "cycling": cycling_rate,
             }

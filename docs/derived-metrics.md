@@ -347,6 +347,9 @@ removed. The 90-day figure (`scop_total_90d`) travels beside the letter in the
 summary export precisely so the longer window can be read *without* the letter
 being computed from it — switching the grade to it would make the letter lag a
 fix by three months and leave it `null` on every installation younger than that.
+The component is also withheld — not scored — when the counter pair behind it
+contradicts itself, so a letter with `efficiency_health_coverage` 0.5 is the two
+tie-breakers alone (see *The implied compressor COP*).
 
 ## The implied compressor COP, and what `scop_total` is not
 
@@ -378,6 +381,26 @@ The flag beside it speaks only of **possibility**:
 | ≤ 1.0 | `low` | a month at or below resistive heating means every hour was element-only |
 | ≥ 8.0 | `high` | the Carnot limit at a 20 °C source and 40 °C condensing is ~15.7, and real machines reach 30–40 % of it |
 | 1.0 < value < 8.0 | — | the merely improbable stays unflagged and readable; 6.02 is unreasonable for that pump and still not impossible |
+
+**A flagged pair is withheld from the letter, not scored.** The flag marks a
+contradiction, and a contradiction is not an efficiency: scoring it turns the
+broken measurement into half the letter's weight. Measured on the pool
+2026-12-03, that is what happened in both directions — the two rows implying
+0.83 and 0.93 (SCOP 0.92 and 0.94 beside an element share of 51 % and 24 %)
+carried **F**, and the row implying 8.04 carried **A**. So `scop_for_grade`
+(`efficiency.py`) returns `None` whenever the flag is set, the grade renormalises
+over the auxiliary and cycling components, and `efficiency_health_coverage` falls
+to 0.5: the same rule the letter already applies to a component that is simply
+missing. The raw `scop_total` and its deltas stay in the export, because a reader
+has to be able to see the figure beside the flag.
+
+That withholding is the correct reading for the *low* side in particular: the
+ratio's numerator omits the buffer tank's standing loss (measured 5.67 and 3.15
+kWh/day at the 40 K reference on those two rows), and adding it back puts both at
+**1.03 and 1.02** — the whole contradiction, to a tenth. Below that the
+compressor's metered heat equals its own electricity, which no machine produces,
+so the pair is still not a measurement — but the letter no longer calls it a
+verdict on the house.
 
 ### Telling a stalled counter from an idle window
 

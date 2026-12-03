@@ -376,6 +376,32 @@ def implied_compressor_cop_flag(value: object) -> str | None:
     return None
 
 
+def scop_for_grade(scop_total: object, implied_flag: object) -> float | None:
+    """The SCOP the health letter may score, or ``None`` when the pair lies.
+
+    The ratio and its flag come from the same four deltas, and
+    :func:`implied_compressor_cop` exists because those deltas can contradict
+    each other. A pair that implies a resistive or a tenfold compressor is not a
+    low or a high efficiency — it is a broken measurement, and scoring it turns
+    that contradiction into half the letter's weight. Measured on the pool
+    2026-12-03: the two rows implying 0.83 and 0.93 both carried ``F`` and the
+    one implying 8.04 carried ``A``, so the letter was loudest exactly where the
+    counters disagreed.
+
+    ``scop_total`` itself still travels in the export: a reader has to see the
+    figure beside the flag to attribute it to a counter. Only the letter's
+    input is withheld, and the grade then renormalises over the tie-breakers —
+    the same rule it already applies to a component that is simply missing, with
+    ``efficiency_health_coverage`` saying so.
+    """
+    value = finite(scop_total)
+    if value is None:
+        return None
+    if implied_flag in ("low", "high"):
+        return None
+    return value
+
+
 def scop_from_counters(
     heating_kwh: object,
     dhw_kwh: object,
