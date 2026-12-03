@@ -675,7 +675,7 @@
         "name": "Termisk masse"
       },
       "dhw_standing_loss": {
-        "name": "Varmtvandstankens standby-tab"
+        "name": "Tankens standby-tab"
       },
       "efficiency_health": {
         "name": "Effektivitetstilstand"

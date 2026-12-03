@@ -711,7 +711,7 @@ Each step can lose information:
 | "`dhw_tank_liters` is a setting." | It is an identified volume from an element-only balance. | Live 177.9 L vs 175 L nameplate. |
 | "175 L is the amount of hot water you can draw." | 175 L is the tank volume; the draw volume at 40 °C is 235 L (max 350 L with extra DHW). | Wrong capacity expectation. |
 | "QE-4 and QE-6 have different tanks." | Both have a 175 L tank; they differ in compressor, air flow, minimum flow and refrigerant charge. | Wrong spare-part/installation assumption. |
-| "These QE tank/DHW rules apply to every Qvantum model." | The integration is shared, but the 175 L buffer tank and through-flow DHW model is QE-specific; QA+QH and QG differ. | Applying the QE model to another product gives wrong DHW and COP conclusions. |
+| "These QE tank/DHW rules apply to every Qvantum model." | The **architecture** does: an accumulator of heating water feeding a through-flow DHW exchanger — vendor product pages describe the same for QG ("integrerad ackumulatortank") and QA+QH ("genomströmningsberedning … vattnet står aldrig stilla i en tank"), and the pool fits `dhw_standing_loss` on all three (2026-12-03: 12/12 QE, 1/1 QG, 5/5 QA). What does **not** transfer is the **volume** (175 L here; smaller and unpublished on the wall-mounted QH100, whose declared *tap* volume is 135–145 L against 235 L for the 175 L units — a draw figure, not a tank volume) and the register set. | Carrying the QE volume and registers to another model gives wrong DHW and COP conclusions. |
 
 ---
 

@@ -107,10 +107,13 @@ Four things every DHW metric depends on:
   live values).
 
 Full reference, sensor map, formulas and the measurement behind each claim:
-`docs/qe-architecture.md`. This section is QE-specific: QA+QH (air source) and QG
-(ground source) share the transport and many registers, but not the tank, the
-through-flow DHW or the draw-power model — do not transfer these claims to them
-without checking their manuals. The integration creates entities only for metrics
+`docs/qe-architecture.md`. This section is QE-specific. The **architecture** is
+shared across the families — an accumulator of heating water feeding a
+through-flow DHW exchanger, which is why the standing loss is fitted on every
+family, not only the QE (the pool evidence is in `docs/telemetry.md`) — but the
+**volume** is model-specific — 175 L on QE/QG/QG-C/QH-175, smaller and
+unpublished on the wall-mounted QH100 (`const.py` carries the reasoning) — and so
+are the registers and the draw-power model. Never carry the QE numbers to another model without checking its volume. The integration creates entities only for metrics
 present in the payload, so absent registers degrade to no entity.
 
 ## Client vs Home Assistant
@@ -869,6 +872,11 @@ this author has never seen?" before it asks "does it work here?"
   through-flow in EP31; see *Pump hardware model (QE)*.
 - The integration is product-agnostic across QE, QA+QH and QG; QE-specific
   hardware claims live in *Pump hardware model (QE)* and `docs/qe-architecture.md`.
+- **"Does family X report metric Y?" is a pool question, not a hardware question.**
+  Group the rows by `device.family` (schema 22+) and fall back to the `device.model`
+  prefix for older rows; a row with neither is unknown, never guessed. Ask the
+  owner to measure only when the pool has no row for that family — it usually has,
+  and `docs/telemetry.md` records what it answered for `dhw_standing_loss`.
 
 ---
 

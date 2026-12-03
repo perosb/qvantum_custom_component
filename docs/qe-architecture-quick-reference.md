@@ -10,10 +10,17 @@ The Qvantum QE is an **exhaust-air heat pump**. It takes energy from the house's
 
 This quick reference describes the **QE**. The integration itself is shared
 across Qvantum heat pumps and is expected to work with **QA+QH** (air source)
-and **QG** (ground source) where the same cloud/Modbus fields exist. Do not
-apply the QE-specific 175 L buffer tank and through-flow DHW model to those
-products without checking their manuals; a product with a DHW tank has a
-different tank balance and COP model.
+and **QG** (ground source) where the same cloud/Modbus fields exist. The
+**architecture** is shared too — an accumulator of heating water feeding a
+through-flow DHW exchanger; Qvantum's product pages describe QG as an
+"integrerad ackumulatortank" and QA+QH as "genomströmningsberedning … vattnet
+står aldrig stilla i en tank", and the pool fits the standing loss on all three
+(2026-12-03: 12/12 QE, 1/1 QG, 5/5 QA installations carry a value). What does
+**not** transfer is the **volume** and the register set: 175 L here, smaller and
+unpublished on the wall-mounted QH100 (its declared *tap* volume is 135–145 L
+against 235 L for the 175 L units — a draw figure, not a tank volume; by that
+ratio the tank is roughly 100 L, an inference rather than a datasheet figure),
+and every tank-balance figure scales linearly with it.
 
 ## Ten facts that must be right
 
