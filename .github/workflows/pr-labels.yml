@@ -1,29 +1,38 @@
 name: PR labels
 
-# Labels a pull request from its conventional-commit title, the label
+# Labels a pull request from its conventional-commit title — the label
 # `release-drafter.yml` groups the release notes by.
 #
-# `pull_request_target`, not `pull_request`, because a fork's `pull_request` run
-# gets a **read-only** `GITHUB_TOKEN` for issues and pull requests no matter what
-# the job declares under `permissions:`. `addLabels` answered 403 there, so the
-# step was guarded off forks and a fork PR stayed unlabelled — and an unlabelled
-# PR falls out of the release notes completely, since `release-drafter.yml`
-# filters on `include-labels`. Measured on #576 (fork, 2026-11-26): the label
-# had to be applied by hand before the PR reached the draft.
+# **Why not `pull_request_target`.** It was the obvious trigger, and this
+# workflow was safe under it: it read the title from the event payload, checked
+# nothing out, executed no file from the pull request and held no secret. That
+# is no longer enough. GitHub's default Actions event policy now **blocks
+# `pull_request_target` in public repositories** (enforced 2026-12-02), and a
+# personal account has no org-level event policy to opt back in with —
+# measured: the run for #609 on 2026-12-03 07:27Z is a `startup_failure`, i.e.
+# the event never starts.
 #
-# The safety of `pull_request_target` here rests on this workflow doing exactly
-# one thing: reading the pull request's **title** and **labels** from the event
-# payload and reconciling the three labels it owns (`addLabels`, and
-# `removeLabel` for the ones the title no longer implies). It checks nothing out,
-# executes no file from the pull request and holds no secret. Do **not** add
-# `actions/checkout`, a script or a secret to it — running code from the pull
-# request under this trigger is what makes `pull_request_target` a
-# vulnerability (the token it gets is writable, and the fork's author controls
-# the tree). `pull_request_target` always runs the default branch's copy of this
-# file, so a fork cannot change what runs here.
+# **Why not `pull_request`.** A fork's `pull_request` run receives a read-only
+# `GITHUB_TOKEN` for issues and pull requests no matter what the job declares
+# under `permissions:`. `addLabels` answered 403 there (measured on #576,
+# 2026-11-26), so a fork PR stayed unlabelled — and an unlabelled PR falls out
+# of the release notes completely, because `release-drafter.yml` filters on
+# `include-labels`.
+#
+# **`workflow_run`, then**, which is GitHub's documented shape for privileged
+# post-processing of a pull request: it runs in the base repository, from the
+# base branch's copy of this file, with a writable token — and it still executes
+# no code and reads no artifact from the pull request. The pull request is
+# *data* here: a number looked up from the run, and a title fetched over the
+# REST API. Nothing from the fork is checked out, built or run, which is the
+# property the `pull_request_target` guidance is about.
 on:
-  pull_request_target:
-    types: [opened, reopened, edited, synchronize]
+  workflow_run:
+    # The test workflow, because it runs on every pull request event the label
+    # needs to react to (`opened`, `edited`, `synchronize`, `reopened`). A
+    # completed run of the base branch is filtered out by the job condition.
+    workflows: ["Test"]
+    types: [completed]
 
 permissions:
   contents: read
@@ -31,6 +40,9 @@ permissions:
 jobs:
   labels:
     name: PR labels
+    # Only pull-request runs. `Test` also runs on `push` to main (no PR) and on
+    # a release, and neither has a title to read.
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -39,10 +51,41 @@ jobs:
       - uses: actions/github-script@v9
         with:
           script: |
-            const title = context.payload.pull_request.title;
-            const number = context.payload.pull_request.number;
+            const run = context.payload.workflow_run;
+            // `workflow_run.pull_requests` is empty for pull requests from
+            // forks — exactly the case this workflow exists for — so fall back
+            // to looking the open pull request up by its head.
+            let number = run.pull_requests?.[0]?.number;
+            if (!number) {
+              const head = run.head_repository?.full_name;
+              const branch = run.head_branch;
+              if (!head || !branch) {
+                core.info("No pull request behind this run; nothing to label.");
+                return;
+              }
+              const open = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: "open",
+                head: `${head.split("/")[0]}:${branch}`,
+                per_page: 5,
+              });
+              number = open.data[0]?.number;
+              if (!number) {
+                core.info(`No open pull request for ${head}:${branch}.`);
+                return;
+              }
+            }
+            // The title comes from the API, as data — never from a checked-out
+            // tree, and never interpolated into a shell.
+            const { data: pull } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: number,
+            });
+            const title = pull.title ?? "";
             // `!` is part of a conventional breaking-change subject:
-            // `feat!:`, `fix(scope)!:` — the scope form already matches on `(`.
+            // `feat!:` — the scope form already matches on `(`.
             //
             // A `ci` scope is tooling, not product, so every type under it is a
             // chore: `feat(ci):` must not reach "New features" in the release
@@ -75,7 +118,7 @@ jobs:
                 labels: [label],
               });
               for (const name of owned) {
-                if (!(context.payload.pull_request.labels ?? []).some((existing) => existing.name === name)) {
+                if (!(pull.labels ?? []).some((existing) => existing.name === name)) {
                   continue;
                 }
                 await github.rest.issues.removeLabel({
@@ -85,11 +128,8 @@ jobs:
                   name,
                 });
               }
-            } catch (err) {
-              const status = err.status || err.response?.status;
-              if (status === 403) {
-                core.warning(`Skipping label '${label}' on PR #${number}: ${err.message}`);
-                return;
-              }
-              throw err;
+            } catch (error) {
+              // A closed or deleted pull request is not a workflow failure: the
+              // label has no meaning there.
+              core.info(`Could not label #${number}: ${error.message}`);
             }
