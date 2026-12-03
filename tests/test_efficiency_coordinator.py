@@ -137,7 +137,7 @@ class TestWindowDelta:
             "additionalenergy": [(5 * 3600, 10.0), (6 * 3600, 10.0), (7 * 3600, 10.0)],
         }
 
-        deltas, coverage = ec.QvantumEfficiencyCoordinator._window(counts, now_ts, 30)
+        deltas, coverage, _span = ec.QvantumEfficiencyCoordinator._window(counts, now_ts, 30)
 
         # The common span is 05:00-07:00, so heating contributes 2 kWh there,
         # not the 9 kWh its own longer window would have given.
@@ -155,7 +155,7 @@ class TestWindowDelta:
             "heatingenergy": [(index * 3600, 100.0 + index) for index in range(10)],
         }
 
-        deltas, coverage = ec.QvantumEfficiencyCoordinator._window(counts, now_ts, 30)
+        deltas, coverage, _span = ec.QvantumEfficiencyCoordinator._window(counts, now_ts, 30)
 
         assert deltas["heatingenergy"] is None
         assert coverage == 0.0
@@ -192,7 +192,7 @@ class TestWindowDelta:
             "additionalenergy": [(index * 3600, 10.0) for index in range(10)],
         }
 
-        deltas, coverage = ec.QvantumEfficiencyCoordinator._window(counts, now_ts, 30)
+        deltas, coverage, _span = ec.QvantumEfficiencyCoordinator._window(counts, now_ts, 30)
 
         assert deltas["additionalenergy"] == 0.0
         assert coverage == pytest.approx(10 / 24)
