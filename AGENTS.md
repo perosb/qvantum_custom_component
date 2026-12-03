@@ -433,7 +433,9 @@ details — the rules below are what is easy to break:
   highlights → Run workflow** on the draft writes the overview, and nothing else,
   so the publish email carries it.
 - **Labels come from the PR title via `.github/workflows/pr-labels.yml`, on
-  `workflow_run` of the `Test` workflow.** Not `pull_request`: a fork's run
+  `workflow_run` of the signal workflow `PR title`** (a five-second no-op, so
+  `edited` reaches the job without running the test matrix — a renamed title has
+  to move the label, measured on #597). Not `pull_request`: a fork's run
   carries a read-only token for issues/PRs (measured on #576, 2026-11-26:
   `addLabels` 403, label applied by hand), and since `release-drafter.yml`
   filters on `include-labels`, an unlabelled PR drops out of the notes entirely.

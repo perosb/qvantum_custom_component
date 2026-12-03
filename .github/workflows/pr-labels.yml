@@ -28,10 +28,13 @@ name: PR labels
 # property the `pull_request_target` guidance is about.
 on:
   workflow_run:
-    # The test workflow, because it runs on every pull request event the label
-    # needs to react to (`opened`, `edited`, `synchronize`, `reopened`). A
-    # completed run of the base branch is filtered out by the job condition.
-    workflows: ["Test"]
+    # `PR title`, a five-second signal workflow rather than `Test`: the label
+    # needs to fire on `edited` too (measured on #597, 2026-11-29: the bot undid
+    # a manual correction four minutes after the title moved), and `Test` does
+    # not run on `edited` — adding it there would run the whole matrix on every
+    # description edit. Waiting for `Test` would also delay the label by two to
+    # three minutes for no reason.
+    workflows: ["PR title"]
     types: [completed]
 
 permissions:
@@ -40,8 +43,8 @@ permissions:
 jobs:
   labels:
     name: PR labels
-    # Only pull-request runs. `Test` also runs on `push` to main (no PR) and on
-    # a release, and neither has a title to read.
+    # Only pull-request runs. The signal workflow has no other trigger today, but
+    # a future one (a `push`-triggered reuse) has no title to read.
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
