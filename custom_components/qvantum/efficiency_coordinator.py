@@ -48,6 +48,8 @@ from .dhw_loss import (
 from .efficiency import (
     SCOP_DELTA_FIELDS,
     aux_heat_share,
+    implied_compressor_cop,
+    implied_compressor_cop_flag,
     scop_from_counters,
 )
 from .numeric import finite
@@ -188,6 +190,13 @@ class EfficiencySnapshot:
     scop_dhw_kwh: float | None = None
     scop_compressor_kwh: float | None = None
     scop_additional_kwh: float | None = None
+    #: The compressor's own COP implied by those four deltas — an identity
+    #: check, not a second measurement. Published always, flagged only when the
+    #: value is physically impossible for a 30-day window (``"low"`` at or below
+    #: resistive, ``"high"`` above any vapour-compression cycle), because the
+    #: merely improbable has to stay readable.
+    scop_compressor_implied: float | None = None
+    scop_compressor_implied_flag: str | None = None
     aux_heat_share: float | None = None
     heat_loss_w_per_k: float | None = None
     heating_degree_hours: float | None = None
@@ -705,6 +714,8 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         scop_total = None
         scop_total_90d = None
         aux_share = None
+        implied_cop = None
+        implied_cop_flag = None
         if short_coverage >= MIN_COVERAGE_DAYS:
             scop_total = scop_from_counters(
                 short_deltas.get("heatingenergy"),
@@ -716,6 +727,17 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                 short_deltas.get("additionalenergy"),
                 short_deltas.get("compressorenergy"),
             )
+            # Same window, same deltas, rearranged: a pair of counters that
+            # contradicts itself is otherwise invisible in the export, which is
+            # how four pool rows came to publish an implied 10.01, 6.02, 1.15
+            # and 0.83.
+            implied_cop = implied_compressor_cop(
+                short_deltas.get("heatingenergy"),
+                short_deltas.get("dhwenergy"),
+                short_deltas.get("additionalenergy"),
+                short_deltas.get("compressorenergy"),
+            )
+            implied_cop_flag = implied_compressor_cop_flag(implied_cop)
         if long_coverage >= MIN_COVERAGE_DAYS:
             scop_total_90d = scop_from_counters(
                 long_deltas.get("heatingenergy"),
@@ -788,6 +810,8 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             scop_total_90d=scop_total_90d,
             **delta_fields,
             aux_heat_share=aux_share,
+            scop_compressor_implied=implied_cop,
+            scop_compressor_implied_flag=implied_cop_flag,
             heat_loss_w_per_k=heat_loss_w_per_k,
             thermal_time_constant=thermal_time_constant,
             thermal_gain_k_per_h=thermal_gain_k_per_h,

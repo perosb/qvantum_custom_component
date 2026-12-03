@@ -282,6 +282,8 @@ _EFFICIENCY_FIELDS = (
     # 17.8 % element share pins the compressor at 1.16).
     *SCOP_DELTA_KEYS,
     "aux_heat_share",
+    "scop_compressor_implied",
+    "scop_compressor_implied_flag",
     "heat_loss_w_per_k",
     "heating_degree_hours",
     "weather_normalized_heating",

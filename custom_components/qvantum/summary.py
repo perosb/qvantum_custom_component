@@ -276,6 +276,11 @@ _ENTITY_PREFIXES = (
 #: pair, because a four-parameter fit on five days should be visible as such.
 #: Additive; `daily_solar_valid`, `b_m2`, `wind_c` and the applied table are
 #: unchanged by both.
+#: v23 also carries `fitted.scop_compressor_implied` and its flag — the
+#: compressor's own COP implied by the four counter deltas `scop_total` divides,
+#: with a flag only for values a 30-day window cannot produce (≤ 1.0 or ≥ 8.0).
+#: It is an identity check, so it needs no new series: four pool rows published
+#: an implied 10.01, 6.02, 1.15 and 0.83 without anything downstream noticing.
 SUMMARY_SCHEMA_VERSION = 23
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -313,6 +318,15 @@ _SNAPSHOT_ATTRIBUTE: dict[str, str] = {
     "scop_coverage_days_90d": "scop_coverage_days_90d",
 }
 
+#: The efficiency fields that are short enums rather than numbers, so the export
+#: keeps them as strings instead of coercing them to ``null``. The health letter
+#: and the implied-COP flag share that property; everything else in the fitted
+#: block is a measurement.
+SHORT_STRING_EFFICIENCY_KEYS: tuple[str, ...] = (
+    "efficiency_health_grade",
+    "scop_compressor_implied_flag",
+)
+
 #: Identified building/envelope figures, straight off the efficiency snapshot.
 FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     "heat_loss_w_per_k",
@@ -348,6 +362,14 @@ FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     "eta_s_percent_90d",
     "eu_class_90d",
     "aux_heat_share",
+    # The compressor's own COP implied by the four deltas above, beside the
+    # system figure it is derived from: an identity check rather than a second
+    # measurement, so a pair of counters that contradicts itself is visible
+    # instead of inferable. The flag speaks only of *possibility* (`low` at or
+    # below resistive, `high` above any vapour-compression cycle); the merely
+    # improbable stays unflagged and readable.
+    "scop_compressor_implied",
+    "scop_compressor_implied_flag",
     "efficiency_health_grade",
     "efficiency_health_score",
     "efficiency_health_coverage",
@@ -954,7 +976,7 @@ def fitted_summary(snapshot: Any) -> dict[str, Any]:
     return {
         key: (
             _short_string(getattr(snapshot, _SNAPSHOT_ATTRIBUTE.get(key, key), None))
-            if key == "efficiency_health_grade"
+            if key in SHORT_STRING_EFFICIENCY_KEYS
             else _number(getattr(snapshot, _SNAPSHOT_ATTRIBUTE.get(key, key), None))
         )
         if key not in derived

@@ -1658,6 +1658,17 @@ class QvantumEfficiencySensorEntity(CoordinatorEntity, SensorEntity):
                 else round(snapshot.thermal_gain_k_per_h, 3)
             )
         if self._metric_key == "scop_total":
+            # The compressor's own COP implied by the four deltas this figure
+            # divides, and why it is flagged: the trace-back belongs beside the
+            # number, not only in a support dump.
+            if snapshot.scop_compressor_implied is not None:
+                attributes["compressor_implied"] = round(
+                    snapshot.scop_compressor_implied, 2
+                )
+            if snapshot.scop_compressor_implied_flag is not None:
+                attributes["compressor_implied_flag"] = (
+                    snapshot.scop_compressor_implied_flag
+                )
             if snapshot.scop_total_90d is not None:
                 attributes["scop_90d"] = round(snapshot.scop_total_90d, 2)
             # The evidence behind each window, so the two figures can be
