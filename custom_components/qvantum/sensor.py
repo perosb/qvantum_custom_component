@@ -49,7 +49,11 @@ from .curve_coordinator import (
 )
 from .dhw_loss import REFERENCE_DELTA_K
 from .efficiency import COP_WINDOW_SECONDS, CopHeatingWindow
-from .efficiency_coordinator import QvantumEfficiencyCoordinator
+from .efficiency_coordinator import (
+    CYCLING_WINDOW_DAYS,
+    SCOP_WINDOW_DAYS,
+    QvantumEfficiencyCoordinator,
+)
 from .entity import QvantumEntity, finalize_platform_setup, resolve_device_id
 from .maintenance_coordinator import QvantumMaintenanceCoordinator
 from .plant_analytics import (
@@ -1876,7 +1880,14 @@ class QvantumEfficiencyHealthSensor(CoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        """Return the score, component breakdown and coverage."""
+        """Return the score, the component breakdown and the windows it covers.
+
+        The letter is a snapshot, not a property of the house, and the windows
+        differ per component: SCOP and the auxiliary share look back 30 days
+        while cycling looks back one, so the letter can move a step between
+        weeks — or between days — for an unchanged house. Say which window it is
+        instead of leaving the reader to guess from the swings.
+        """
         snapshot = self.coordinator.data
         if snapshot is None:
             return None
@@ -1888,8 +1899,16 @@ class QvantumEfficiencyHealthSensor(CoordinatorEntity, SensorEntity):
             ),
             "coverage": round(snapshot.efficiency_health_coverage, 2),
             "components": dict(snapshot.efficiency_health_components),
+            "window_days": {
+                "scop": SCOP_WINDOW_DAYS,
+                "aux_share": SCOP_WINDOW_DAYS,
+                "cycling": CYCLING_WINDOW_DAYS,
+            },
             "attribution": (
-                "heuristic; missing components are excluded from the score"
+                "heuristic; missing components are excluded from the score; "
+                f"SCOP and auxiliary heat cover {SCOP_WINDOW_DAYS} days and "
+                f"cycling {CYCLING_WINDOW_DAYS}, so a letter can move a step "
+                "between weeks for an unchanged house"
             ),
         }
 

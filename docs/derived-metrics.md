@@ -329,6 +329,13 @@ without the second, a 90-day SCOP over nine observed days reads exactly like one
 over ninety. The letter still reads the 30-day figure; the pair is what makes the
 window question answerable from the data instead of from an argument.
 
+**The sensor says which window it covers.** The grade sensor's `window_days`
+attribute names the lookback per component — SCOP and the auxiliary share 30
+days, cycling **one** — because that difference is what makes an unchanged house
+move a step between weeks (30-day components) or between days (cycling). The
+`attribution` string says the same in words. A bare letter invites the reading
+that the pump changed, and nothing else in the entity says otherwise.
+
 **This letter is not the EU energy label's letter.** The EU label declares a
 heat pump's class from its **seasonal space heating energy efficiency**
 `ηs = SCOP / CC · 100` with `CC = 2.5` (Regulation 811/2013), scored against
