@@ -758,8 +758,18 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                 for stamp, value in mean_series.get("compressormeasuredspeed", [])
                 if value is not None
             ]
-            starts_in_time = bool(
-                samples and short_span is not None and samples[0][0] <= short_span[0] + 86400
+            # The series must *bracket* the span. Starting in time only rules out
+            # a history that begins inside it; a speed entity disabled mid-window
+            # leaves an observed prefix of all-zero rows, which would otherwise be
+            # published as "idle" over the unobserved remainder — the same false
+            # verdict, one direction later. A sparse series whose last row is old
+            # therefore yields `None`: an idle compressor writes no rows either,
+            # and silence is the honest answer.
+            brackets = bool(
+                samples
+                and short_span is not None
+                and samples[0][0] <= short_span[0] + 86400
+                and samples[-1][0] >= short_span[1] - 86400
             )
             speeds = [
                 value
@@ -771,9 +781,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             # span), where an empty list would otherwise read as "the compressor
             # never ran" instead of "nothing was observed".
             running = (
-                any(value > 0.0 for value in speeds)
-                if starts_in_time and speeds
-                else None
+                any(value > 0.0 for value in speeds) if brackets and speeds else None
             )
             stalled = counter_stalled_while_running(
                 short_deltas.get("compressorenergy"), running
