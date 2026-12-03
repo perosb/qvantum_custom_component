@@ -48,6 +48,7 @@ from .dhw_loss import (
 from .efficiency import (
     SCOP_DELTA_FIELDS,
     aux_heat_share,
+    counter_stalled_while_running,
     implied_compressor_cop,
     implied_compressor_cop_flag,
     scop_from_counters,
@@ -197,6 +198,10 @@ class EfficiencySnapshot:
     #: merely improbable has to stay readable.
     scop_compressor_implied: float | None = None
     scop_compressor_implied_flag: str | None = None
+    #: True when the compressor counter did not step while the compressor was
+    #: turning — the one case where a flat counter is a contradiction rather
+    #: than an idle window. ``None`` when either input is missing.
+    compressor_counter_stalled: bool | None = None
     aux_heat_share: float | None = None
     heat_loss_w_per_k: float | None = None
     heating_degree_hours: float | None = None
@@ -704,10 +709,10 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             for key, entity_id in cycling.items()
         }
 
-        short_deltas, short_coverage = self._window(
+        short_deltas, short_coverage, short_span = self._window(
             sum_series, now_ts, SCOP_WINDOW_DAYS
         )
-        long_deltas, long_coverage = self._window(
+        long_deltas, long_coverage, _long_span = self._window(
             sum_series, now_ts, SCOP_LONG_WINDOW_DAYS
         )
 
@@ -716,6 +721,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         aux_share = None
         implied_cop = None
         implied_cop_flag = None
+        stalled = None
         if short_coverage >= MIN_COVERAGE_DAYS:
             scop_total = scop_from_counters(
                 short_deltas.get("heatingenergy"),
@@ -738,6 +744,48 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                 short_deltas.get("compressorenergy"),
             )
             implied_cop_flag = implied_compressor_cop_flag(implied_cop)
+            # A flat counter reads as 0.0 by design (a QA-15 with no element must
+            # not lose its SCOP), so the export cannot tell a stalled counter from
+            # an idle window without the compressor's own speed.
+            # The speed series is sparse (a row exists when the value moves), so
+            # counting rows cannot say whether it covers the window. What it must
+            # do is *start* no later than the span: an entity enabled mid-window
+            # has no history before that date, and "no sample" there is not "the
+            # compressor was still". Then a flat counter in the uncovered part
+            # would be published as a confident idle window.
+            samples = [
+                (stamp, value)
+                for stamp, value in mean_series.get("compressormeasuredspeed", [])
+                if value is not None
+            ]
+            # The series must *bracket* the span. Starting in time only rules out
+            # a history that begins inside it; a speed entity disabled mid-window
+            # leaves an observed prefix of all-zero rows, which would otherwise be
+            # published as "idle" over the unobserved remainder — the same false
+            # verdict, one direction later. A sparse series whose last row is old
+            # therefore yields `None`: an idle compressor writes no rows either,
+            # and silence is the honest answer.
+            brackets = bool(
+                samples
+                and short_span is not None
+                and samples[0][0] <= short_span[0] + 86400
+                and samples[-1][0] >= short_span[1] - 86400
+            )
+            speeds = [
+                value
+                for stamp, value in samples
+                if short_span is not None and short_span[0] <= stamp <= short_span[1]
+            ]
+            # `starts_in_time` covers a history that begins inside the window;
+            # this covers one that ends before it (an entity disabled during the
+            # span), where an empty list would otherwise read as "the compressor
+            # never ran" instead of "nothing was observed".
+            running = (
+                any(value > 0.0 for value in speeds) if brackets and speeds else None
+            )
+            stalled = counter_stalled_while_running(
+                short_deltas.get("compressorenergy"), running
+            )
         if long_coverage >= MIN_COVERAGE_DAYS:
             scop_total_90d = scop_from_counters(
                 long_deltas.get("heatingenergy"),
@@ -812,6 +860,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             aux_heat_share=aux_share,
             scop_compressor_implied=implied_cop,
             scop_compressor_implied_flag=implied_cop_flag,
+            compressor_counter_stalled=stalled,
             heat_loss_w_per_k=heat_loss_w_per_k,
             thermal_time_constant=thermal_time_constant,
             thermal_gain_k_per_h=thermal_gain_k_per_h,
@@ -963,7 +1012,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
     @staticmethod
     def _window(
         series: Mapping[str, list[tuple[int, float]]], now_ts: float, days: int
-    ) -> tuple[dict[str, float | None], float]:
+    ) -> tuple[dict[str, float | None], float, tuple[float, float] | None]:
         """Deltas for every counter over the **same** interval, and its coverage.
 
         Each counter must not be measured over its own window. The recorder
@@ -993,10 +1042,10 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         ends = [window[-1][0] for window in windows.values() if window]
         if len(starts) < len(COUNTER_KEYS):
             # A counter with nothing in the window has no span to share.
-            return {key: None for key in COUNTER_KEYS}, 0.0
+            return {key: None for key in COUNTER_KEYS}, 0.0, None
         start, end = max(starts), min(ends)
         if end <= start:
-            return {key: None for key in COUNTER_KEYS}, 0.0
+            return {key: None for key in COUNTER_KEYS}, 0.0, None
 
         deltas: dict[str, float | None] = {}
         coverages: list[float] = []
@@ -1004,7 +1053,11 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             delta, hours = _span_delta(window, start, end)
             deltas[key] = delta
             coverages.append(hours / 24.0)
-        return deltas, min(coverages) if coverages else 0.0
+        # The span travels with the deltas: anything compared against them — the
+        # compressor's speed, in the stall marker — has to be measured over the
+        # *same* interval, or a counter that is flat over three shared days can
+        # be called stalled by an hour of running from a fortnight ago.
+        return deltas, min(coverages) if coverages else 0.0, (start, end)
 
     def _dhw_heat_meter_metrics(
         self, now_ts: float

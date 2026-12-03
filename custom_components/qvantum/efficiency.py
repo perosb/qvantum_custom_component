@@ -301,6 +301,31 @@ IMPLIED_COMPRESSOR_COP_FLOOR = 1.0
 IMPLIED_COMPRESSOR_COP_CEILING = 8.0
 
 
+def counter_stalled_while_running(
+    energy_kwh: object, compressor_running: bool | None
+) -> bool | None:
+    """True when the energy counter did not step although the compressor turned.
+
+    ``_segments_total`` reads a flat cumulative counter as **0.0**, and that is
+    correct: measured on a QA-15, treating flat as missing blanked the SCOP, the
+    auxiliary share and the health letter on every installation without an
+    element over 30 days. The cost of that rule is that a *stalled* counter and
+    an idle window look identical in the export — and the two need opposite
+    conclusions, because the first makes the ratio a lie and the second makes it
+    zero.
+
+    So this is the second signal the rule needs: the compressor's own speed. A
+    counter that did not move while the compressor was turning is a
+    contradiction, not an idle hour. ``None`` when either input is missing —
+    absence is not evidence, and a transport that does not report speed must not
+    look like a stall.
+    """
+    energy = finite(energy_kwh)
+    if energy is None or compressor_running is None:
+        return None
+    return energy <= 0.0 and compressor_running
+
+
 def implied_compressor_cop(
     heating_kwh: object,
     dhw_kwh: object,
