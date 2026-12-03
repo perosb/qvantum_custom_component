@@ -109,9 +109,9 @@ Four things every DHW metric depends on:
 Full reference, sensor map, formulas and the measurement behind each claim:
 `docs/qe-architecture.md`. This section is QE-specific. The **architecture** is
 shared across the families — an accumulator of heating water feeding a
-through-flow DHW exchanger, which is why `dhw_standing_loss` is fitted on QE, QG
-and QA+QH alike (pool 2026-12-03: 12/12 QE, 1/1 QG, 5/5 QA rows carry a value) —
-but the **volume** is model-specific (175 L on QE/QG/QG-C/QH-175, an unpublished
+through-flow DHW exchanger, which is why the standing loss is fitted on every
+family, not only the QE (the pool evidence is in `docs/telemetry.md`) — but the
+**volume** is model-specific (175 L on QE/QG/QG-C/QH-175, an unpublished
 135–145 L on the wall-mounted QH100) and so are the registers and the draw-power
 model. Never carry the QE numbers to another model without checking its volume. The integration creates entities only for metrics
 present in the payload, so absent registers degrade to no entity.
@@ -874,10 +874,9 @@ this author has never seen?" before it asks "does it work here?"
   hardware claims live in *Pump hardware model (QE)* and `docs/qe-architecture.md`.
 - **"Does family X report metric Y?" is a pool question, not a hardware question.**
   Group the rows by `device.family` (schema 22+) and fall back to the `device.model`
-  prefix for older rows; a row with neither is unknown, never guessed. Measured
-  2026-12-03: QA+QH 5/5 and QG 1/1 installations carried `dhw_standing_loss`, which
-  settled a per-family coverage question without access to either unit. Ask the
-  owner to measure only when the pool has no row for that family — it usually has.
+  prefix for older rows; a row with neither is unknown, never guessed. Ask the
+  owner to measure only when the pool has no row for that family — it usually has,
+  and `docs/telemetry.md` records what it answered for `dhw_standing_loss`.
 
 ---
 
