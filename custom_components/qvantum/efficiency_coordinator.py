@@ -766,7 +766,15 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                 for stamp, value in samples
                 if short_span is not None and short_span[0] <= stamp <= short_span[1]
             ]
-            running = any(value > 0.0 for value in speeds) if starts_in_time else None
+            # `starts_in_time` covers a history that begins inside the window;
+            # this covers one that ends before it (an entity disabled during the
+            # span), where an empty list would otherwise read as "the compressor
+            # never ran" instead of "nothing was observed".
+            running = (
+                any(value > 0.0 for value in speeds)
+                if starts_in_time and speeds
+                else None
+            )
             stalled = counter_stalled_while_running(
                 short_deltas.get("compressorenergy"), running
             )

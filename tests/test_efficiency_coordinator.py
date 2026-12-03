@@ -632,6 +632,40 @@ class TestStallMarkerCoverage:
 
         assert snapshot.compressor_counter_stalled is None
 
+    async def test_a_speed_series_that_ends_before_the_window_withholds_it(self):
+        """History from an earlier month is not an observation of this one."""
+        coordinator = make_coordinator()
+        now = ec.dt_util.utcnow().timestamp()
+        start = now - 30 * 86400
+        counters = [(int(start + hour * 3600), 100.0) for hour in range(30 * 24)]
+        rows = {
+            "sensor.compressorenergy": counters,
+            "sensor.additionalenergy": counters,
+            "sensor.dhwenergy": counters,
+            "sensor.heatingenergy": counters,
+            # The speed entity was disabled for the whole window: rows exist,
+            # all of them before it, so an empty in-span list must not read as
+            # "the compressor never ran".
+            "sensor.compressormeasuredspeed": [
+                (int(start - 10 * 86400 + hour * 3600), 900.0) for hour in range(48)
+            ],
+        }
+        with (
+            patch.object(
+                ec,
+                "resolve_statistic_entity_ids",
+                return_value={key: f"sensor.{key}" for key in
+                              ("heatingenergy", "dhwenergy", "compressorenergy",
+                               "additionalenergy", "compressormeasuredspeed")},
+            ),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.compressor_counter_stalled is None
+
 
 class TestOperatingPoint:
     @staticmethod
