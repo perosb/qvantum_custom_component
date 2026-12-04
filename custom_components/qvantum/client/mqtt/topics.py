@@ -56,7 +56,7 @@ class TopicLayout:
     instead of a snapshot and sends events on the topics below (the firmware's
     literals; how each one is composed with the prefix is the part a broker
     capture still has to settle — two of them carry a leading slash in the image,
-    ``events/control`` does not, so the join differs somewhere). Its command
+    ``events/parameters`` does not, so the join differs somewhere). Its command
     object is not this POC's ``cmd`` verb either — see ``docs/mqtt-transport.md``.
     """
 
@@ -68,13 +68,14 @@ class TopicLayout:
 
 
 POC_LAYOUT = TopicLayout()
-#: The display publishes the control parameters on the first, and alarm and
+#: The display publishes its control parameters on the first (the topic is
+#: ``events/parameters`` — the payload is the parameter set), and alarm and
 #: compressor-state *packages* on the other two.
-CONTROL_EVENTS = "events/control"
+PARAMETER_EVENTS = "events/parameters"
 ALARM_EVENTS = "events/alarms"
 COMPRESSOR_STATE_EVENTS = "events/compressor_state"
 DISPLAY_LAYOUT = TopicLayout(
-    events=(CONTROL_EVENTS, ALARM_EVENTS, COMPRESSOR_STATE_EVENTS)
+    events=(PARAMETER_EVENTS, ALARM_EVENTS, COMPRESSOR_STATE_EVENTS)
 )
 
 #: Availability payload, exactly as the display publishes it: a JSON document,

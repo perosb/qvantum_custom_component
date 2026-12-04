@@ -107,7 +107,7 @@ class QvantumMqttClient:
         self._metrics: dict[str, Any] = {}
         self._settings: dict[str, Any] = {}
         #: The last document per event topic, keyed by the layout's suffix
-        #: (``events/control``, ``events/alarms``, ``events/compressor_state``).
+        #: (``events/parameters``, ``events/alarms``, ``events/compressor_state``).
         #: Stored as published, not merged into ``settings`` or ``metrics``:
         #: mapping the 55 parameter names, or an alarm package, onto entity keys
         #: is a decision of its own.
@@ -242,7 +242,7 @@ class QvantumMqttClient:
     def _handle_events(self, suffix: str, raw: str) -> None:
         """Keep the last document published on one event topic.
 
-        The display pushes its 55 control parameters on ``events/control`` with a
+        The display pushes its control parameters on ``events/parameters`` with a
         timestamp and ``uptime_us``, and alarm and compressor-state *packages* on
         two more topics. Each payload is stored as
         received — the names are the parameters API's, and which of them map onto
@@ -306,8 +306,8 @@ class QvantumMqttClient:
 
     @property
     def control_parameters(self) -> dict[str, Any] | None:
-        """The last ``events/control`` payload, or ``None`` before the first."""
-        return self._events.get(topics.CONTROL_EVENTS)
+        """The last ``events/parameters`` payload, or ``None`` before the first."""
+        return self._events.get(topics.PARAMETER_EVENTS)
 
     @property
     def events(self) -> dict[str, dict[str, Any]]:

@@ -28,10 +28,10 @@ qvantum/<serial>/availability  retained   online / offline (last will, from the 
 ```
 
 The names live in one place, `topics.TopicLayout`. `POC_LAYOUT` is the shape
-above; `DISPLAY_LAYOUT` adds the display's event topics — **`events/control`**
+above; `DISPLAY_LAYOUT` adds the display's event topics — **`events/parameters`**
 and **`events/alarms`** and **`events/compressor_state`** — and is
 what the client follows when it is constructed with it. The firmware's two new
-literals carry a leading slash and `events/control` does not, so *how* each is
+literals carry a leading slash and `events/parameters` does not, so *how* each is
 joined to the prefix is the one part a broker capture still has to settle.
 
 With that layout the client subscribes to all three and keeps the last document
@@ -91,7 +91,7 @@ to the display, and the display is configured on its own panel (**Host**,
    → **MQTT**, topic prefix `qvantum`, serial = the display's, writes on if you
    want the write path.
 3. **Point the display at the broker** and watch what it actually publishes.
-   The literals in the firmware are `qvantum/` (telemetry prefix), `events/control`
+   The literals in the firmware are `qvantum/` (telemetry prefix), `events/parameters`
    and `availability`; the rest of each topic is composed at runtime and has not
    been measured, so a capture comes before the client's topic table is final:
 
@@ -204,7 +204,7 @@ The three sections are:
   replacement, and the strings alone do not say whether the local API or the
   cloud envelope is meant to use it. Measure against a display before changing
   `send_command`.
-- **`events`** — `enabled`, and its topics. **`events/control`** publishes the
+- **`events`** — `enabled`, and its topics. **`events/parameters`** publishes the
   control parameters — the same names the parameters API reads (`source_pump`,
   `desired_room_temp`, `heating_curve_at_minus_30` … `smart_grid_enabled`) —
   together with a `%Y-%m-%dT%H:%M:%SZ` timestamp and `uptime_us`; and

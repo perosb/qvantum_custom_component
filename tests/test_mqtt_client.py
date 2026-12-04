@@ -11,8 +11,8 @@ from custom_components.qvantum.client.exceptions import TransportError
 from custom_components.qvantum.client.mqtt import (
     ALARM_EVENTS,
     COMPRESSOR_STATE_EVENTS,
-    CONTROL_EVENTS,
     DISPLAY_LAYOUT,
+    PARAMETER_EVENTS,
     POC_LAYOUT,
     QvantumMqttClient,
     availability_topic,
@@ -717,12 +717,12 @@ def test_poc_layout_has_no_event_topics():
 def test_display_layout_names_the_event_topics():
     """The display's event topics are the firmware's literals, under the base."""
     assert DISPLAY_LAYOUT.events == (
-        CONTROL_EVENTS,
+        PARAMETER_EVENTS,
         ALARM_EVENTS,
         COMPRESSOR_STATE_EVENTS,
     )
     assert event_topics(PREFIX, SERIAL, DISPLAY_LAYOUT) == (
-        f"qvantum/{SERIAL}/events/control",
+        f"qvantum/{SERIAL}/events/parameters",
         f"qvantum/{SERIAL}/events/alarms",
         f"qvantum/{SERIAL}/events/compressor_state",
     )
@@ -741,7 +741,7 @@ async def test_display_layout_subscribes_to_events_and_keeps_the_parameters():
 
     await client.async_start(wait_for_state=False)
 
-    assert f"qvantum/{SERIAL}/events/control" in broker.subscriptions
+    assert f"qvantum/{SERIAL}/events/parameters" in broker.subscriptions
     assert client.control_parameters is None
 
     payload = {
@@ -750,7 +750,7 @@ async def test_display_layout_subscribes_to_events_and_keeps_the_parameters():
         "timestamp": "2024-01-01T00:00:00Z",
         "uptime_us": 123456,
     }
-    broker.deliver(f"qvantum/{SERIAL}/events/control", json.dumps(payload))
+    broker.deliver(f"qvantum/{SERIAL}/events/parameters", json.dumps(payload))
 
     assert client.control_parameters == payload
     assert seen == ["woken"]
@@ -763,7 +763,7 @@ async def test_an_envelope_wrapped_event_is_accepted_too():
     await client.async_start(wait_for_state=False)
 
     broker.deliver(
-        f"qvantum/{SERIAL}/events/control",
+        f"qvantum/{SERIAL}/events/parameters",
         encode_envelope(SERIAL, {"desired_room_temp": 20.5}),
     )
 
@@ -775,8 +775,8 @@ async def test_malformed_events_are_ignored():
     client = _client(broker, layout=DISPLAY_LAYOUT)
     await client.async_start(wait_for_state=False)
 
-    broker.deliver(f"qvantum/{SERIAL}/events/control", "not json")
-    broker.deliver(f"qvantum/{SERIAL}/events/control", "[1, 2]")
+    broker.deliver(f"qvantum/{SERIAL}/events/parameters", "not json")
+    broker.deliver(f"qvantum/{SERIAL}/events/parameters", "[1, 2]")
 
     assert client.control_parameters is None
 
@@ -786,7 +786,7 @@ async def test_poc_layout_does_not_subscribe_to_events():
     client = _client(broker)
     await client.async_start(wait_for_state=False)
 
-    assert not any(topic.endswith("events/control") for topic in broker.subscriptions)
+    assert not any(topic.endswith("events/parameters") for topic in broker.subscriptions)
 
 
 async def test_alarm_and_compressor_events_are_kept_per_topic():
