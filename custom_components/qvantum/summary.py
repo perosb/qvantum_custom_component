@@ -302,6 +302,10 @@ _ENTITY_PREFIXES = (
 #: model-less cloud entry is `null`. That is what the same version number could
 #: not express: a v22/v23 `family`/`capabilities` is what the payload held, a v24
 #: one is what the pump answered. Additive fields; changed meaning.
+#: v24 drops `device.hardware`: nothing sets `hw_version` — the cloud reports three
+#: component builds under `sw_version` and Modbus reports the display's — so the
+#: field was `null` on every row and could never be filled by a change in the
+#: pump's payload. A removed field, hence the version it belongs to.
 #: v24 also exports the two wind refusals — `curve.daily_wind_notes` and
 #: `curve.daily_wind_winter_notes`. The v23 winter pair is reported so the pool
 #: can weigh whether the term is worth applying, and an invalid pair with four
@@ -636,7 +640,6 @@ def device_summary(
         "manufacturer": _short_string(getattr(device, "manufacturer", None)) if device is not None else None,
         "model": model,
         "firmware": _display_firmware(getattr(device, "sw_version", None)) if device is not None else None,
-        "hardware": _short_string(getattr(device, "hw_version", None)) if device is not None else None,
         "family": family,
         "capabilities": capabilities,
     }
