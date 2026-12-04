@@ -189,6 +189,11 @@ why the version moves although no field is added: a v22/v23 `family` is what the
 payload held, a v24 `family` is what the pump answered, and two readings under
 one key is exactly what the version number prevents.
 
+v24 also **drops `device.hardware`**: no transport sets `hw_version` — the cloud
+reports three component builds under `sw_version`, Modbus the display's — so the
+field was `null` on every v22/v23 row and no change in the pump's payload could
+fill it. The v22/v23 rows keep it, as shipped.
+
 v24 also carries the two wind refusals: `curve.daily_wind_notes` and
 `curve.daily_wind_winter_notes`. The winter pair shipped in v23 so the pool could
 weigh whether the term is worth applying, and an invalid pair with four nulls

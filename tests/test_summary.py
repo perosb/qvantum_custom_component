@@ -186,7 +186,6 @@ def build(**overrides):
             manufacturer="Qvantum",
             model="QE-6",
             sw_version="2026.10.4",
-            hw_version="2.1",
         ),
         "values": VALUES,
         "curve": curve_coordinator(),
@@ -663,7 +662,6 @@ def test_device_metadata_keeps_names_and_versions() -> None:
             manufacturer="NIBE Element",
             model="QE-6",
             sw_version="2026.10.4",
-            hw_version=None,
         )
     )
 
@@ -671,7 +669,6 @@ def test_device_metadata_keeps_names_and_versions() -> None:
     assert summary["model"] == "QE-6"
     # Version strings contain dots; the guard must not reject them.
     assert summary["firmware"] == "2026.10.4"
-    assert summary["hardware"] is None
     # The model string wins over the metric inference.
     assert summary["family"] == "QE"
 
@@ -706,11 +703,10 @@ def test_device_summary_without_a_device() -> None:
         "manufacturer",
         "model",
         "firmware",
-        "hardware",
         "family",
         "capabilities",
     }
-    assert all(summary[key] is None for key in ("manufacturer", "model", "firmware", "hardware", "family"))
+    assert all(summary[key] is None for key in ("manufacturer", "model", "firmware", "family"))
     assert summary["capabilities"] == {
         "air_side": False,
         "ventilation": False,
@@ -828,7 +824,6 @@ def test_free_text_is_rejected_by_the_character_whitelist() -> None:
             manufacturer="Tvättstugan temperatur",  # non-ASCII, user-shaped
             model="x" * 60,  # absurdly long
             sw_version="sensor.inomhustemperatur",  # entity id shaped
-            hw_version="  ",
         )
     )
 
@@ -838,7 +833,6 @@ def test_free_text_is_rejected_by_the_character_whitelist() -> None:
     # is, so an id-shaped string is refused even from a source that should
     # never produce one.
     assert summary["firmware"] is None
-    assert summary["hardware"] is None
 
 
 def test_verdicts_can_be_attached_when_they_exist() -> None:

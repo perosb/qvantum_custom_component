@@ -638,7 +638,6 @@
    "manufacturer": "Qvantum",
    "model": "QE-6",
    "firmware": "2026.10.4",
-   "hardware": "2.1",
    "family": "QE",
    "capabilities": {
     "air_side": false,
