@@ -73,9 +73,6 @@ jobs:
 
       # Tooling-only PRs (just .github/**) skip the review: the reviewer would
       # otherwise review its own workflow/extension changes and re-open nits.
-      # Also computes the reviewable addition count for model selection:
-      # translations, tests, docs and .github inflate line counts without
-      # adding review complexity, so they are kept out of that heuristic.
       - name: Check changed paths
         id: changed
         env:
@@ -83,21 +80,16 @@ jobs:
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
         run: |
           tooling_only=true
-          review_additions=0
-          while IFS=$'\t' read -r additions deletions file; do
+          # `--no-renames`: a file moved out of `.github/` must appear as the
+          # source path it left, or the move would count as tooling-only.
+          while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
               .github/*) ;;
               *) tooling_only=false ;;
             esac
-            case "$file" in
-              custom_components/qvantum/translations/*|tests/*|docs/*|.github/*) continue ;;
-            esac
-            [ "$additions" = "-" ] && continue
-            review_additions=$((review_additions + additions))
-          done < <(git -C pr-head diff --numstat "${BASE_SHA}...${HEAD_SHA}")
+          done < <(git -C pr-head diff --name-only --no-renames "${BASE_SHA}...${HEAD_SHA}")
           echo "tooling_only=$tooling_only" >> "$GITHUB_OUTPUT"
-          echo "review_additions=$review_additions" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v6
         if: steps.changed.outputs.tooling_only != 'true'
@@ -169,17 +161,19 @@ jobs:
           # be checked against exactly the commits the diff was built from.
           PI_REVIEW_BASE: ${{ steps.pr.outputs.base_sha }}
           PI_REVIEW_HEAD: ${{ steps.pr.outputs.head_sha }}
-          # Cost heuristic: pick the full model only when the reviewable source
-          # diff is large. Translations, tests, docs and .github are excluded
-          # from the count (see the changed-paths step) since they add volume,
-          # not complexity.
-          # Explicit ids, not the `~…-latest` aliases: an alias resolves to a
-          # dated snapshot that moves under us, and one pi upgrade made an
-          # alias reject the mid-conversation reasoning update (measured
-          # 2026-11-21 on z-ai/glm-5.3-flash). Catalogued on
-          # `opencode-go` with `low`/`high`/`max` in their thinking map, so the
-          # `--thinking high` below reaches the provider instead of being
-          # dropped.
+          # One model for every size: the full `opencode-go/glm-5.3`, never a
+          # cheaper tier picked from the diff. A review's spend is the number
+          # of lookup calls, and that barely moves with the size of the diff —
+          # the reviewer reads the neighbourhood of every changed line either
+          # way — so a cheaper tier buys latency, not tokens, while a finding it
+          # misses costs a full second review.
+          #
+          # The id is explicit, not the `~…-latest` alias: an alias resolves to a
+          # dated snapshot that moves under us, and one pi upgrade made an alias
+          # reject the mid-conversation reasoning update (measured 2026-11-21 on
+          # z-ai/glm-5.3-flash). Catalogued on `opencode-go` with
+          # `low`/`high`/`max` in its thinking map, so the `--thinking high`
+          # below reaches the provider instead of being dropped.
           PI_MODEL: 'opencode-go/glm-5.3'
           # Opt-in progress log: set the repository variable PI_REVIEW_LOG=1 to
           # stream the reviewer's thinking, tool calls, usage and retries into

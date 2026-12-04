@@ -387,10 +387,13 @@ because a review of #596 (2026-11-29) had to guess that answer while the tags
 were already fetched into the checkout.
 
 `pi` is pinned at **1.7.0**, the review runs on the **`opencode-go`** provider
-(secret `OPENCODE_API_KEY`) and the model ids are explicit
-(`opencode-go/glm-5.3`, `opencode-go/glm-5.3-flash`): a
-`~…-latest` alias resolves to a dated snapshot that moves under a pinned pi, and
-one upgrade already made an alias reject the mid-conversation reasoning update.
+(secret `OPENCODE_API_KEY`) with the **full `opencode-go/glm-5.3`** — one model
+for every PR, with no tier chosen from the diff: a review's spend is the number
+of lookup calls, and that barely moves with the size of the diff, so a cheaper
+tier buys latency rather than tokens while a finding it misses costs a second
+review. The id is explicit, not a `~…-latest` alias: an alias resolves to a
+dated snapshot that moves under a pinned pi, and one upgrade already made an
+alias reject the mid-conversation reasoning update.
 The `openrouter-guardrails` extension is no longer installed in the job — it only
 rewrites `openrouter` requests and is a no-op on `opencode-go`.
 
