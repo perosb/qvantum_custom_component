@@ -1216,6 +1216,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "calibrated_at": self._calibrated_at,
             "calibrated_ts": self._last_calibration_ts,
             "calibration_ok": self._last_calibration_ok,
+            # Every throttle that gates a write or a statistics fetch is
+            # persisted with the state it gates: a stamp that resets on every
+            # restart turns a ``X hours`` cadence into "once per boot".
+            "last_baseline_learn_ts": self._last_baseline_learn_ts,
             "last_active_ts": self._last_active_ts,
             "active_since_ts": self._active_since_ts,
             # The other floor of the active-hour window: a change in the pump's
@@ -1229,6 +1233,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "trim_evidence": dict(self._trim_evidence),
             "trim_residual": dict(getattr(self, "_trim_residual", None) or {}),
             "trim_residual_ts": getattr(self, "_trim_residual_ts", None),
+            # When the trim update last *ran*, which is what the cadence gate
+            # reads -- not when a trim last changed: a point pinned on
+            # ``TRIM_MAX_C`` changes nothing for weeks. Stamped on the attempt,
+            # because the throttle exists to bound the recorder reads.
+            "last_trim_ts": getattr(self, "_last_trim_ts", None),
             "trim_seed": (
                 {
                     "trims": dict(self._trim_seed),
@@ -1380,6 +1389,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         calibration_ok = data.get("calibration_ok")
         if isinstance(calibration_ok, bool):
             self._last_calibration_ok = calibration_ok
+        baseline_learn_ts = data.get("last_baseline_learn_ts")
+        if isinstance(baseline_learn_ts, (int, float)) and not isinstance(
+            baseline_learn_ts, bool
+        ):
+            self._last_baseline_learn_ts = float(baseline_learn_ts)
         last_active_ts = data.get("last_active_ts")
         if isinstance(last_active_ts, (int, float)) and not isinstance(
             last_active_ts, bool
@@ -1446,6 +1460,27 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             residual_ts, bool
         ):
             self._trim_residual_ts = float(residual_ts)
+        # The cadence gate. Restored rather than left ``None``: a missing stamp
+        # made the first cycle after every restart run a trim step, on top of
+        # the restored trims and with a residual fitted over the same window
+        # that step was just applied for -- measured on a live install
+        # 2026-12-03: a restart 14.7 h after the previous update moved a trim
+        # from 1.4867 to 1.4306 (0.3 x the residual), where the 24 h gate held.
+        # A store written before the field existed carries no key, so the fit
+        # stamp stands in for it: it is stamped in the same cycle the step runs.
+        # A key that is present but ``None`` is a *deliberate* reset (trim
+        # seeding, reversion, the pump leaving our curve) and must not be
+        # undone here -- those paths persist the None with the reset.
+        if "last_trim_ts" in data:
+            last_trim_ts = data.get("last_trim_ts")
+            self._last_trim_ts = (
+                float(last_trim_ts)
+                if isinstance(last_trim_ts, (int, float))
+                and not isinstance(last_trim_ts, bool)
+                else None
+            )
+        elif getattr(self, "_trim_residual_ts", None) is not None:
+            self._last_trim_ts = self._trim_residual_ts
         seed = data.get("trim_seed")
         if isinstance(seed, dict):
             # The trims are a *partial* map (only the knots with evidence), so

@@ -1512,9 +1512,28 @@ class TestDhwStandingLossPersistence:
         assert coordinator._dhw_standing_episodes == 4
         assert coordinator._dhw_standing_hours == pytest.approx(31.5)
 
-        coordinator._schedule_dhw_save()
+        coordinator._schedule_save()
         assert store.saved[-1]["dhw_standing_episodes"] == 4
         assert store.saved[-1]["dhw_standing_hours"] == pytest.approx(31.5)
+
+    @pytest.mark.asyncio
+    async def test_the_solar_fit_cadence_survives_a_restart(self):
+        """One refit per day, not one per boot: the archive read is 60 days."""
+        coordinator = make_coordinator()
+        store = self._Store({"solar_fit_ts": 1_700_000_000.0})
+        coordinator._store = store
+
+        await coordinator.async_restore()
+        assert coordinator._last_solar_fit_ts == 1_700_000_000.0
+
+        # The gate reads the restored stamp and does not refit, which is what
+        # the schedule below would have stamped.
+        await coordinator._async_refresh_solar_model({}, 1_700_000_600.0, 59.3, 18.1)
+        assert coordinator._last_solar_fit_ts == 1_700_000_000.0
+
+        coordinator._last_solar_fit_ts = 1_700_000_600.0
+        coordinator._schedule_save()
+        assert store.saved[-1]["solar_fit_ts"] == 1_700_000_600.0
 
     @pytest.mark.asyncio
     async def test_a_coefficient_from_before_the_counters_has_no_evidence(self):
