@@ -6,6 +6,7 @@ link added to the GitHub release body.
 
 | Version | Released | Highlights |
 | --- | --- | --- |
+| [2026.12.2](2026.12.2.md) | 2026-12-04 | More accurate pump information |
 | [2026.12.1](2026.12.1.md) | 2026-12-03 | Clearer calibration results |
 | [2026.11.16](2026.11.16.md) | 2026-11-30 | More useful installation details |
 | [2026.11.15](2026.11.15.md) | 2026-11-28 | Gradual correction for lingering room-temperature differences |
