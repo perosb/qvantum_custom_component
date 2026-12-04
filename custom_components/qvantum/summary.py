@@ -43,6 +43,7 @@ from .const import (
     REVERT_REASONS,
     SENSOR_MODE_HTTP_BT2,
     SENSOR_MODE_HTTP_EXT_ROOM_SENSOR,
+    TRANSPORT_CLOUD,
     VERSION,
     SensorMode,
 )
@@ -255,13 +256,12 @@ _ENTITY_PREFIXES = (
 #: seen". A pump that later ran at −7 °C still carried a 3…14 °C baseline span,
 #: so the pool could not answer the one comparison its peers needed.
 #: v22 also carries `device.family` and `device.capabilities`. Modbus reports no
-#: model string, so half the pool had `model: null`; the family can be inferred
-#: from the metrics the pump **answered** (compressor units → QG, ventilation
-#: filter/selector → QE, air-side sensors but neither → QA). The capabilities
-#: travel beside the guess so the pool can weigh the evidence, and the field is
-#: null rather than guessed when nothing distinguishes the families. The size in
-#: the model name (QE-4/QE-6, QA-9/QA-15, QG-14) is nominal heating output, not a
-#: sensor reading, and is not inferred. Additive.
+#: model string, so half the pool had `model: null`, and a family inferred from
+#: the answered registers is the only thing that can fill it in. The size in the
+#: model name (QE-4/QE-6, QA-9/QA-15, QG-14) is nominal heating output, not a
+#: sensor reading, and is not inferred. Additive — but the inference as shipped
+#: read a **key in the payload** as an answered register; v24 fixes that, see
+#: below.
 #: 23: the two day-balance diagnostics, both **reported and never applied**.
 #: `curve.daily_wind_winter_*` is the wind interaction fitted *without* the GHI
 #: column, so it can be identified in a window whose aperture cannot be — wind
@@ -285,7 +285,24 @@ _ENTITY_PREFIXES = (
 #: read flat as 0.0 (a QA-15 with no element must not lose its SCOP), so the
 #: compressor's own speed is the second signal that separates a stalled counter
 #: from an idle window. `null` when either input is missing.
-SUMMARY_SCHEMA_VERSION = 23
+#: 24: the family inference asks the pump, not the payload. `device.family` and
+#: `device.capabilities` shipped in v22 with a rule that counted a **key** in the
+#: values payload as an answered register, and counted `fan_speed_2` (the cloud's
+#: `fan_speed_reduced`) as ventilation evidence. The cloud is asked for a fixed
+#: name list on every model — every install requests
+#: `ventilation_filter_time_left`, because the filter calendar reads it — so
+#: neither is evidence: measured on the pool 2026-12-04, all 13 v22/v23 rows
+#: carried `air_side`/`ventilation`/`fan` true, `compressor_units` 0 and
+#: `brine` false across three families, and the QA-15 and QG-14 rows were
+#: `ventilation: true` beside a null `fanspeedselector`. A family was therefore
+#: only right where the model string overrode the guess, and a model-less QA/QG
+#: read as QE. v24 counts a key only with a non-null value, drops `fan_speed_2`
+#: from the evidence, and infers no family from a curated payload at all: the
+#: capabilities still travel (they describe what the payload held) and a
+#: model-less cloud entry is `null`. That is what the same version number could
+#: not express: a v22/v23 `family`/`capabilities` is what the payload held, a v24
+#: one is what the pump answered. Additive fields; changed meaning.
+SUMMARY_SCHEMA_VERSION = 24
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -532,30 +549,56 @@ def _display_firmware(sw_version: object) -> str | None:
     return text.split("/", 1)[0] or None
 
 
+def _answered(values: Mapping[str, Any] | None, key: str) -> bool:
+    """True when the payload carries a real answer for ``key``.
+
+    A key in the dict is not an answer. The cloud is asked for a fixed name
+    list — `ventilation_filter_time_left` is in `REQUIRED_METRICS` on every
+    install, because the filter calendar reads it — so a pump without the
+    register still has the name in its payload. Only a value separates the two.
+    """
+    if not isinstance(values, Mapping):
+        return False
+    return values.get(key) is not None
+
+
 #: Metric keys that identify a hardware family when the model string is absent.
 #: The per-compressor-unit block and the brine pump exist on the ground-source
 #: units; the ventilation filter/selector is the exhaust-air side; an air-source
 #: fan without ventilation is the air/water family. BT14/BT15 are deliberately
 #: **not** family evidence: they are evaporator air on QE/QA but ground-source
 #: water on QG, and the two-unit block is optional on a single-unit QG.
+#: `fan_speed_2` (the cloud's `fan_speed_reduced`) is not evidence either: every
+#: family answers that setting, so counting it made `ventilation` true on a
+#: QA-15 and a QG-14 (measured on the pool 2026-12-04).
 def device_capabilities(
-    values: Mapping[str, Any] | None,
+    values: Mapping[str, Any] | None, *, curated_payload: bool = False
 ) -> tuple[str | None, dict[str, Any]]:
-    """Family inferred from the answered metrics, plus the evidence behind it."""
+    """Family inferred from the answered metrics, plus the evidence behind it.
+
+    ``curated_payload`` is the cloud, whose payload is a fixed list rather than
+    the pump's own answer set: every name is requested on every model, so the
+    inventory says nothing about the hardware. The capabilities still travel
+    (they describe what the payload held), but no family is inferred from them;
+    a model-less cloud entry is `null`, which is the honest answer. The case the
+    inference exists for is Modbus, where the register set is the answer set.
+    """
     keys = {str(key) for key in values} if isinstance(values, Mapping) else set()
     units = [
         prefix for prefix in ("ep10_", "ep11_") if any(key.startswith(prefix) for key in keys)
     ]
     capabilities = {
-        "air_side": any(key in keys for key in ("bt14", "bt15")),
+        "air_side": any(_answered(values, key) for key in ("bt14", "bt15")),
         "ventilation": any(
-            key in keys
-            for key in ("ventilation_filter_time_left", "fanspeedselector", "fan_speed_2")
+            _answered(values, key)
+            for key in ("ventilation_filter_time_left", "fanspeedselector")
         ),
-        "fan": "fanrpm" in keys,
+        "fan": _answered(values, "fanrpm"),
         "compressor_units": len(units),
         "brine": any(key.endswith("brine_pump") for key in keys),
     }
+    if curated_payload:
+        return None, capabilities
     if units or capabilities["brine"]:
         family = "QG"
     elif capabilities["ventilation"]:
@@ -567,9 +610,14 @@ def device_capabilities(
     return family, capabilities
 
 
-def device_summary(device: Any, values: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def device_summary(
+    device: Any,
+    values: Mapping[str, Any] | None = None,
+    *,
+    curated_payload: bool = False,
+) -> dict[str, Any]:
     """Manufacturer/model/firmware — device metadata, never user data."""
-    family, capabilities = device_capabilities(values)
+    family, capabilities = device_capabilities(values, curated_payload=curated_payload)
     model = _short_string(getattr(device, "model", None)) if device is not None else None
     if model:
         prefix = model.split("-", 1)[0]
@@ -1093,7 +1141,9 @@ def build_summary(
         "integration_version": _short_string(version) or version,
         "generated_on": generated_on or date.today().isoformat(),
         "transport": transport,
-        "device": device_summary(device, values or {}),
+        "device": device_summary(
+            device, values or {}, curated_payload=transport == TRANSPORT_CLOUD
+        ),
         "plant": plant_summary(values or {}),
         "climate": climate_summary(curve, observed_outdoor),
         "curve": curve_summary(curve),

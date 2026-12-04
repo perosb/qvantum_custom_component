@@ -40,7 +40,7 @@ The complete field list:
 
 | section | fields |
 |---|---|
-| device | manufacturer, model, firmware (**the display component only** — the cloud also reports two component builds, `display/cc/inv`, and Modbus has no register for them, so the export keeps the part both transports produce; device metadata, never user data). `model` is empty on local Modbus: the pump reports serial and firmware only. `family` (QE/QA/QH/QG) is the model prefix when the cloud reports one, and otherwise inferred from the metrics the pump **answered**; `capabilities` carries the evidence (`air_side`, `ventilation`, `fan`, `compressor_units`, `brine`). A family is `null` when nothing distinguishes it — never guessed. The number in the model name (QE-4/QE-6, QA-9/QA-15, QG-14) is nominal heating output, not a sensor reading, and is not inferred. **A question about one family is a pool question.** ``family`` exists from schema 22; before it, the ``model`` prefix is the fallback, and a row with neither is `null` (local Modbus reports no model string). Measured 2026-12-03 answering "does QA+QH report `dhw_standing_loss`?": QE 12/12, QG 1/1, **QA 5/5** installations carried a value, and 13 rows stayed unknown for lack of a model string — enough to settle it without access to the hardware |
+| device | manufacturer, model, firmware (**the display component only** — the cloud also reports two component builds, `display/cc/inv`, and Modbus has no register for them, so the export keeps the part both transports produce; device metadata, never user data). `model` is empty on local Modbus: the pump reports serial and firmware only. `family` (QE/QA/QH/QG) is the model prefix when the cloud reports one, and otherwise inferred from the metrics the pump **answered** on a full payload — never from a curated (cloud) payload, whose fixed name list is not evidence (schema 24; in v22/v23 a key in the payload counted as an answer); `capabilities` carries the evidence (`air_side`, `ventilation`, `fan`, `compressor_units`, `brine`). A family is `null` when nothing distinguishes it — never guessed. The number in the model name (QE-4/QE-6, QA-9/QA-15, QG-14) is nominal heating output, not a sensor reading, and is not inferred. **A question about one family is a pool question.** ``family`` exists from schema 22; before it, the ``model`` prefix is the fallback, and a row with neither is `null` (local Modbus reports no model string). Measured 2026-12-03 answering "does QA+QH report `dhw_standing_loss`?": QE 12/12, QG 1/1, **QA 5/5** installations carried a value, and 13 rows stayed unknown for lack of a model string — enough to settle it without access to the hardware |
 | plant | `sensor_mode` (the register integer on both transports — the cloud's `bt2` / `ext_room_sensor` names are normalised in the export), `room_comp_factor`, curve type, `indoor_temperature_offset`, tap-water start/stop, `stop_heating`, the pump's own supply limits (read on both transports; the cloud's curated `/settings` list does not carry them, so the client fetches `min_supply`/`max_supply` with the metrics and aliases them), and the ventilation side — `fan_speed_2` (holding 69, the register the firmware actually uses as its base in `normal` mode), `fan_normal` (holding 70, which stayed at 60 while the fan ran at 75) and `fanspeedselector` |
 | climate | the **baseline window's** outdoor span (7 days, when the baseline was learned) and its heating hours, plus the 30-day span the installation actually ran in (`observed_outdoor_min_c` / `observed_outdoor_max_c`, from the recorder's BT1 statistics) |
 | curve | both sides of the load term's input (`load_power_mean_w`, `load_power_mean_electrical_w`) with the `load_power_coverage_hours` behind them — the term refuses a thermal mean below 1.5× the compressor's input, so the pair is what says whether it was silent on a healthy counter or on a biased one; the trim layer (`trim_max_abs_c` — how close the largest trim is to the cap — and `trim_cap_days`, how long the oldest capped one has been capped, a duration rather than the diagnostics' date), room gain grouped as `configured` / `applied` / `fitted`, with `window`, `valid`, `notes`, evidence hours, standard error (with `t`), leave-one-out swing and `age_hours` — the measurement's age as a **duration**, not the diagnostics' epoch, because the identity check weighs a fresh configured factor against a measured slope that survives failed refits and can be days old; readiness `median_abs_c` **and** the signed `median_c`, `p95_abs_c`, `window_hours` and the room error over the same window (`room_error_median_abs_c`, `room_error_p90_abs_c`) — plus the `blocker` that says whether the gate failed or was never assessed (while the curve writes the readiness figures are `null` and `blocker` is `active`, because the deviation is then our own trims; while the pump runs a user-defined table we did not author — `plant.curve_type_heating` 1 with the curve not writing — they are `null` and `blocker` is `user_defined`, because the deviation is then our baseline minus somebody else's curve); the solar model (`a`, `b`, trust, days — the hourly `b` keeps its value while `trust` is 0 when it misses the t ≥ 2.5 gate, so the pair is not a bug), the day-block model's evidence (`daily_solar_t_stat`, `daily_solar_r2`, `daily_solar_valid`, `daily_solar_notes`: which gate refused it), the **four-column pair** for a window whose aperture was refused on sign or size (`daily_solar_a_w_per_k_4col`, `daily_solar_b_m2_4col` — reported, never applied: the wind fit runs only after the aperture gate, so without it a negative `b` can never be examined), and the wind column of the same day balance (identified `w` in W/K per m/s, its `t`, the evidence hours *and days* behind it and whether its gates let it act); **v23** adds the two day-balance diagnostics, both reported and never applied — `daily_wind_winter_*` (the same interaction fitted **without** the GHI column, so `w` can be identified where the aperture cannot: wind evidence needs ΔT ≥ 15 K and the aperture needs day-to-day GHI variation, which are near-disjoint in a Nordic winter) and `daily_solar_*_cop*` (the same balance with the pump's daily COP as a fourth column, which moves `a` from −10.4 to +93.9 W/K against an independently identified 89.5 W/K envelope loss and `b` by 29–47 % — which is why `daily_solar_b_m2` and the applied table come from the three-column fit alone); the **room-error integral** (`room_integral_c`, always `≤ 0`, `0` in shadow — the one term that reads the house's outcome, so its size over days says how large an offset the proportional room loop leaves), and the two preconditions behind a `ready` row — `writable` (can this transport write the pump at all?) and `ready_issue_declined` (did the user answer "not now"?), because the readiness invitation is only raised where the curve can write, so `ready: true` in shadow alone cannot separate "never asked" from "declined" from "asked and waiting") |
@@ -171,6 +171,24 @@ yet (`curve` and `counters` before v13/v15) is `null` in those rows, and the
 parser test treats missing as missing rather than malformed — which is how the
 pool script has to read them too.
 
+v24 corrects the family inference that v22 shipped. `device.family` and
+`device.capabilities` counted a **key** in the values payload as an answered
+register, and counted `fan_speed_2` (the cloud's `fan_speed_reduced`) as
+ventilation evidence. The cloud is asked for a fixed name list on every model —
+every install requests `ventilation_filter_time_left`, because the filter
+calendar reads it — so neither is evidence, and the pool says so: measured
+2026-12-04, all 13 v22/v23 rows carried `air_side`/`ventilation`/`fan` true,
+`compressor_units` 0 and `brine` false across three families, while the QA-15
+and QG-14 rows had `ventilation: true` beside a null `fanspeedselector`. A
+family was only right where the model string overrode the guess, so a model-less
+QA/QG read as QE — the one thing that field exists to prevent. v24 counts a key
+only with a non-null value, drops `fan_speed_2` from the evidence, and infers no
+family from a curated payload at all: the capabilities still travel (they
+describe what the payload held) and a model-less cloud entry is `null`. That is
+why the version moves although no field is added: a v22/v23 `family` is what the
+payload held, a v24 `family` is what the pump answered, and two readings under
+one key is exactly what the version number prevents.
+
 v22 adds `climate.observed_outdoor_min_c` / `observed_outdoor_max_c`: the
 outdoor span the installation actually ran in over the same 30 days the SCOP
 reads, from the recorder's hourly statistics for BT1. The existing
@@ -183,15 +201,22 @@ is not the same as "no span"; both transports read the same recorder series.
 
 v22 also carries `device.family` and `device.capabilities`: half the pool is
 Modbus, where the pump reports serial and firmware but **no model string**. The
-family is inferred from the metrics the pump answered — the per-compressor-unit
-block (EP10/EP11) or a brine pump means QG, the ventilation filter/selector
-means QE, an air-side fan without ventilation means the air/water family — and
-`capabilities` carries
-the evidence (`air_side`, `ventilation`, `fan`, `compressor_units`, `brine`) so
-the pool can weigh the guess. `family` is `null` when nothing distinguishes it.
+family is inferred from the metrics the pump answered — the
+per-compressor-unit block (EP10/EP11) or a brine pump means QG, the ventilation
+filter/selector means QE, an air-side fan without ventilation means the
+air/water family — and `capabilities` carries the evidence (`air_side`,
+`ventilation`, `fan`, `compressor_units`, `brine`) so the pool can weigh the
+guess. `family` is `null` when nothing distinguishes it; v24 fixes what counts
+as an answer, see above.
 `air_side` is descriptive only: BT14/BT15 are evaporator air on QE/QA but
 ground-source water on QG, and the two-unit block is optional on a single-unit
-QG, so neither may decide the family.
+QG, so neither may decide the family. Nor may `fan_speed_2`: every family
+answers that setting (the cloud's `fan_speed_reduced`), so counting it made
+`ventilation` true on a QA-15 and a QG-14 (measured 2026-12-04). A **key in the
+payload is not an answer** either — the cloud is asked for a fixed name list on
+every model, so only a non-null value counts — and no family is inferred from a
+curated payload at all: those two rows carried the same capability vector as
+every QE row. A model-less cloud entry is therefore `null`.
 The number in the model name is nominal heating output, not a sensor reading, and
 is deliberately **not** inferred.
 
