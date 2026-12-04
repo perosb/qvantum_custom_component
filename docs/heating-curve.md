@@ -593,7 +593,17 @@ because the discount measures from the span, not from the nearest bucket. Each
 trim is capped at ±2 °C and updated with a damped step, so it converges and
 stops when the error is gone. Updates are at most once a day once
 any trim exists; until then a shorter cadence applies, because the hours that
-justify the first correction are already in the window. Trims
+justify the first correction are already in the window. **The cadence stamp is
+persisted with the trims**, and so are the baseline-learning and solar-fit
+throttles: a stamp that lives only in memory turns "once a day" into "once per
+boot". Measured 2026-12-03 on the live install: HA reported `stopped` at
+22:20:46 and `started` at 22:21:37, and the setup cycle stamped its fit at
+22:21:36 — 14.7 h after the previous update — moving `curve_0` 1.4867 → 1.4306,
+exactly `TRIM_UPDATE_GAIN` × the residual, where the 24 h gate held. A store
+written before the field existed falls back to `trim_residual_ts`, which is
+stamped in the same cycle the step runs; a persisted `null` is a **deliberate
+reset** (trim seeding, reversion, the pump leaving our curve) and is not
+back-filled from it. Trims
 are only applied while active (in shadow the baseline learning owns the curve
 shape) and are cleared
 on reversion or when the baseline is re-learned. A trim that reaches the cap is
@@ -1037,6 +1047,8 @@ rest on models that are heuristic or identified per installation:
 
 The fit uses recorder long-term statistics (`heatingpower`, outdoor and indoor
 temperature, 60 days hourly) plus Open-Meteo GHI history, refreshed daily. The
+stamp is persisted, so a restart does not refit — the archive read is the
+expensive half and the archive itself only changes once a day. The
 same requests also carry 10 m wind (`wind_speed_10m`, requested with
 `wind_speed_unit=ms` — the API default is km/h and a silent unit mismatch would
 read as a calibration result), and the day blocks hold it as `Σ(v·ΔT)` — the form wind

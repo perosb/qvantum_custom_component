@@ -1262,6 +1262,8 @@ async def test_the_indicated_residual_is_recorded_with_its_age() -> None:
     assert coordinator._trims["curve_10"] == pytest.approx(
         cc.TRIM_UPDATE_GAIN * coordinator._trim_residual["curve_10"]
     )
+    # The cadence stamp travels with the step, so the next boot inherits it.
+    assert store.saved["last_trim_ts"] == 1_000_000.0
 
 
 async def test_an_unmeasurable_window_keeps_the_dated_indication() -> None:
@@ -1354,6 +1356,127 @@ async def test_trim_observations_require_target_and_indoor() -> None:
     coordinator = make_coordinator(values={"indoor_temperature_target": 20.0})
     coordinator._resolve_statistic_ids = MagicMock(return_value={"bt1": "sensor.t"})
     assert await coordinator._async_trim_observations() == []
+
+
+async def test_the_trim_cadence_survives_a_restart() -> None:
+    """A restart must not re-apply a residual that the last cycle already did.
+
+    The trims were persisted and the gate stamp was not, so the first cycle
+    after every restart took a step — on top of the restored trims and with a
+    residual fitted over the same 7-day window. Measured on a live install
+    2026-12-03 22:21:36: a restart 14.7 h after the previous update moved
+    ``curve_0`` 1.4867 -> 1.4306, exactly 0.3 x the residual, where the 24 h
+    gate held.
+    """
+    now = 1_700_000_000.0
+    store = FakeStore(
+        {"trims": {"curve_0": 1.4867}, "last_trim_ts": now - 14.7 * 3600.0}
+    )
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS, store=store)
+    await coordinator.async_restore()
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._async_trim_observations = AsyncMock(return_value=_trim_hours(-1.0))
+
+    await coordinator._async_update_trims(make_result(), now)
+
+    coordinator._async_trim_observations.assert_not_awaited()
+    assert coordinator._trims == {"curve_0": 1.4867}
+
+
+async def test_a_restored_stamp_older_than_the_cadence_still_steps() -> None:
+    """The gate is a cadence, not a ban on stepping after a restart."""
+    now = 1_700_000_000.0
+    store = FakeStore(
+        {
+            "trims": {"curve_0": 1.4},
+            "last_trim_ts": now - cc.TRIM_REFRESH_HOURS * 3600.0,
+        }
+    )
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS, store=store)
+    await coordinator.async_restore()
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._async_trim_observations = AsyncMock(return_value=_trim_hours(-1.0))
+
+    await coordinator._async_update_trims(make_result(), now)
+
+    coordinator._async_trim_observations.assert_awaited_once()
+    assert coordinator._last_trim_ts == now
+    assert store.saved["last_trim_ts"] == now
+
+
+async def test_a_store_from_before_the_stamp_falls_back_to_the_fit_date() -> None:
+    """The boot after the upgrade carries no key; the fit stamp is its date.
+
+    Without the fallback that boot runs one extra step — the same restart an
+    update is installed with, which is how the report's own 4 Dec 09:58 step
+    came about.
+    """
+    store = FakeStore(
+        {"trims": {"curve_0": 1.4}, "trim_residual_ts": 1_700_000_000.0}
+    )
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS, store=store)
+
+    await coordinator.async_restore()
+
+    assert coordinator._last_trim_ts == 1_700_000_000.0
+
+
+async def test_a_persisted_reset_is_not_undone_by_the_fallback() -> None:
+    """Seeding and reversion persist ``None`` on purpose; the fit stamp is older.
+
+    Reading the fit stamp whenever the value is unusable would undo the reset
+    and hold the first step of the new regime for up to a day.
+    """
+    store = FakeStore({"trim_residual_ts": 1_700_000_000.0, "last_trim_ts": None})
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS, store=store)
+
+    await coordinator.async_restore()
+
+    assert coordinator._last_trim_ts is None
+
+
+async def test_a_reversion_persists_the_cleared_stamp() -> None:
+    """A reset that does not reach the store is undone by the next boot."""
+    store = FakeStore()
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS, store=store)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._trims = {"curve_0": 0.5}
+    coordinator._last_trim_ts = 1_000.0
+    coordinator._mode = "active"
+
+    await coordinator._async_revert("switched off", code="switched_off")
+
+    assert coordinator._last_trim_ts is None
+    assert store.saved["last_trim_ts"] is None
+
+
+async def test_the_baseline_learn_cadence_survives_a_restart() -> None:
+    """Shadow only, 6 h: a restart used to re-read 7 days and re-learn at once."""
+    now = 1_700_000_000.0
+    store = FakeStore(
+        {"baseline": dict(BASELINE), "last_baseline_learn_ts": now - 3600.0}
+    )
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS, store=store)
+    await coordinator.async_restore()
+    coordinator._async_baseline_observations = AsyncMock(
+        return_value=_curve_observations(-3.0)
+    )
+    coordinator._async_refresh_room_gain = AsyncMock()
+    # The harness's ``inf`` throttle would hide a missing restore, so the
+    # stamp itself is the assertion: it must come back from the store.
+    assert coordinator._last_baseline_learn_ts == now - 3600.0
+
+    await coordinator._async_learn_baseline({**VALUES, **SETTINGS}, now)
+
+    coordinator._async_baseline_observations.assert_not_awaited()
+    coordinator._async_refresh_room_gain.assert_not_awaited()
+
+    await coordinator._async_learn_baseline(
+        {**VALUES, **SETTINGS}, now + cc.BASELINE_LEARN_REFRESH_HOURS * 3600.0
+    )
+    coordinator._async_baseline_observations.assert_awaited_once()
 
 
 async def test_update_trims_applies_damped_step() -> None:
@@ -3915,6 +4038,7 @@ async def test_revert_keeps_the_trim_set_as_a_seed() -> None:
 
 async def test_activation_seeds_the_trims_when_the_baseline_is_unchanged() -> None:
     coordinator, _client = make_writable_coordinator()
+    coordinator._store = FakeStore()
     coordinator._trim_seed = {"curve_0": 1.5, "curve_10": 1.4}
     coordinator._trim_seed_baseline = dict(BASELINE)
     coordinator._trim_seed_ts = time.time() - 3600.0
@@ -3924,7 +4048,10 @@ async def test_activation_seeds_the_trims_when_the_baseline_is_unchanged() -> No
 
     assert coordinator._trims == {"curve_0": 1.5, "curve_10": 1.4}
     # A fresh seed resets the throttle: the integrator may measure at once.
+    # The reset must reach the store, or the next boot restores the old stamp
+    # and holds the seeded trims' first measurement for a day.
     assert coordinator._last_trim_ts is None
+    assert coordinator._store.saved["last_trim_ts"] is None
 
 
 async def test_activation_ignores_a_seed_learned_against_another_baseline() -> None:
@@ -5267,6 +5394,11 @@ def test_every_persisted_curve_field_reaches_the_dump() -> None:
         # The integral's step stamp: the timestamps block carries it, and the
         # value itself is dumped under its persisted name.
         "room_integral_ts": "timestamps",
+        # The two cadence gates. Both are dated and land in the timestamps
+        # block — and before they were persisted, a report read the trim one as
+        # ``null`` after every restart, which was itself the symptom.
+        "last_trim_ts": "timestamps",
+        "last_baseline_learn_ts": "timestamps",
         "daily_model": "model_daily",
     }
     #: Persisted for the restore path only, never for a reader: the stamp form

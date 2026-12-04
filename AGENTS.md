@@ -814,6 +814,13 @@ The rules that must not drift:
   aliases the compressor's cycling. Below the gate nothing is published. It runs
   on **both** transports: a mean over the window is the energy over the window,
   so the cloud's 120 s counter staircase does not alias it.
+- A throttle that gates a write or a statistics fetch is **persisted with the
+  state it gates** (`last_trim_ts`, `last_baseline_learn_ts`, the efficiency
+  coordinator's solar-fit stamp): in memory it turns "once a day" into "once per
+  boot", which is how every restart took an extra trim step — one residual
+  applied twice, halving the damping (#616). The restore falls back to
+  `trim_residual_ts` only when the key is **absent**; a persisted `None` is a
+  deliberate reset and must not be back-filled.
 - Writes are **masked and hysteretic**, never "whatever changed": only knots the
   forecast (or the measured outdoor reading) can reach, plus a 0.75 K dead band
   per knot, and the table is validated as what the pump will **end up** with.

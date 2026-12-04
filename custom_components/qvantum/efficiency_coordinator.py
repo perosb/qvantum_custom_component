@@ -570,6 +570,10 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         ):
             return
         self._last_solar_fit_ts = now_ts
+        # Persist the stamp with the fit: the throttle is a cadence, and one
+        # that lives only in memory re-fetches 60 days of archive on every
+        # boot. The save is the same delayed store the standing loss uses.
+        self._schedule_save()
 
         power = dict(mean_series.get("heatingpower", []))
         outdoor = dict(mean_series.get("bt1", []))
@@ -1182,6 +1186,10 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         the normalization held the daily figure at whatever tank temperature its
         window happened to have, which cannot be converted — the old key is
         deliberately ignored rather than reinterpreted as a coefficient.
+
+        The solar-fit stamp rides in the same file: the fit is throttled to once
+        a day and the archive read is the expensive half, so a stamp that reset
+        on every boot refetched 60 days per restart.
         """
         store = getattr(self, "_store", None)
         if store is None:
@@ -1205,9 +1213,14 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         hours = finite(data.get("dhw_standing_hours"))
         if hours is not None and hours >= 0.0:
             self._dhw_standing_hours = float(hours)
+        # The solar-fit throttle: without it every restart re-reads the 60-day
+        # archive and refits, which the cadence exists to prevent.
+        solar_fit_ts = finite(data.get("solar_fit_ts"))
+        if solar_fit_ts is not None:
+            self._last_solar_fit_ts = solar_fit_ts
 
-    def _schedule_dhw_save(self) -> None:
-        """Persist the EMA after a short delay (one save per burst)."""
+    def _schedule_save(self) -> None:
+        """Persist the coordinator state after a short delay (one save per burst)."""
         store = getattr(self, "_store", None)
         if store is None:
             return
@@ -1218,6 +1231,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                     "dhw_standing_window": self._dhw_standing_window,
                     "dhw_standing_episodes": self._dhw_standing_episodes,
                     "dhw_standing_hours": self._dhw_standing_hours,
+                    "solar_fit_ts": self._last_solar_fit_ts,
                 },
                 60,
             )
@@ -1355,4 +1369,4 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             "delta_k": None if delta_k is None else round(delta_k, 1),
             "tank_liters": round(volume, 1),
         }
-        self._schedule_dhw_save()
+        self._schedule_save()
