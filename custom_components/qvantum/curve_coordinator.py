@@ -100,9 +100,11 @@ from .statistics import (
     INDOOR_METRIC_KEYS,
     INDOOR_METRIC_MIN_HOURS,
     async_statistics_during_period,
+    counter_points,
     indoor_metric_entity_ids,
     pick_indoor_metric_key,
     resolve_statistic_entity_ids,
+    stat_series,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -404,14 +406,10 @@ def _median_sorted(values: list[float]) -> float:
 
 def _hourly_series(rows: Mapping[str, Any], entity_id: str) -> dict[int, float]:
     """``{hour_start: mean}`` for one statistic, skipping incomplete rows."""
-    series: dict[int, float] = {}
-    for row in rows.get(entity_id, []):
-        mean = row.get("mean")
-        start = row.get("start")
-        if mean is None or start is None:
-            continue
-        series[int(start)] = float(mean)
-    return series
+    return {
+        ts: value
+        for ts, value in stat_series(rows.get(entity_id, []), "mean")
+    }
 
 
 def _hourly_energy_series(
@@ -431,14 +429,8 @@ def _hourly_energy_series(
     was consumed, so it is kept as ``0.0``. The day's coverage must not shrink
     because the compressor was idle.
     """
-    points: list[tuple[int, float]] = []
-    for row in rows.get(entity_id, []):
-        total = row.get("sum")
-        start = row.get("start")
-        if total is None or start is None:
-            continue
-        points.append((int(start), float(total)))
     series: dict[int, float] = {}
+    points = counter_points(rows.get(entity_id, []))
     for (start, total), (_next_start, next_total) in zip(
         points, points[1:], strict=False
     ):
@@ -2604,14 +2596,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         rows = await self._async_statistics(statistic_ids, start)
 
         def _series(entity_id: str) -> dict[int, float]:
-            series: dict[int, float] = {}
-            for row in rows.get(entity_id, []):
-                mean = row.get("mean")
-                start = row.get("start")
-                if mean is None or start is None:
-                    continue
-                series[int(start)] = float(mean)
-            return series
+            return dict(stat_series(rows.get(entity_id, []), "mean"))
 
         outdoor = _series(outdoor_id)
         supply = _series(supply_id)

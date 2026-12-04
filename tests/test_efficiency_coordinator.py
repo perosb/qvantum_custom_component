@@ -13,7 +13,6 @@ from custom_components.qvantum import efficiency_coordinator as ec
 from custom_components.qvantum.efficiency_coordinator import (
     MIN_COVERAGE_DAYS,
     QvantumEfficiencyCoordinator,
-    _cumulative_series,
     _window_delta,
 )
 from custom_components.qvantum.open_meteo import (
@@ -22,6 +21,7 @@ from custom_components.qvantum.open_meteo import (
     WeatherHistory,
 )
 from custom_components.qvantum.solar_gain import SolarDailyModel, SolarModel
+from custom_components.qvantum.statistics import counter_points
 
 
 def make_coordinator() -> QvantumEfficiencyCoordinator:
@@ -100,10 +100,10 @@ class TestCumulativeSeries:
             {"start": 400, "sum": True},
             "not a dict",
         ]
-        assert _cumulative_series(rows) == [(100, 1.0), (200, 3.0)]
+        assert counter_points(rows) == [(100, 1.0), (200, 3.0)]
 
     def test_empty(self):
-        assert _cumulative_series([]) == []
+        assert counter_points([]) == []
 
 
 class TestWindowDelta:

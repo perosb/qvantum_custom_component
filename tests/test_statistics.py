@@ -339,3 +339,66 @@ def test_pick_indoor_metric_key_keeps_a_configured_sensor_that_spans_the_window(
         )
         == "room_temp_external"
     )
+
+
+def test_stat_series_validates_and_sorts_one_column() -> None:
+    """Only a numeric value under a numeric `start` is a measured hour."""
+    rows = [
+        {"start": 200, "sum": 3.0},
+        {"start": 100, "sum": 1.0},
+        {"start": 300, "sum": None},
+        {"start": None, "sum": 4.0},
+        {"start": 400, "sum": True},
+        "not a dict",
+    ]
+
+    assert stats.stat_series(rows, "sum") == [(100, 1.0), (200, 3.0)]
+    assert stats.stat_series([], "sum") == []
+
+
+def test_counter_points_is_the_sum_column() -> None:
+    """Both coordinators read a counter through this one function.
+
+    They disagreed once about the same series — a row published
+    `scop_compressor_kwh` 693.3 beside `daily_solar_cop_days` 0 — so the points
+    come from one place and only the interpretation (span delta vs hourly
+    delta) differs.
+    """
+    rows = [{"start": 3600, "sum": 0.5, "mean": 12.0}]
+
+    assert stats.counter_points(rows) == [(3600, 0.5)]
+    assert stats.stat_series(rows, "mean") == [(3600, 12.0)]
+
+
+def test_a_gap_is_unmeasured_for_both_interpretations() -> None:
+    """A missing hour is the one input the two readers must agree on.
+
+    The curve coordinator differences a counter hour by hour and drops a step
+    that spans a gap; the efficiency coordinator sums the same points over the
+    shared span and keeps it. What neither may do is read the gap as zero.
+    """
+    rows = [
+        {"start": 0, "sum": 10.0},
+        # 3600 missing: the recorder covered no such hour.
+        {"start": 7200, "sum": 12.0},
+    ]
+
+    assert stats.counter_points(rows) == [(0, 10.0), (7200, 12.0)]
+
+
+def test_a_non_finite_reading_is_unmeasured() -> None:
+    """NaN and inf are floats, and neither is a reading.
+
+    A NaN `sum` would poison the efficiency window's total and an inf `start`
+    would raise on the int() conversion and take the poll down with it, so the
+    reader drops both instead of trusting ``isinstance(value, float)``.
+    """
+    rows = [
+        {"start": 0, "sum": 0.5},
+        {"start": 3600, "sum": float("nan")},
+        {"start": 7200, "sum": float("inf")},
+        {"start": float("inf"), "sum": 2.0},
+        {"start": 10800, "sum": 1.0},
+    ]
+
+    assert stats.counter_points(rows) == [(0, 0.5), (10800, 1.0)]

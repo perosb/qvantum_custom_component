@@ -11,6 +11,7 @@ This is a Home Assistant module, not part of ``client/``.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -108,6 +109,48 @@ def resolve_indoor_metric_key(
     """
     candidates = indoor_metric_candidates(resolved, values)
     return candidates[0] if candidates else None
+
+
+def stat_series(rows: Sequence[Any], field: str) -> list[tuple[int, float]]:
+    """Validated ``(hour_ts, value)`` points for one statistics column.
+
+    One reader for every column either coordinator turns into a series, because
+    the two of them must agree about the same statistic: the recorder returns a
+    row per hour it covered and nothing for the hours it did not, so a row
+    without the column, without a numeric ``start`` or with a non-finite value
+    is an **unmeasured** hour for both — never zero, never a gap to interpolate.
+    Sorted here so a caller never has to assume the recorder's order.
+    """
+    points: list[tuple[int, float]] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        value = row.get(field)
+        start = row.get("start")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if isinstance(start, bool) or not isinstance(start, (int, float)):
+            continue
+        # A non-finite value is not a reading. NaN would poison a summed
+        # window and an inf would read as infinite consumption; an inf start
+        # would raise on the int() below and take the poll down with it.
+        if not math.isfinite(value) or not math.isfinite(start):
+            continue
+        points.append((int(start), float(value)))
+    points.sort()
+    return points
+
+
+def counter_points(rows: Sequence[Any]) -> list[tuple[int, float]]:
+    """``(hour_ts, cumulative sum)`` points for an energy counter.
+
+    The efficiency coordinator reads a counter over a shared span and the curve
+    coordinator differences it into hourly energy. They disagreed once about the
+    same series — a row could publish `scop_compressor_kwh` 693.3 beside
+    `daily_solar_cop_days` 0 — so the points come from one place and only the
+    *interpretation* (span delta vs hourly delta) differs between them.
+    """
+    return stat_series(rows, "sum")
 
 
 def _series_values(rows: Sequence[Any]) -> list[float]:

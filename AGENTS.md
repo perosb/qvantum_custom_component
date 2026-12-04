@@ -717,6 +717,12 @@ review has to catch:
   recorder keeps a separate history per entity, so a counter added or enabled
   later starts inside the window; giving each its own span divides a heating
   delta over N days by an electrical delta over M days.
+- Both coordinators read a counter through `statistics.counter_points`, so a
+  missing hour, a non-finite value and a non-numeric `start` mean *unmeasured*
+  to both. Only the **interpretation** differs — the efficiency window sums the
+  points over a shared span, the curve coordinator differences them into hourly
+  energy. Do not give either its own point reader; the measurement behind it
+  lives in `docs/derived-metrics.md`.
 - A new COP-store field belongs in the diagnostics `cop` block in the same PR.
 - The two tap-water comfort sensors are **estimates** from a tank model
   (`tap_water_minutes`, `tap_water_cap`), never a volume, an energy or the
