@@ -302,6 +302,15 @@ _ENTITY_PREFIXES = (
 #: model-less cloud entry is `null`. That is what the same version number could
 #: not express: a v22/v23 `family`/`capabilities` is what the payload held, a v24
 #: one is what the pump answered. Additive fields; changed meaning.
+#: v24 also exports the two wind refusals — `curve.daily_wind_notes` and
+#: `curve.daily_wind_winter_notes`. The v23 winter pair is reported so the pool
+#: can weigh whether the term is worth applying, and an invalid pair with four
+#: nulls could not say which gate refused it: v23 had the counts (the same
+#: cold+windy hours and evidence days as the coupled column) but not the verdict,
+#: and `wind_notes`/`wind_winter_notes` had lived on `SolarDailyModel` since the
+#: day-balance work without reaching the export. Measured on the pool 2026-12-04:
+#: both v23 rows carried `daily_wind_winter_valid: false` with every number null,
+#: so "the season has not arrived" and "the fit was refused" read the same.
 SUMMARY_SCHEMA_VERSION = 24
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -871,6 +880,12 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         ),
         "daily_wind_vif": _number(getattr(daily, "wind_vif", None)),
         "daily_wind_valid": bool(getattr(daily, "wind_valid", False)),
+        # The gate that refused it, and the one field that makes a refusal
+        # readable: the evidence counts say how much cold+windy weather the
+        # window held, never *which* test the fit failed. Measured 2026-12-04:
+        # 0 of 26 rows had an identifiable `w`, and the pool could not tell a
+        # `w < 0` from a t below 2.5 — the notes carry that on every return.
+        "daily_wind_notes": _note(getattr(daily, "wind_notes", None)),
         # v23: the wind interaction fitted WITHOUT the GHI column, so it can be
         # identified in a window whose aperture cannot be. Wind evidence needs
         # ΔT ≥ 15 K (winter) and the aperture needs day-to-day GHI variation,
@@ -890,6 +905,13 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         "daily_wind_winter_vif": _number(getattr(daily, "wind_winter_vif", None)),
         "daily_wind_winter_valid": bool(
             getattr(daily, "wind_winter_valid", False)
+        ),
+        # Same reasoning as `daily_wind_notes`: the winter pair is reported so
+        # the pool can decide whether the term is worth applying, and an invalid
+        # pair with four nulls cannot say whether the season was missing, the
+        # bound refused it or the t-stat was too weak.
+        "daily_wind_winter_notes": _note(
+            getattr(daily, "wind_winter_notes", None)
         ),
         # v23: the same three-column balance with the pump's daily COP as a
         # fourth column. Measured 2026-12-02: the cold half fits a = −10,4 W/K
