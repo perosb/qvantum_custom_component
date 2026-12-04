@@ -874,9 +874,13 @@ this author has never seen?" before it asks "does it work here?"
   hardware claims live in *Pump hardware model (QE)* and `docs/qe-architecture.md`.
 - **"Does family X report metric Y?" is a pool question, not a hardware question.**
   Group the rows by `device.family` (schema 22+) and fall back to the `device.model`
-  prefix for older rows; a row with neither is unknown, never guessed. Ask the
-  owner to measure only when the pool has no row for that family — it usually has,
-  and `docs/telemetry.md` records what it answered for `dhw_standing_loss`.
+  prefix for older rows; a row with neither is unknown, never guessed. Trust
+  `family` only where `model` corroborates it: the capability fallback runs on a
+  *full* payload only (a curated cloud payload answers a fixed name list on every
+  model), and a row whose `capabilities` carry the same vector as a QE row is not
+  evidence of a QE. Ask the owner to measure only when the pool has no row for
+  that family — it usually has, and `docs/telemetry.md` records what it answered
+  for `dhw_standing_loss`.
 
 ---
 

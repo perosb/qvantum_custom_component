@@ -717,6 +717,81 @@ def test_family_is_inferred_from_the_answered_metrics() -> None:
     assert device_capabilities({"brine_pump": 1})[0] == "QG"
 
 
+def test_the_fan_speed_setting_is_not_ventilation_evidence() -> None:
+    """`fan_speed_2` is a fan setting every family answers.
+
+    Counting it made `ventilation` true on a QA-15 (166ff6) and a QG-14
+    (00a766) in the pool — measured 2026-12-04 — so a model-less QA/QG was
+    labelled QE. Its own register is `fan_speed_reduced`, not the ventilation
+    selector.
+    """
+    family, capabilities = device_capabilities({"fan_speed_2": 65})
+
+    assert capabilities["ventilation"] is False
+    assert family is None
+
+
+def test_a_null_register_is_not_an_answer() -> None:
+    """The cloud echoes the names it was asked for; only a value is an answer.
+
+    A pump without the register still carries the name in its payload (every
+    install requests `ventilation_filter_time_left` for the filter calendar), so
+    key presence alone would call it a ventilation unit.
+    """
+    family, capabilities = device_capabilities(
+        {
+            "ventilation_filter_time_left": None,
+            "fanspeedselector": None,
+            "fan_speed_2": 25,
+            "fanrpm": 700,
+            "bt14": 5.0,
+            "bt15": 20.0,
+        }
+    )
+
+    assert capabilities["ventilation"] is False
+    assert capabilities["fan"] is True
+    # On a full payload that shape is the air/water family.
+    assert family == "QA"
+
+
+def test_a_curated_payload_infers_no_family() -> None:
+    """The cloud's fixed name list cannot separate the families.
+
+    Measured 2026-12-04: the QA-15 and QG-14 rows carried the same capability
+    vector as every QE row. A model-less cloud entry is therefore `null`, and
+    the evidence still travels so the pool can see what the payload held.
+    """
+    values = {
+        "ventilation_filter_time_left": 100,
+        "fanspeedselector": "normal",
+        "fan_speed_2": 25,
+        "fanrpm": 700,
+        "bt14": 5.0,
+        "bt15": 20.0,
+    }
+    model_less = SimpleNamespace(
+        model=None, manufacturer="Qvantum", sw_version=None, hw_version=None
+    )
+
+    summary = device_summary(model_less, values, curated_payload=True)
+
+    assert summary["family"] is None
+    assert summary["capabilities"]["ventilation"] is True
+    # The model still decides, on either payload.
+    assert device_summary(model_less, values)["family"] == "QE"
+
+
+def test_the_summary_passes_the_transport_to_the_family_inference() -> None:
+    """`build_summary` is where the curated-payload fact is known."""
+    device = SimpleNamespace(
+        model=None, manufacturer="Qvantum", sw_version=None, hw_version=None
+    )
+
+    assert build(transport="modbus", device=device)["device"]["family"] == "QE"
+    assert build(transport="cloud", device=device)["device"]["family"] is None
+
+
 def test_the_evidence_travels_beside_the_family() -> None:
     summary = device_summary(
         SimpleNamespace(model=None, manufacturer="Qvantum", sw_version=None, hw_version=None),
