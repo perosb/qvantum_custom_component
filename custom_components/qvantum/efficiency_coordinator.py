@@ -80,8 +80,10 @@ from .solar_gain import (
 )
 from .statistics import (
     async_statistics_during_period,
+    counter_points,
     pick_indoor_metric_key,
     resolve_statistic_entity_ids,
+    stat_series,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -258,28 +260,6 @@ class EfficiencySnapshot:
     building_fit_rows: int = 0
     building_indoor_key: str | None = None
     updated_at: str | None = None
-
-
-def _stat_series(rows: list[Any], field: str) -> list[tuple[int, float]]:
-    """Validated ``(hour_ts, value)`` points for one statistics column."""
-    points: list[tuple[int, float]] = []
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        value = row.get(field)
-        start = row.get("start")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            continue
-        if isinstance(start, bool) or not isinstance(start, (int, float)):
-            continue
-        points.append((int(start), float(value)))
-    points.sort()
-    return points
-
-
-def _cumulative_series(rows: list[Any]) -> list[tuple[int, float]]:
-    """Validated ``(hour_ts, cumulative sum)`` points, sorted by time."""
-    return _stat_series(rows, "sum")
 
 
 def _segments_total(window: list[tuple[int, float]]) -> tuple[float, bool]:
@@ -702,15 +682,15 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             types={"sum", "mean"},
         )
         sum_series = {
-            key: _cumulative_series(rows.get(entity_id, []))
+            key: counter_points(rows.get(entity_id, []))
             for key, entity_id in counters.items()
         }
         mean_series = {
-            key: _stat_series(rows.get(entity_id, []), "mean")
+            key: stat_series(rows.get(entity_id, []), "mean")
             for key, entity_id in {**building, **operating}.items()
         }
         cycling_series = {
-            key: _cumulative_series(rows.get(entity_id, []))
+            key: counter_points(rows.get(entity_id, []))
             for key, entity_id in cycling.items()
         }
 

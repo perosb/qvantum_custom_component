@@ -329,6 +329,17 @@ without the second, a 90-day SCOP over nine observed days reads exactly like one
 over ninety. The letter still reads the 30-day figure; the pair is what makes the
 window question answerable from the data instead of from an argument.
 
+**One reader for the counter points.** Both coordinators read a counter's
+hourly rows through `statistics.counter_points`, which validates the column — a
+numeric value under a numeric `start`, with booleans and non-finite values
+dropped — and sorts it. Only the *interpretation* differs: the efficiency
+window sums the points over a shared span, the curve coordinator differences
+them into hourly energy. They have to agree about what an unmeasured hour is,
+because the same series feeds both, and they did not: measured 2026-12-04, one
+row carried `scop_compressor_kwh` 693.3 beside `daily_solar_cop_days` 0 — the
+efficiency reader saw the series and the curve reader saw no hours at all,
+which is why the points now come from one place.
+
 **The sensor says which window it covers.** The grade sensor's `window_days`
 attribute names the lookback per component — SCOP and the auxiliary share 30
 days, cycling **one** — because that difference is what makes an unchanged house
