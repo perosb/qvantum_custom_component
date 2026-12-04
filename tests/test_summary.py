@@ -110,6 +110,17 @@ def curve_coordinator(**overrides):
             b_m2_4col=1.61,
             wind_hours=612,
             wind_valid=True,
+            # The refusal the export now carries: the notes name the gate, the
+            # counts say how much weather the window held.
+            wind_notes=(
+                "cold_hours=612 w=2.40 t=4.80 "
+                "halves=2.10/2.70 jackknife=2.05-2.71"
+            ),
+            # A winter fit the later gates can still refuse while the coupled one
+            # holds: both run on the same days, so the evidence gate is shared and
+            # only a later test (t, halves, jackknife, bound) can fail here.
+            wind_winter_valid=False,
+            wind_winter_notes="t 1.20 < 2.5",
         ),
         "_baseline": dict.fromkeys(CURVE_KEYS, 20.0),
         # The load term's inputs, which the export reads as properties: both
@@ -605,6 +616,15 @@ def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
     assert curve["daily_solar_r2"] == 0.91
     assert curve["daily_solar_valid"] is True
     assert "t=3.10" in curve["daily_solar_notes"]
+    # The wind refusals travel too: the counts behind the term say how much
+    # weather the window held, never which test the fit failed. Measured on the
+    # pool 2026-12-04: 0 of 26 rows had an identifiable `w` and the two v23
+    # winter pairs were invalid with every number null, so the row could not
+    # separate "the season has not arrived" from "the fit was refused".
+    assert curve["daily_wind_valid"] is True
+    assert curve["daily_wind_notes"].startswith("cold_hours=612")
+    assert curve["daily_wind_winter_valid"] is False
+    assert curve["daily_wind_winter_notes"] == "t 1.20 < 2.5"
     # Readiness: the blocker says *why* the gate is not met, the signed median
     # separates a level from noise, and the room error is what the pump's target
     # carries on top of its curve.
