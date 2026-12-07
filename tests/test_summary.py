@@ -168,7 +168,10 @@ def efficiency_snapshot():
         # demand, 5000 K·h → 37.84 Wh/K·h. Filled so the fixture row carries the
         # pair, not two nulls (the `room_integral_c` precedent).
         heating_degree_hours=5000.0,
-        weather_normalized_heating=82.4,
+        # 412.6 kWh over 5000 K·h = 208.3 HDD → 1.98 kWh/HDD. A large number
+        # here would be a different unit, and the pair exists precisely so a
+        # reader can tell the two normalised figures apart.
+        weather_normalized_heating=1.98,
         electricity_per_degree_hour_wh=37.84,
         scop_total=2.66,
         scop_total_90d=2.81,
@@ -518,7 +521,7 @@ def test_fitted_carries_electricity_per_degree_hour() -> None:
 
     assert fitted["heating_degree_hours"] == 5000.0
     assert fitted["electricity_per_degree_hour_wh"] == pytest.approx(37.84)
-    assert fitted["weather_normalized_heating"] == 82.4
+    assert fitted["weather_normalized_heating"] == pytest.approx(1.98)
     assert fitted["weather_normalized_heating"] != fitted["electricity_per_degree_hour_wh"]
 
 

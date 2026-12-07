@@ -1319,7 +1319,7 @@
    "thermal_gain_k_per_h": 0.12,
    "thermal_mass_kwh_per_k": 1.7,
    "thermal_time_constant": 41.5,
-   "weather_normalized_heating": 82.4
+   "weather_normalized_heating": 1.98
   },
   "integration_version": "2026.10.4",
   "plant": {

@@ -207,7 +207,7 @@ field — not a constant in a consumer — carries the base temperature
 (`DEFAULT_BASE_TEMP_C` = 15 °C; the site's tooltip said 17 until 2026-12-07).
 Not to be confused with `fitted.weather_normalized_heating`, which is **heat**
 per degree-**day**.
-`curve.daily_solar_a_w_per_k` and `curve.daily_solar_c_w`, the
+v25 also carries `curve.daily_solar_a_w_per_k` and `curve.daily_solar_c_w`, the
 **applied** day-block fit's slope and intercept. Only the diagnostic variants
 (`_4col`, `_cop`) exported an `a`, so the pool could not ask the question those
 columns exist for — does the model that acts land on the identified envelope
