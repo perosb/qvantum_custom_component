@@ -763,6 +763,26 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             str(point)
             for point in (getattr(snapshot, "floor_pinned_points", None) or ())
         ],
+        # Same clamp, with the baseline point just above the floor (inside the
+        # write dead band). Structural like a pin, but a different state: the
+        # point is not *on* the floor, so it is neither ``floor_pinned`` nor
+        # actionable, and a dump has to carry it to keep the three apart.
+        "near_floor_points": [
+            str(point)
+            for point in (getattr(snapshot, "near_floor_points", None) or ())
+        ],
+        # ``clamped_points`` split by the bound that bit, so a report can say
+        # which end of the table wants to leave the pump's supply limits.
+        "clamped_floor_points": [
+            str(point)
+            for point in (getattr(snapshot, "clamped_floor_points", None) or ())
+        ],
+        "clamped_ceiling_points": [
+            str(point)
+            for point in (
+                getattr(snapshot, "clamped_ceiling_points", None) or ()
+            )
+        ],
         "deviation_c": getattr(snapshot, "deviation_c", None),
         "ready": getattr(snapshot, "ready", None),
         "blocker": getattr(snapshot, "blocker", None),

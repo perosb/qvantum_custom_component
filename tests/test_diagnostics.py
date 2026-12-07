@@ -122,6 +122,8 @@ def _curve_coordinator() -> SimpleNamespace:
         trims={"curve_30": 0.1},
         clamped=True,
         clamped_points=("curve_minus_30",),
+        clamped_ceiling_points=("curve_minus_30",),
+        near_floor_points=("curve_20",),
         floor_pinned_points=("curve_30", "curve_20"),
         baseline_learned_hours=48,
         baseline_outdoor_min_c=-2.0,
@@ -694,6 +696,11 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["capped_by_indoor"] is False
     assert curve["clamped"] is True
     assert curve["clamped_points"] == ["curve_minus_30"]
+    # Which bound bit, and the structural clamps that are neither actionable
+    # nor a pin: a dump has to keep the three states apart.
+    assert curve["clamped_ceiling_points"] == ["curve_minus_30"]
+    assert curve["clamped_floor_points"] == []
+    assert curve["near_floor_points"] == ["curve_20"]
     # A warm end pinned on the pump's floor is named apart from the actionable
     # clamp: a dump has to distinguish "adjust the baseline" from "nothing to do".
     assert curve["floor_pinned_points"] == ["curve_30", "curve_20"]

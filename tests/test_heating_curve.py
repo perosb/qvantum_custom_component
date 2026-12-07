@@ -1095,6 +1095,8 @@ def test_compute_curve_applies_trims_and_pump_bounds() -> None:
     # Which point the limits bit: the boolean alone cannot name the baseline
     # point that has to move.
     assert result.clamped_points == ("curve_minus_30",)
+    assert result.clamped_ceiling_points == ("curve_minus_30",)
+    assert result.clamped_floor_points == ()
     assert result.floor_pinned_points == ()
 
     unclamped = compute_curve(
@@ -1139,9 +1141,19 @@ def test_floor_pinned_warm_end_is_not_a_clamped_point() -> None:
     assert all(value >= 20.0 for _, value in result.points)
 
 
-def test_baseline_above_the_floor_stays_clamped() -> None:
-    """A knot the baseline *could* lower stays actionable, floor or not."""
-    result = compute_curve(
+def test_a_clamp_is_split_by_side_and_distance_from_the_floor() -> None:
+    """A request under the floor is only actionable clear of the write dead band.
+
+    The pump cannot deliver less than its minimum supply, so a decision that
+    lands under it has the floor as its answer. Lowering the baseline point does
+    not help — the same request then clamps at the same floor — so the clamp is
+    structural, exactly like a pin, and reporting it as ``clamped`` points a user
+    at a change that cannot produce one. Reported as ``near_floor`` it stays
+    distinguishable from a pin without being pooled as actionable; measured
+    2026-12-04: one pool installation carried six such days with nothing to
+    adjust and the pool read it as the weather biting.
+    """
+    inside = compute_curve(
         baseline={**BASELINE, "curve_30": 21.0},
         now_ts=BASE_HOUR,
         forecast_temperature=forecast_map(10.0),
@@ -1153,10 +1165,12 @@ def test_baseline_above_the_floor_stays_clamped() -> None:
     )
 
     # No clamp at all here: the point is inside the bounds.
-    assert result.clamped_points == ()
-    assert result.floor_pinned_points == ()
+    assert inside.clamped_points == ()
+    assert inside.floor_pinned_points == ()
+    assert inside.near_floor_points == ()
+    assert inside.clamped_floor_points == ()
 
-    lowered = compute_curve(
+    close = compute_curve(
         baseline={**BASELINE, "curve_30": 20.5, "curve_20": 20.5},
         now_ts=BASE_HOUR,
         forecast_temperature=forecast_map(-5.0),
@@ -1166,9 +1180,42 @@ def test_baseline_above_the_floor_stays_clamped() -> None:
         max_supply_c=60.0,
     )
 
-    assert lowered.clamped is True
-    assert "curve_30" in lowered.clamped_points
-    assert "curve_30" not in lowered.floor_pinned_points
+    # 0.5 °C above the floor, 0.5 °C under it: inside the write dead band, so
+    # the point cannot be written lower either. Structural, not actionable.
+    assert "curve_30" in close.near_floor_points
+    assert close.clamped is False
+    assert close.clamped_points == ()
+    assert close.clamped_floor_points == ()
+
+    far = compute_curve(
+        baseline={**BASELINE, "curve_30": 21.5, "curve_20": 21.5},
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(-5.0),
+        ghi_by_hour={},
+        point_trims={"curve_30": -2.0},
+        min_supply_c=20.0,
+        max_supply_c=60.0,
+    )
+
+    # 1.5 °C above the floor: the baseline point is the thing to move.
+    assert far.clamped is True
+    assert far.clamped_floor_points == ("curve_30",)
+    assert far.clamped_points == ("curve_30",)
+    assert far.clamped_ceiling_points == ()
+    assert far.near_floor_points == ()
+
+
+def test_floor_pin_tolerance_is_the_write_dead_band() -> None:
+    """One number, two uses: the pin tolerance *is* the write dead band.
+
+    A knot inside the band cannot be rewritten below the floor, so the two
+    constants are the same value by argument, not by coincidence. ``heating_curve``
+    owns it (the coordinator imports from there, not the other way round) and
+    this test is what keeps a future change to either from drifting apart.
+    """
+    from custom_components.qvantum import curve_coordinator, heating_curve
+
+    assert heating_curve.WRITE_DEAD_BAND_C == curve_coordinator.MIN_WRITE_DELTA_C
 
 
 def test_flat_warm_end_survives_a_trim_difference() -> None:

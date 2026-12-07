@@ -840,7 +840,23 @@ The rules that must not drift:
 - The baseline is lifted to the pump's **minimum supply** every cycle; such a
   knot is `floor_pinned` (nothing to act on), **not** `clamped` — `days_clamped`
   pools actionable points only, and a floor pin would otherwise fire at every
-  installation on every mild day.
+  installation on every mild day. A knot the baseline sits **within the write
+  dead band** above the floor (`WRITE_DEAD_BAND_C`, the same 0.75 K that decides
+  whether a knot is rewritten) is `near_floor`: the same structural clamp,
+  because such a knot cannot be written lower either, and without the split a
+  warm end half a degree above the floor clamps on every cycle whatever the
+  weather is. A clamp further above the floor stays in `clamped`, split by the
+  bound it hit (`clamped_floor_points` / `clamped_ceiling_points`), so a pool row
+  can say *which* end wants to leave the pump's limits.
+- The curve-end counters count only the knots the **forecast can reach**
+  (`points_in_reach`): `compute_curve` evaluates all seven knots whatever the
+  outdoor temperature is, so counting the whole table marked a frozen cold end on
+  every single day and the pool read that as weather. `days_extrapolated` and the
+  union `days_at_curve_end` are `null` when the learned span is unknown — a
+  frozen baseline never carries one, because the fit only runs while the curve is
+  off — since `0` is the value a *measured* span with nothing outside it
+  produces. `curve.baseline_source` (`learned`/`frozen`) says which case a row
+  is.
 - The integration **never activates the curve itself** — it writes to the pump,
   so that decision is the user's. When `ready` has held for a day in shadow it
   opens the fixable `curve_ready` issue with the gate's median/p95/heating hours;

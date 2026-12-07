@@ -792,6 +792,12 @@ class TestQvantumCurveSensors:
             "extrapolated": True,
             "clamped": False,
             "floor_pinned": False,
+            # The clamp's side and the near-floor state: a point on the floor, a
+            # point just above it and a point the limits did not bite read the
+            # same in ``clamped`` alone.
+            "near_floor": False,
+            "clamped_floor": False,
+            "clamped_ceiling": False,
         }
         assert entity.suggested_object_id == "adaptive_curve_01_30"
         assert entity._attr_unique_id == "qvantum_adaptive_curve_30_test_device_123"
@@ -905,6 +911,9 @@ class TestQvantumCurveSensors:
             "clamped": False,
             "clamped_points": [],
             "floor_pinned_points": [],
+            "near_floor_points": [],
+            "clamped_floor_points": [],
+            "clamped_ceiling_points": [],
         }
 
         empty = QvantumCurveAdjustmentSensor(
@@ -1113,6 +1122,9 @@ class TestQvantumCurveSensors:
             "extrapolated_points": ["curve_30", "curve_minus_10"],
             "clamped_points": ["curve_minus_30"],
             "floor_pinned_points": [],
+            "near_floor_points": [],
+            "clamped_floor_points": [],
+            "clamped_ceiling_points": [],
             "trim_evidence": {"curve_30": 12, "curve_0": 0},
             # The indication beside the hours: without it a knot with 0 hours
             # reads the same whether it is pinned or still being driven.

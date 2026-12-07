@@ -57,6 +57,7 @@ from .heating_curve import (
     ROOM_INTEGRAL_MIN_SAMPLES,
     TOTAL_MAX_C,
     TRIM_MAX_C,
+    WRITE_DEAD_BAND_C,
     ActiveRoomGain,
     DayPhase,
     PumpRoomReading,
@@ -195,7 +196,9 @@ WRITE_PAUSE_SECONDS = 1.0
 #: .5, or a shared adjustment near zero) into a rewrite every cycle. The extra
 #: quarter degree is the dead band: a knot is rewritten at 0.75 K and the error
 #: against the ideal stays below that, on top of the register's own 1 °C grid.
-MIN_WRITE_DELTA_C = 0.75
+#: The same width decides ``near_floor_points``: a clamp that close to the pump's
+#: floor cannot be written lower either, so it is structural, not actionable.
+MIN_WRITE_DELTA_C = WRITE_DEAD_BAND_C
 #: Days kept per counter; the pool needs a rate, not a log.
 COUNTER_MAX_DAYS = 90
 CONTROL_MODES = ("shadow", "active")
@@ -293,6 +296,13 @@ class CurveSnapshot:
     #: below it is clamped without anything to adjust. Reported apart from
     #: ``clamped_points``, which stays the actionable list.
     floor_pinned_points: tuple[str, ...] = ()
+    #: Clamped at the floor with the baseline point just above it (inside the
+    #: write dead band): the same structural clamp, kept apart from both lists.
+    near_floor_points: tuple[str, ...] = ()
+    #: The actionable clamps split by the bound that bit, so a reader can say
+    #: *which* end of the table wants to leave the pump's supply limits.
+    clamped_floor_points: tuple[str, ...] = ()
+    clamped_ceiling_points: tuple[str, ...] = ()
     baseline_learned_hours: int | None = None
     baseline_outdoor_min_c: float | None = None
     baseline_outdoor_max_c: float | None = None
@@ -1140,20 +1150,34 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
     @property
     def counters(self) -> dict[str, Any]:
-        """Counters for the summary, as counts rather than date lists."""
+        """Counters for the summary, as counts rather than date lists.
+
+        ``days_extrapolated`` and its union with ``days_clamped`` are ``None``
+        when the learned baseline span is unknown. A frozen baseline (the pump's
+        seven points copied at activation, ``_ensure_baseline``) never carries a
+        span, and ``_async_learn_baseline`` only runs while the curve is off, so
+        an installation that activated early would otherwise publish ``0``
+        extrapolated days forever — the same number a measured span with nothing
+        outside it produces. The pool cannot tell those apart, and the clamp
+        counter alone is the honest half.
+        """
         counters = getattr(self, "_counters", None) or {}
         clamped = set(counters.get("clamped_days") or ())
         extrapolated = set(counters.get("extrapolated_days") or ())
+        _, learned_min, learned_max = self._baseline_stats_values()
+        span_known = learned_min is not None and learned_max is not None
         return {
             "since": counters.get("since"),
             "reverts": int(counters.get("reverts") or 0),
             "trim_updates": int(counters.get("trim_updates") or 0),
             "days_clamped": len(clamped),
-            "days_extrapolated": len(extrapolated),
+            "days_extrapolated": len(extrapolated) if span_known else None,
             # The same day can be both (one knot clamped, another extrapolated),
             # so the two counters above cannot be added. This is the union: how
-            # many days the curve actually ended somewhere other than measured.
-            "days_at_curve_end": len(clamped | extrapolated),
+            # many days the curve actually ended somewhere other than measured —
+            # unknown when the span is, because the union of a known and an
+            # unknown set is a lower bound, not a count.
+            "days_at_curve_end": len(clamped | extrapolated) if span_known else None,
             "revert_reasons": {
                 code: int((counters.get("revert_reasons") or {}).get(code) or 0)
                 for code in REVERT_REASONS
@@ -3742,6 +3766,14 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         points = result.as_dict() if result is not None else {}
         baseline = dict(self._baseline) if self._baseline else {}
         learned_hours, learned_min, learned_max = self._baseline_stats_values()
+        # Only the knots the weather can actually reach count as a day the
+        # installation lived with its curve's end. Every knot is computed
+        # whatever the outdoor temperature is, so counting the whole table let a
+        # frozen cold end mark every single day — and the pool read that as "the
+        # weather keeps pushing the curve into its limit", which it never did.
+        reach = points_in_reach(
+            forecast_temperature, outdoor_c=self._numeric(values.get("bt1"))
+        )
         extrapolated: tuple[str, ...] = ()
         if learned_min is not None and learned_max is not None:
             extrapolated = tuple(
@@ -3749,10 +3781,14 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 for key, outdoor in HEATING_CURVE_OUTDOOR_TEMPS.items()
                 if not learned_min <= outdoor <= learned_max
             )
+        clamped_reach: tuple[str, ...] = ()
+        if result is not None:
+            clamped_reach = tuple(
+                key for key in result.clamped_points if key in reach
+            )
+        extrapolated_reach = tuple(key for key in extrapolated if key in reach)
         await self._async_mark_counter_days(
-            getattr(result, "clamped_points", ()) if result is not None else (),
-            extrapolated,
-            now_ts,
+            clamped_reach, extrapolated_reach, now_ts
         )
         active_trims = (
             dict(result.trims) if self.active and result is not None else {}
@@ -3814,6 +3850,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             floor_pinned_points=()
             if result is None
             else getattr(result, "floor_pinned_points", ()),
+            near_floor_points=()
+            if result is None
+            else getattr(result, "near_floor_points", ()),
+            clamped_floor_points=()
+            if result is None
+            else getattr(result, "clamped_floor_points", ()),
+            clamped_ceiling_points=()
+            if result is None
+            else getattr(result, "clamped_ceiling_points", ()),
             baseline_learned_hours=learned_hours,
             baseline_outdoor_min_c=learned_min,
             baseline_outdoor_max_c=learned_max,

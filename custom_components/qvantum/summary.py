@@ -315,7 +315,28 @@ _ENTITY_PREFIXES = (
 #: day-balance work without reaching the export. Measured on the pool 2026-12-04:
 #: both v23 rows carried `daily_wind_winter_valid: false` with every number null,
 #: so "the season has not arrived" and "the fit was refused" read the same.
-SUMMARY_SCHEMA_VERSION = 24
+#: 25: the curve's end, as what it is. `counters.days_clamped` and
+#: `days_extrapolated` now count only the knots the forecast can reach: every
+#: knot is computed whatever the outdoor temperature is, so a frozen cold end
+#: marked every day and the pool read it as "the weather keeps pushing the curve
+#: into its limit". `curve.baseline_source` says where the baseline's numbers
+#: came from — "learned" (an Auto-hour fit stamped a window) or "frozen" (the
+#: pump's seven points copied at activation, `_ensure_baseline`). A frozen
+#: baseline never carries a span and the fit only runs while the curve is off, so
+#: an installation that activated early published `days_extrapolated: 0`
+#: forever: the same number a measured span with nothing outside it produces.
+#: Both it and the union are `null` in that state, because the union of a known
+#: and an unknown set is a lower bound. Measured 2026-12-04: one active install
+#: carried `days_clamped: 6`, `days_extrapolated: 0`, a null span and six days at
+#: the curve end, and the advice named the narrow span as the cause.
+#: The clamp is also classified rather than pooled: `curve.clamped_floor_points`
+#: and `curve.clamped_ceiling_points` say which bound bit, and
+#: `curve.floor_pinned_points` plus the new `curve.near_floor_points` carry the
+#: structural clamps — a baseline point on the pump's floor, or within the write
+#: dead band of it, cannot be written lower either. Counts, so a reader can tell
+#: "the warm end sits on the floor" from "the cold end wants more than the
+#: pump's maximum" without the knot names. Changed meaning plus new fields.
+SUMMARY_SCHEMA_VERSION = 25
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -758,6 +779,38 @@ def _trim_cap_days(coordinator: Any) -> float | None:
     return _number(max(0.0, age_days))
 
 
+def _point_count(points: object) -> int | None:
+    """How many knots a snapshot list held, or ``None`` when it carries none.
+
+    A count rather than the knot names: the pool's question is *which end* bit,
+    and seven fixed keys would be a second vocabulary every consumer has to
+    learn for the same answer.
+    """
+    if isinstance(points, (tuple, list, set, frozenset)):
+        return len(points)
+    return None
+
+
+def _baseline_source(baseline: object, snapshot: Any) -> str | None:
+    """``learned``/``frozen``/``None``: where the baseline's numbers came from.
+
+    ``learned`` means an Auto-hour fit stamped a window (hours and min/max in
+    the stats); ``frozen`` means the pump's seven points were copied at
+    activation and no fit has run — the state where no extrapolation question
+    can be answered and the two counter fields that need the span are ``null``.
+    ``None`` when there is no baseline at all (a fresh entry before the first
+    poll).
+    """
+    if not isinstance(baseline, Mapping) or not baseline:
+        return None
+    hours = _number(getattr(snapshot, "baseline_learned_hours", None))
+    low = _number(getattr(snapshot, "baseline_outdoor_min_c", None))
+    high = _number(getattr(snapshot, "baseline_outdoor_max_c", None))
+    if hours is not None and low is not None and high is not None:
+        return "learned"
+    return "frozen"
+
+
 def curve_summary(coordinator: Any) -> dict[str, Any] | None:
     """The identified pump room gain, configured against fitted, plus evidence.
 
@@ -939,6 +992,27 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         # room loop leaves, so a row shows both the cause (`room_error_*`) and
         # the correction.
         "room_integral_c": _number(getattr(snapshot, "room_integral_c", None)),
+        # v25: where the baseline's numbers came from, which decides whether an
+        # extrapolation question is answerable at all. A frozen baseline carries
+        # no learning window, so `climate.outdoor_min_c/max_c` and the two
+        # counter fields that depend on them are null — see the schema note.
+        "baseline_source": _baseline_source(baseline, snapshot),
+        # Which bound bit, and whether the clamp was structural. A count per
+        # side answers the pool's question ("the warm end sits on the pump's
+        # floor" vs "the cold end wants more than its maximum") without a knot
+        # vocabulary in the export.
+        "clamped_floor_points": _point_count(
+            getattr(snapshot, "clamped_floor_points", None)
+        ),
+        "clamped_ceiling_points": _point_count(
+            getattr(snapshot, "clamped_ceiling_points", None)
+        ),
+        "floor_pinned_points": _point_count(
+            getattr(snapshot, "floor_pinned_points", None)
+        ),
+        "near_floor_points": _point_count(
+            getattr(snapshot, "near_floor_points", None)
+        ),
     }
 
 

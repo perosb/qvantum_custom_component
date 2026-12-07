@@ -678,7 +678,17 @@ and `max_supply` 60, while the fallback would have allowed 10–80. A knot the b
 already sits on at that floor — the warm end, after the floor lift — cannot
 express a request below it; that is reported as `floor_pinned` (structural,
 nothing to adjust) rather than `clamped` (a demand the baseline point should
-move to answer).
+move to answer). The same is true for a knot the baseline sits **just above**
+the floor: a request under the floor cannot be written there either, because a
+change below the write dead band (`WRITE_DEAD_BAND_C`, 0.75 K, the same width
+that decides whether a knot is rewritten at all) is ignored. That state is
+reported as `near_floor` — structural like a pin, but distinguishable from one —
+and a clamp more than that band above the floor stays in `clamped` with the side
+it hit (`clamped_floor_points` / `clamped_ceiling_points`). Without the split a
+warm end half a degree above the floor clamps on every cycle in any weather, and
+the `days_clamped` counter fires daily with nothing for the user to change;
+measured 2026-12-04, one pool installation carried six such days in a week and
+the pool read them as weather.
 
 Entities:
 
@@ -686,21 +696,23 @@ Entities:
   the computed shadow points, numbered 1–7 (+30 … −30) like the pump's own
   curve numbers so they sort together, with `baseline`, `adjustment`, `trim`,
   `evidence_hours`, `indicated_c`, `indicated_age_hours`, `extrapolated`,
-  `clamped` and `floor_pinned` attributes. `evidence_hours` is how many hours the
+  `clamped`, `near_floor` and `floor_pinned` attributes. `evidence_hours` is how many hours the
   trim window holds near that outdoor temperature: **0 means the point gets no
   new correction** — no evidence, no correction — and **not** that its trim is 0,
   because the trims have no leak. `indicated_c` is the correction the fit
   indicates right now, and the pair is what separates a trim pinned near the cap
   from one still being driven. `clamped` is a bool for the card;
-  `clamped_points` names the actionable knots and `floor_pinned_points` the warm
-  end the supply floor holds down.
+  `clamped_points` names the actionable knots, `near_floor_points` the ones the
+  write dead band holds just above the floor and `floor_pinned_points` the warm
+  end the supply floor itself holds down.
 - `sensor.qvantum_adaptive_curve_adjustment` — the shared adjustment, with
   `outdoor_c`, `night_day_c`, `solar_c` (with `solar_raw_c` — the request before
   `SOLAR_MAX_C` — and `solar_raw_source`, `emitter` or `curve`), `load_c`, `cop_c`, `precharge_c`,
   `wind_c`, `terms` (which of the four are switched on), `wind_valid`, the
   evidence counts `wind_cold_hours` / `wind_required_cold_hours` and
   `wind_evidence_days` / `wind_required_days`, `trims`,
-  `clamped`, `clamped_points` and `floor_pinned_points` attributes, plus the
+  `clamped`, `clamped_points`, `near_floor_points`, `clamped_floor_points`,
+  `clamped_ceiling_points` and `floor_pinned_points` attributes, plus the
   load term's own inputs `load_power_mean_w`, `load_power_mean_electrical_w`,
   `air_delta_mean_k` and `load_power_coverage_hours`.
   Those two are the only part of `load_c` a reader cannot infer from the term:
@@ -790,7 +802,9 @@ Entities:
   Diagnostic entity, enabled by default.
 - `sensor.qvantum_adaptive_curve_coverage` — the per-point surface in one
   place: state is the number of extrapolated points, attributes carry the
-  observed outdoor span, `clamped_points`, `floor_pinned_points`, `trim_evidence`
+  observed outdoor span, `clamped_points`, `floor_pinned_points`,
+  `near_floor_points`, `clamped_floor_points`, `clamped_ceiling_points`,
+  `trim_evidence`
   and the trim fit's `trim_residual` with `trim_residual_age_hours`. The card
   reads the trim layer from here rather than from the deviation sensor, which
   does not carry it. Deliberately **disabled by default**: the repair issue is

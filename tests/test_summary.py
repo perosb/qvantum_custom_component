@@ -84,6 +84,13 @@ def curve_coordinator(**overrides):
         baseline_outdoor_min_c=3.4,
         baseline_outdoor_max_c=14.1,
         baseline_learned_hours=148,
+        # The curve's end, split: one actionable clamp at each bound and the two
+        # structural states beside them.
+        clamped_points=("curve_0", "curve_minus_30"),
+        clamped_floor_points=("curve_0",),
+        clamped_ceiling_points=("curve_minus_30",),
+        floor_pinned_points=("curve_30", "curve_20"),
+        near_floor_points=("curve_10",),
     )
     values = {
         "active": True,
@@ -962,6 +969,51 @@ def test_an_active_measurement_travels_with_its_evidence() -> None:
     assert fitted["leave_one_out_c_per_c"] == 2.47
 
 
+def test_the_curve_end_is_reported_as_which_end_and_how_structural():
+    """Counts per bound, plus where the baseline's numbers came from.
+
+    The pool had a single count it could not interpret: an installation with six
+    clamped days said nothing about whether the warm end sat on the pump's floor
+    or the cold end wanted more than its maximum — two states with different
+    answers. ``baseline_source`` is the third piece: a frozen baseline carries no
+    learning window, so the two counters that need one are ``null`` and no
+    extrapolation question can be answered.
+    """
+    curve = curve_summary(curve_coordinator())
+
+    assert curve["clamped_floor_points"] == 1
+    assert curve["clamped_ceiling_points"] == 1
+    assert curve["floor_pinned_points"] == 2
+    assert curve["near_floor_points"] == 1
+    assert curve["baseline_source"] == "learned"
+
+    # A snapshot without a learning window is a frozen baseline: the pump's
+    # seven points copied at activation, never fitted.
+    frozen = curve_coordinator()
+    frozen.data.baseline_learned_hours = None
+    frozen.data.baseline_outdoor_min_c = None
+    frozen.data.baseline_outdoor_max_c = None
+    assert curve_summary(frozen)["baseline_source"] == "frozen"
+
+    # No baseline at all (a fresh entry before the first poll): not a source.
+    provider = curve_coordinator()
+    provider._baseline = None
+    assert curve_summary(provider)["baseline_source"] is None
+
+
+def test_a_lost_snapshot_carries_no_point_counts():
+    """Absence is neither 0 nor "the limits did not bite"."""
+    provider = curve_coordinator()
+    provider.data = SimpleNamespace()
+
+    curve = curve_summary(provider)
+
+    assert curve["clamped_floor_points"] is None
+    assert curve["clamped_ceiling_points"] is None
+    assert curve["floor_pinned_points"] is None
+    assert curve["near_floor_points"] is None
+
+
 def test_counters_block_is_exported_and_absent_on_cloud():
     """How often the cold/warm end was exercised, as counts."""
     coordinator = SimpleNamespace(
@@ -1000,6 +1052,33 @@ def test_counters_block_is_exported_and_absent_on_cloud():
     # No curve coordinator (cloud mode) means no counters at all.
     assert summary_counters_summary(None) is None
     assert summary_counters_summary(SimpleNamespace()) is None
+
+
+def test_an_unknown_span_passes_its_null_through():
+    """``0`` extrapolated days beside a null span is a lie the pool believed.
+
+    The coordinator publishes ``None`` for the two fields that need the learned
+    span, so the export must not coerce it back to zero: a measured span with
+    nothing outside it and an unmeasured span are opposite readings of the same
+    number (measured 2026-12-04 on the pool).
+    """
+    coordinator = SimpleNamespace(
+        counters={
+            "since": "2026-12-01",
+            "reverts": 0,
+            "trim_updates": 3,
+            "days_clamped": 6,
+            "days_extrapolated": None,
+            "days_at_curve_end": None,
+            "revert_reasons": {},
+        }
+    )
+
+    counters = summary_counters_summary(coordinator)
+
+    assert counters["days_clamped"] == 6
+    assert counters["days_extrapolated"] is None
+    assert counters["days_at_curve_end"] is None
 
 
 def test_revert_reasons_are_a_fixed_set_and_never_a_log():

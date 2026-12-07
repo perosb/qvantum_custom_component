@@ -5163,6 +5163,12 @@ class TestCurveCounters:
 
     def test_days_are_counted_from_the_date_lists(self):
         coordinator = make_coordinator()
+        coordinator._baseline_stats = {
+            "hours": 40,
+            "min_c": -3.0,
+            "max_c": 7.0,
+            "corrected": False,
+        }
         coordinator._counters = {
             "since": "2026-10-01",
             "reverts": 2,
@@ -5181,6 +5187,31 @@ class TestCurveCounters:
             "days_at_curve_end": 2,
             "revert_reasons": dict.fromkeys(REVERT_REASONS, 0),
         }
+
+    def test_an_unknown_learned_span_publishes_null_counters(self):
+        """``0`` and "no measured span" must not wear the same number.
+
+        A frozen baseline (the pump's seven points copied at activation) never
+        carries a learning window, and the fit only runs while the curve is off.
+        Without this the two pool fields read ``0`` forever — the same value a
+        measured span with nothing outside it produces. Measured 2026-12-04: one
+        active installation published six clamped days beside an extrapolated
+        zero and a null span, and the pool read the zero as a measurement.
+        """
+        coordinator = make_coordinator()
+        coordinator._counters = {
+            "since": "2026-10-01",
+            "reverts": 0,
+            "trim_updates": 0,
+            "clamped_days": ["2026-10-01", "2026-10-02"],
+            "extrapolated_days": ["2026-10-03"],
+        }
+
+        # No `_baseline_stats`: the span was never learned.
+        counters = coordinator.counters
+        assert counters["days_clamped"] == 2
+        assert counters["days_extrapolated"] is None
+        assert counters["days_at_curve_end"] is None
 
     async def test_revert_and_trim_updates_are_counted(self):
         coordinator, _client = make_writable_coordinator()
@@ -5245,6 +5276,12 @@ class TestCurveCounters:
     async def test_a_day_is_marked_once_in_each_category(self):
         coordinator, _client = make_writable_coordinator()
         coordinator._mode = "active"
+        coordinator._baseline_stats = {
+            "hours": 40,
+            "min_c": -3.0,
+            "max_c": 7.0,
+            "corrected": False,
+        }
         now = 1_760_000_000.0
 
         await coordinator._async_mark_counter_days(("curve_30",), (), now)
@@ -5257,6 +5294,12 @@ class TestCurveCounters:
     async def test_shadow_does_not_mark_a_day(self):
         """In shadow the table never reaches the pump, so nothing is lived."""
         coordinator, _client = make_writable_coordinator()
+        coordinator._baseline_stats = {
+            "hours": 40,
+            "min_c": -3.0,
+            "max_c": 7.0,
+            "corrected": False,
+        }
 
         await coordinator._async_mark_counter_days(("curve_30",), ("curve_30",), 1e9)
 
@@ -5272,7 +5315,16 @@ class TestCurveCounters:
                     "trim_updates": 7,
                     "clamped_days": ["2026-10-01", "nope", 5],
                     "extrapolated_days": ["2026-10-03"],
-                }
+                },
+                # The span travels with them: without it the two fields that
+                # need it are null after the restart, which is a different
+                # answer than "nothing was extrapolated".
+                "baseline_stats": {
+                    "hours": 40,
+                    "min_c": -3.0,
+                    "max_c": 7.0,
+                    "corrected": False,
+                },
             }
         )
         coordinator = make_coordinator(store=store)
@@ -5286,6 +5338,58 @@ class TestCurveCounters:
         assert counters["days_clamped"] == 1
         assert counters["days_extrapolated"] == 1
         assert counters["since"] == "2026-10-01"
+
+
+async def test_a_clamped_knot_outside_reach_marks_no_day() -> None:
+    """A day at the curve's end is a day the weather could reach it.
+
+    Every knot is computed whatever the outdoor temperature is, so a frozen cold
+    end above the pump's maximum clamped on every cycle of every day — and the
+    pool read the mark as weather pushing the curve into its limit. Measured
+    2026-12-04: one active installation marked six of eight days with nothing to
+    adjust, on a table whose cold end never left the register.
+    """
+
+    async def marked_days(forecast_c: float) -> dict:
+        coordinator = make_coordinator(
+            values=VALUES,
+            settings={**SETTINGS, "max_heating_supply": 55.0},
+        )
+        coordinator._baseline = dict(BASELINE)
+        coordinator._baseline_stats = {
+            "hours": 40,
+            "min_c": -15.0,
+            "max_c": 25.0,
+            "corrected": False,
+        }
+        coordinator._mode = "active"
+        coordinator._async_apply_active = AsyncMock()
+        coordinator._async_update_trims = AsyncMock()
+        coordinator._async_calibrate = AsyncMock()
+        coordinator._async_fetch_forecast = AsyncMock(
+            return_value=make_forecast(temperature=forecast_c)
+        )
+        coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+        coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+        coordinator._daylight = MagicMock(return_value=None)
+
+        snapshot = await coordinator._async_compute_snapshot()
+
+        # The cold end wants 60 °C against a 55 °C maximum: the same clamp in
+        # both runs, and only the reach of the weather differs.
+        assert "curve_minus_30" in snapshot.clamped_ceiling_points
+        return coordinator.counters
+
+    mild = await marked_days(10.0)
+
+    # 10 °C cannot reach the −30 knot before the next forecast: nothing lived.
+    assert mild["days_clamped"] == 0
+    assert mild["days_extrapolated"] == 0
+    assert mild["days_at_curve_end"] == 0
+
+    cold = await marked_days(-25.0)
+
+    assert cold["days_clamped"] == 1
 
 
 async def test_a_new_setpoint_starts_the_margin_window_over() -> None:
