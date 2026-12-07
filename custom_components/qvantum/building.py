@@ -222,9 +222,14 @@ def electricity_per_degree_hour(
 
     Three things the name does not say, and the docs do:
 
-    - the numerator is **all** electricity in the window — heating, tap water,
-      the element and standby — while the denominator is the *heating* demand,
-      so a house with heavy hot-water use reads worse;
+    - the numerator is the pump's own electricity counters — compressor plus
+      element, covering heating, tap water and the element. The **standby floor
+      is not in it**: `powertotal` reads about 160 W with the compressor at 0 W,
+      and the two counters run 0.1–0.2 kWh per hour below the `powertotal`
+      integral (measured 1.63 vs 1.50 kWh over an hour). A constant undercount
+      understates a mild window most, because the denominator is small there.
+      The denominator is the *heating* demand while the numerator carries tap
+      water too, so a hot-water-heavy house reads worse;
     - the house's size is not normalised, only the weather;
     - and the weather is only half normalised: colder hours need more heat per
       degree-hour *and* the compressor delivers it at a lower COP, so the figure

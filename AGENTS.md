@@ -706,11 +706,14 @@ review has to catch:
   the derived `heatingpower`, which is zero in exactly the state being guarded.
 - The two normalised figures are **not** the same measurement:
   `weather_normalized_heating` is **heat** per heating degree-**day**
-  (`kWh/HDD`) and `electricity_per_degree_hour_wh` is **all electricity** per
-  heating degree-**hour** (`Wh/K·h`). Both use `DEFAULT_BASE_TEMP_C` = 15 °C —
-  not the Swedish degree-day convention's 17 — and the second one's numerator
-  includes DHW and standby while its denominator is heating only, so a
-  hot-water-heavy house reads worse. The export carries the ratio so one
+  (`kWh/HDD`) and `electricity_per_degree_hour_wh` is the pump's electricity
+  counters (compressor + element) per heating degree-**hour** (`Wh/K·h`). Both
+  use `DEFAULT_BASE_TEMP_C` = 15 °C — not the Swedish degree-day convention's
+  17 — and the second one's numerator includes DHW while its denominator is
+  heating only, so a hot-water-heavy house reads worse. Its numerator is **not**
+  the whole grid draw: the standby floor is absent from the counters
+  (`powertotal` ~160 W at 0 W compressor, the counters 0.1–0.2 kWh/h below the
+  `powertotal` integral), which understates a mild window most. The export carries the ratio so one
   definition serves the pool and the site; the site keeps its own arithmetic
   only as a fallback for rows that predate the field.
 - `dhwpower` is instantaneous and must **not** be integrated for energy;

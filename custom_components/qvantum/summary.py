@@ -342,8 +342,9 @@ _ENTITY_PREFIXES = (
 #: for — does the model that acts land on the identified envelope loss? — and
 #: without `c` a difference cannot be told from a shifted line
 #: (`Q = a·ΣΔT + 24c − b·ΣGHI`).
-#: v25 also carries `fitted.electricity_per_degree_hour_wh`: all electricity
-#: (heating + tap water + element + standby) per heating degree-hour, the figure
+#: v25 also carries `fitted.electricity_per_degree_hour_wh`: the compressor and
+#: element counters (heating + tap water + element; the standby floor is not in
+#: them) per heating degree-hour, the figure
 #: the pool site had been deriving by hand. It is exported so one definition
 #: serves both — and so the field, not a constant in a consumer, carries the
 #: base temperature (`DEFAULT_BASE_TEMP_C` = 15 °C, not the Swedish degree-day

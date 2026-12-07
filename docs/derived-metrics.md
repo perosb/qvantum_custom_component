@@ -445,8 +445,9 @@ would flag families rather than contradictions.
 (compressor_kwh + additional_kwh) × 1000 / heating_degree_hours   [Wh/K·h]
 ```
 
-All electricity in the 30-day SCOP window — heating, tap water, the element and
-standby — divided by the heating demand over the same period. Lower is better.
+The pump's electricity counters in the 30-day SCOP window — compressor plus
+element, covering heating, tap water and the element — divided by the heating
+demand over the same period. Lower is better.
 It exists because `scop_total` cannot answer "is this week better than last
 week": that ratio moves with the season, and a homeowner comparing two of their
 own months reads the weather. Normalising by the degree-hours removes the
@@ -456,9 +457,15 @@ Four things the figure is not, and the name does not say:
 
 - **Not house-size normalised.** Only the weather is. Two houses at the same
   outdoor temperature still differ by floor area and envelope.
-- **Not DHW-free.** The numerator carries every kilowatt-hour the pump drew,
-  including hot water and standby, while the denominator is *heating* demand —
-  a house with heavy draw reads worse for a reason that is not the heater.
+- **Not DHW-free.** The numerator carries tap water as well, while the
+  denominator is *heating* demand — a house with heavy draw reads worse for a
+  reason that is not the heater.
+- **Not the whole grid draw.** The counters are the compressor's and the
+  element's; the standby floor is missing from them — `powertotal` reads about
+  160 W with the compressor at 0 W, and the counters ran 0.1–0.2 kWh per hour
+  below the `powertotal` integral (measured 1.63 vs 1.50 kWh). About 3 kWh a day
+  is therefore absent from the numerator, which understates a mild window more
+  than a cold one because the denominator is small there.
 - **Not weather-free either.** Cold hours need more heat per degree-hour *and*
   the compressor delivers it at a lower COP, so the figure still rises in a cold
   spell. It is a running cost, not an efficiency.
