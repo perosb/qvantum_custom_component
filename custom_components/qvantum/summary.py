@@ -335,7 +335,13 @@ _ENTITY_PREFIXES = (
 #: structural clamps — a baseline point on the pump's floor, or within the write
 #: dead band of it, cannot be written lower either. Counts, so a reader can tell
 #: "the warm end sits on the floor" from "the cold end wants more than the
-#: pump's maximum" without the knot names. Changed meaning plus new fields.
+#: pump's maximum" without the knot names.
+#: v25 also carries `curve.daily_solar_a_w_per_k` and `curve.daily_solar_c_w`:
+#: the applied day-block fit's slope and intercept. Only the diagnostic variants
+#: exported an `a`, so the pool could not ask the question those columns exist
+#: for — does the model that acts land on the identified envelope loss? — and
+#: without `c` a difference cannot be told from a shifted line
+#: (`Q = a·ΣΔT + 24c − b·ΣGHI`). Changed meaning plus new fields.
 SUMMARY_SCHEMA_VERSION = 25
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -899,6 +905,16 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         "solar_a_w_per_k": _number(getattr(model, "a_w_per_k", None)),
         "solar_b_m2": _number(getattr(model, "b_m2", None)),
         "solar_trust": _number(getattr(model, "trust", None)),
+        # v25: the **applied** day-block fit's own slope and intercept. Only the
+        # diagnostic variants (`_4col`, `_cop`) exported an `a`, so the pool
+        # could not ask the one question those columns exist for — does the model
+        # that acts land on the identified envelope loss? Measured 2026-12-07:
+        # the three published `a_cop` sat 1.4-2.1x above `heat_loss_w_per_k`,
+        # but without `c` a difference is indistinguishable from a shifted line
+        # (`Q = a·ΣΔT + 24c − b·ΣGHI`), so the comparison could not become a
+        # calibration. Both are reported, neither is applied.
+        "daily_solar_a_w_per_k": _number(getattr(daily, "a_w_per_k", None)),
+        "daily_solar_c_w": _number(getattr(daily, "c_w", None)),
         "daily_solar_b_m2": _number(getattr(daily, "b_m2", None)),
         "daily_solar_trust": _number(getattr(daily, "trust", None)),
         "daily_solar_days": _number(getattr(daily, "n_days", None)),

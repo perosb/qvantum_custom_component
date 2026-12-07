@@ -102,6 +102,10 @@ def curve_coordinator(**overrides):
         "_room_gain_fitted_source": "room_temp_external",
         "_model": SimpleNamespace(a_w_per_k=111.1, b_m2=0.0, trust=0.69),
         "_daily_model": SimpleNamespace(
+            # The applied three-column fit's own coefficients, which v25 exports
+            # beside the diagnostic variants' `a`.
+            a_w_per_k=97.6,
+            c_w=52.0,
             b_m2=1.875,
             trust=0.69,
             n_days=26,
@@ -614,6 +618,12 @@ def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
     assert gain["fitted"]["source"] == "room_temp_external"
     assert gain["fitted"]["window"] == "auto"
     assert curve["daily_solar_b_m2"] == 1.875
+    # v25: the applied fit's own slope and intercept. The diagnostic variants
+    # exported theirs and the model that acts did not, so "does `a` land on the
+    # identified envelope loss?" could not be asked of the fit that moves the
+    # table — and without `c` a difference is indistinguishable from a shift.
+    assert curve["daily_solar_a_w_per_k"] == 97.6
+    assert curve["daily_solar_c_w"] == 52.0
     assert curve["daily_solar_days"] == 26
     # The evidence behind the day-block model: an invalid model zeroes `b` and
     # `trust`, so without the t, the R² and the note a row cannot say *which*
