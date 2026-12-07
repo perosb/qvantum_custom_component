@@ -408,7 +408,6 @@ _BUILDING_SENSOR_KEYS = frozenset(
         "heat_loss_coefficient",
         "heating_degree_hours",
         "weather_normalized_heating",
-        "electricity_per_degree_hour",
         "thermal_time_constant",
         "thermal_mass",
     }
@@ -1682,6 +1681,15 @@ class QvantumEfficiencySensorEntity(CoordinatorEntity, SensorEntity):
             attributes["coverage_days"] = round(snapshot.building_coverage_days, 1)
         elif self._metric_key in ("scop_total", "aux_heat_share"):
             attributes["coverage_days"] = round(snapshot.coverage_days, 1)
+        if self._metric_key == "electricity_per_degree_hour":
+            # Two windows meet in this ratio: the numerator is the SCOP counters
+            # and the denominator the heating meter's degree-hours. One
+            # `coverage_days` would name one side and hide which of them is thin,
+            # which is the reading the definition depends on.
+            attributes["coverage_days"] = round(snapshot.coverage_days, 1)
+            attributes["degree_hours_coverage_days"] = round(
+                snapshot.building_coverage_days, 1
+            )
         if self._metric_key == "thermal_time_constant":
             attributes["episodes"] = snapshot.thermal_episodes
             attributes["gain_k_per_h"] = (

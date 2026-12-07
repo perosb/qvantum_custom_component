@@ -799,10 +799,20 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         # counters and the denominator is the heating meter's own alignment —
         # the definition the pool has always used, so a v25 row continues the
         # series instead of stepping it.
-        electricity_per_degree_hour_wh = electricity_per_degree_hour(
-            short_deltas.get("compressorenergy"),
-            short_deltas.get("additionalenergy"),
-            heating_degree_hours,
+        #
+        # The numerator takes the **same coverage gate** as `scop_total` over the
+        # same deltas. `_window` returns partial deltas for any coverage above
+        # zero, so a counter entity enabled mid-window would divide a few days of
+        # electricity by a full month of degree-hours and read as an unusually
+        # efficient house — the exact mistake the shared-span rule exists for.
+        electricity_per_degree_hour_wh = (
+            electricity_per_degree_hour(
+                short_deltas.get("compressorenergy"),
+                short_deltas.get("additionalenergy"),
+                heating_degree_hours,
+            )
+            if short_coverage >= MIN_COVERAGE_DAYS
+            else None
         )
         (
             thermal_time_constant,
