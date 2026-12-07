@@ -1108,6 +1108,15 @@ class QvantumCurvePointSensor(QvantumCurveSensorEntity):
             # The baseline already sits on the pump's floor, so the clamp is
             # structural and there is nothing to adjust.
             "floor_pinned": self._curve_key in snapshot.floor_pinned_points,
+            # Clamped at the floor with the baseline just above it (inside the
+            # write dead band): structural too, but not a pin — the point can
+            # be raised, it just cannot be written lower.
+            "near_floor": self._curve_key in snapshot.near_floor_points,
+            # Which bound bit, when the point is clamped at all.
+            "clamped_floor": self._curve_key in snapshot.clamped_floor_points,
+            "clamped_ceiling": (
+                self._curve_key in snapshot.clamped_ceiling_points
+            ),
         }
 
 
@@ -1198,6 +1207,9 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             "clamped": snapshot.clamped,
             "clamped_points": list(snapshot.clamped_points),
             "floor_pinned_points": list(snapshot.floor_pinned_points),
+            "near_floor_points": list(snapshot.near_floor_points),
+            "clamped_floor_points": list(snapshot.clamped_floor_points),
+            "clamped_ceiling_points": list(snapshot.clamped_ceiling_points),
         }
 
 
@@ -1315,6 +1327,9 @@ class QvantumCurveCoverageSensor(QvantumCurveSensorEntity):
             "extrapolated_points": list(snapshot.extrapolated_points),
             "clamped_points": list(snapshot.clamped_points),
             "floor_pinned_points": list(snapshot.floor_pinned_points),
+            "near_floor_points": list(snapshot.near_floor_points),
+            "clamped_floor_points": list(snapshot.clamped_floor_points),
+            "clamped_ceiling_points": list(snapshot.clamped_ceiling_points),
             "trim_evidence": dict(snapshot.trim_evidence),
             # Beside the hours: what the fit indicates *now*. A knot with 0
             # hours keeps the trim it earned, so the hours alone cannot say

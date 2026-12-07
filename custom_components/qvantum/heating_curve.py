@@ -56,6 +56,14 @@ OUTDOOR_TEMPS: tuple[int, ...] = tuple(HEATING_CURVE_OUTDOOR_TEMPS.values())
 MIN_SUPPLY_C = 10.0
 MAX_SUPPLY_C = 80.0
 
+#: Supply degrees a knot must move before the table is rewritten, and the same
+#: width around the pump's floor inside which a clamp is **structural**: a
+#: baseline point that close to the floor can never be written below it, so a
+#: request under the floor is the floor's answer, not a point to adjust.
+#: ``curve_coordinator.MIN_WRITE_DELTA_C`` aliases this value; the coupling is
+#: deliberate, because a narrower dead band would make the same knot writable.
+WRITE_DEAD_BAND_C = 0.75
+
 #: How many hours ahead the outdoor anticipation looks.
 DEFAULT_OUTDOOR_HORIZON_H = 6
 #: Fraction of the baseline supply change applied now.
@@ -270,6 +278,18 @@ class CurveResult:
     #: Kept apart from ``clamped_points`` so that field keeps meaning "something
     #: to act on", which is also what the ``days_clamped`` counter pools.
     floor_pinned_points: tuple[str, ...] = ()
+    #: Clamped at the floor while the baseline point sits just **above** it —
+    #: within ``WRITE_DEAD_BAND_C``. The same structural clamp as an exact floor
+    #: pin (the point cannot be written lower inside the dead band), but not
+    #: covered by ``floor_pinned_points`` because the baseline is not on the
+    #: floor. Reported apart so neither list has to guess what the other means.
+    near_floor_points: tuple[str, ...] = ()
+    #: The actionable clamps, split by the bound that bit: the floor side is a
+    #: request below the pump's minimum with a baseline point far enough above
+    #: it to be worth moving, the ceiling side a demand above the maximum.
+    #: ``clamped_points`` is their union, so the boolean keeps one meaning.
+    clamped_floor_points: tuple[str, ...] = ()
+    clamped_ceiling_points: tuple[str, ...] = ()
     cop_c: float = 0.0
     precharge_c: float = 0.0
     #: The room-error integral's contribution, in supply degrees, always
@@ -1868,7 +1888,10 @@ def compute_curve(
     effective_trims: dict[str, float] = {}
     supplies: list[tuple[str, float]] = []
     clamped_points: list[str] = []
+    clamped_floor_points: list[str] = []
+    clamped_ceiling_points: list[str] = []
     floor_pinned_points: list[str] = []
+    near_floor_points: list[str] = []
     for key, (_, supply) in zip(CURVE_KEYS, points, strict=True):
         trim = 0.0
         if point_trims is not None:
@@ -1883,12 +1906,24 @@ def compute_curve(
             # puts it there) cannot express a request below it, and the clamp
             # repeats on every computation whatever the weather does. Nothing
             # can be adjusted — the floor is the answer — so it is not a
-            # ``clamped`` point that a user should act on. The ceiling side is
-            # left alone: a demand above the pump's maximum is real and should
-            # stay visible.
+            # ``clamped`` point that a user should act on.
+            #
+            # The same is true inside the write dead band: a point at
+            # ``low + 0.5`` cannot be written below the floor either, because
+            # the write guard ignores a change under ``WRITE_DEAD_BAND_C``. It
+            # is reported as ``near_floor`` rather than ``floor_pinned`` so the
+            # two states stay distinguishable, but it is not actionable. The
+            # ceiling side is left alone: a demand above the pump's maximum is
+            # real and should stay visible.
             if bounded > value and supply <= low + 1e-9:
                 floor_pinned_points.append(key)
+            elif bounded > value and supply <= low + WRITE_DEAD_BAND_C:
+                near_floor_points.append(key)
+            elif bounded > value:
+                clamped_floor_points.append(key)
+                clamped_points.append(key)
             else:
+                clamped_ceiling_points.append(key)
                 clamped_points.append(key)
         supplies.append((key, bounded))
 
@@ -1921,6 +1956,9 @@ def compute_curve(
         clamped=bool(clamped_points),
         clamped_points=tuple(clamped_points),
         floor_pinned_points=tuple(floor_pinned_points),
+        near_floor_points=tuple(near_floor_points),
+        clamped_floor_points=tuple(clamped_floor_points),
+        clamped_ceiling_points=tuple(clamped_ceiling_points),
         cop_c=cop_c,
         precharge_c=precharge_c,
         room_integral_c=room_integral_c,
