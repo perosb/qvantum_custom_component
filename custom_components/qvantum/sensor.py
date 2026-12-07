@@ -297,6 +297,18 @@ _EFFICIENCY_SENSOR_CONFIG: dict[str, dict[str, object]] = {
         "precision": 3,
         "diagnostic": True,
     },
+    # All electricity per heating degree-hour: the pool's climate-normalised
+    # comparison, and the one figure that makes a house's own weeks comparable
+    # without waiting for the season. Diagnostic like its heat-normalised
+    # sibling above, and a separate field from it on purpose — see the summary.
+    "electricity_per_degree_hour": {
+        "icon": "mdi:lightning-bolt-outline",
+        "unit": "Wh/K·h",
+        "scale": 1.0,
+        "precision": 0,
+        "field": "electricity_per_degree_hour_wh",
+        "diagnostic": True,
+    },
     # Identified from the room decay while the pump is not heating.
     "thermal_time_constant": {
         "icon": "mdi:timer-sand",
@@ -1669,6 +1681,15 @@ class QvantumEfficiencySensorEntity(CoordinatorEntity, SensorEntity):
             attributes["coverage_days"] = round(snapshot.building_coverage_days, 1)
         elif self._metric_key in ("scop_total", "aux_heat_share"):
             attributes["coverage_days"] = round(snapshot.coverage_days, 1)
+        if self._metric_key == "electricity_per_degree_hour":
+            # Two windows meet in this ratio: the numerator is the SCOP counters
+            # and the denominator the heating meter's degree-hours. One
+            # `coverage_days` would name one side and hide which of them is thin,
+            # which is the reading the definition depends on.
+            attributes["coverage_days"] = round(snapshot.coverage_days, 1)
+            attributes["degree_hours_coverage_days"] = round(
+                snapshot.building_coverage_days, 1
+            )
         if self._metric_key == "thermal_time_constant":
             attributes["episodes"] = snapshot.thermal_episodes
             attributes["gain_k_per_h"] = (

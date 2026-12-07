@@ -163,6 +163,16 @@ def efficiency_snapshot():
         dhw_standing_episodes=3,
         dhw_standing_hours=21.5,
         compressor_starts_per_hour=1.2,
+        # The degree-hours and the ratio over them: the 30-day electricity
+        # (176.4 + 12.8 = 189.2 kWh) divided by the same window's heating
+        # demand, 5000 K·h → 37.84 Wh/K·h. Filled so the fixture row carries the
+        # pair, not two nulls (the `room_integral_c` precedent).
+        heating_degree_hours=5000.0,
+        # 412.6 kWh over 5000 K·h = 208.3 HDD → 1.98 kWh/HDD. A large number
+        # here would be a different unit, and the pair exists precisely so a
+        # reader can tell the two normalised figures apart.
+        weather_normalized_heating=1.98,
+        electricity_per_degree_hour_wh=37.84,
         scop_total=2.66,
         scop_total_90d=2.81,
         # The deltas the two SCOP figures divide, and the component scores the
@@ -496,6 +506,23 @@ def test_fitted_carries_both_scop_windows() -> None:
     assert fitted["scop_total"] == 2.66
     assert fitted["scop_total_90d"] == 2.81
     assert fitted["scop_total_90d"] != fitted["scop_total"]
+
+
+def test_fitted_carries_electricity_per_degree_hour() -> None:
+    """The pool's comparison metric, exported instead of derived per consumer.
+
+    The site computed it from the four counter deltas and the degree-hours, so
+    two consumers could drift and nobody could say which base temperature the
+    number used (the tooltip said 17 °C while the export counts with 15). It
+    sits beside `weather_normalized_heating` — heat per degree-**day** — which
+    is a different numerator and a different unit.
+    """
+    fitted = build()["fitted"]
+
+    assert fitted["heating_degree_hours"] == 5000.0
+    assert fitted["electricity_per_degree_hour_wh"] == pytest.approx(37.84)
+    assert fitted["weather_normalized_heating"] == pytest.approx(1.98)
+    assert fitted["weather_normalized_heating"] != fitted["electricity_per_degree_hour_wh"]
 
 
 def test_fitted_expresses_scop_in_the_eu_labels_unit() -> None:

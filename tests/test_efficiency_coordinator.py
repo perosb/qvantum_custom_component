@@ -377,6 +377,11 @@ class TestComputeSnapshot:
         assert snapshot.scop_total is None
         assert snapshot.scop_total_90d is None
         assert snapshot.aux_heat_share is None
+        # The ratio over the same deltas takes the same gate: `_window` returns
+        # partial deltas for any coverage above zero, so without it a counter
+        # enabled mid-window would divide a few days of electricity by a full
+        # month of degree-hours and read as an unusually efficient house.
+        assert snapshot.electricity_per_degree_hour_wh is None
         # The deltas are still what the window measured: the gate withholds the
         # ratio, not the evidence, so a row can show *why* there is no figure.
         assert snapshot.scop_heating_kwh == pytest.approx(20.0)

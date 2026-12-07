@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Säänormalisoitu lämmitys"
       },
+      "electricity_per_degree_hour": {
+        "name": "Sähkö astetuntia kohden"
+      },
       "thermal_time_constant": {
         "name": "Vaipparakenteen aikavakio"
       },

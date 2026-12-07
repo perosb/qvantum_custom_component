@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Vädernormaliserad uppvärmning"
       },
+      "electricity_per_degree_hour": {
+        "name": "El per gradtimme"
+      },
       "thermal_time_constant": {
         "name": "Byggnadens tidskonstant"
       },

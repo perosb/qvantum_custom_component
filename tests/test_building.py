@@ -11,6 +11,7 @@ from custom_components.qvantum.building import (
     MIN_FIT_ROWS,
     MIN_TIME_CONSTANT_H,
     degree_hours,
+    electricity_per_degree_hour,
     fit_heat_loss,
     fit_time_constant,
     weather_normalized_heating,
@@ -53,6 +54,36 @@ class TestWeatherNormalizedHeating:
     def test_invalid_input(self):
         assert weather_normalized_heating(True, 48.0) is None
         assert weather_normalized_heating(20.0, "x") is None
+
+
+class TestElectricityPerDegreeHour:
+    """All electricity per heating degree-hour — the pool's comparison metric.
+
+    Measured on the pool 2026-12-07 over 23 rows: 65 (p25), 95 (median), 122
+    (p75) Wh/K·h, so the figure discriminates between houses. It uses only the
+    electricity counters and the degree-hours, which is why the two rows whose
+    SCOP counter pair is provably impossible still carry a usable value here.
+    """
+
+    def test_wh_per_degree_hour(self):
+        # 176.4 + 12.8 = 189.2 kWh over 5000 K·h = 37.84 Wh/K·h.
+        assert electricity_per_degree_hour(176.4, 12.8, 5000.0) == pytest.approx(37.84)
+
+    def test_no_electricity_is_not_free_heating(self):
+        # A flat counter reads 0.0 by design (a window with no element), and a
+        # zero would rank first in a lower-is-better comparison.
+        assert electricity_per_degree_hour(0.0, 0.0, 5000.0) is None
+
+    def test_zero_or_missing_degree_hours(self):
+        assert electricity_per_degree_hour(100.0, 10.0, 0.0) is None
+        assert electricity_per_degree_hour(100.0, 10.0, -5.0) is None
+        assert electricity_per_degree_hour(100.0, 10.0, None) is None
+        assert electricity_per_degree_hour(None, 10.0, 5000.0) is None
+        assert electricity_per_degree_hour(100.0, None, 5000.0) is None
+
+    def test_invalid_input(self):
+        assert electricity_per_degree_hour(True, 10.0, 5000.0) is None
+        assert electricity_per_degree_hour(100.0, "x", 5000.0) is None
 
 
 class TestFitHeatLoss:
