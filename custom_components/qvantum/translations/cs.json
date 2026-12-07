@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Počasím normalizované vytápění"
       },
+      "electricity_per_degree_hour": {
+        "name": "Elektřina na stupňohodinu"
+      },
       "thermal_time_constant": {
         "name": "Časová konstanta obálky"
       },

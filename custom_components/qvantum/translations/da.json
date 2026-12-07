@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Vejrnormaliseret opvarmning"
       },
+      "electricity_per_degree_hour": {
+        "name": "El pr. gradtime"
+      },
       "thermal_time_constant": {
         "name": "Tidskonstant for klimaskærmen"
       },

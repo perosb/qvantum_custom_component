@@ -1298,12 +1298,13 @@
    "efficiency_health_grade": "B",
    "efficiency_health_scop_score": 0.9,
    "efficiency_health_score": 0.72,
+   "electricity_per_degree_hour_wh": 37.84,
    "eta_s_percent": 106.4,
    "eta_s_percent_90d": 112.4,
    "eu_class": "A+",
    "eu_class_90d": "A+",
    "heat_loss_w_per_k": 152.4,
-   "heating_degree_hours": null,
+   "heating_degree_hours": 5000.0,
    "scop_additional_kwh": 12.8,
    "scop_compressor_implied": 2.766,
    "scop_compressor_implied_flag": null,
@@ -1318,7 +1319,7 @@
    "thermal_gain_k_per_h": 0.12,
    "thermal_mass_kwh_per_k": 1.7,
    "thermal_time_constant": 41.5,
-   "weather_normalized_heating": null
+   "weather_normalized_heating": 82.4
   },
   "integration_version": "2026.10.4",
   "plant": {

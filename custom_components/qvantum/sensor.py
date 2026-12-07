@@ -297,6 +297,18 @@ _EFFICIENCY_SENSOR_CONFIG: dict[str, dict[str, object]] = {
         "precision": 3,
         "diagnostic": True,
     },
+    # All electricity per heating degree-hour: the pool's climate-normalised
+    # comparison, and the one figure that makes a house's own weeks comparable
+    # without waiting for the season. Diagnostic like its heat-normalised
+    # sibling above, and a separate field from it on purpose — see the summary.
+    "electricity_per_degree_hour": {
+        "icon": "mdi:lightning-bolt-outline",
+        "unit": "Wh/K·h",
+        "scale": 1.0,
+        "precision": 0,
+        "field": "electricity_per_degree_hour_wh",
+        "diagnostic": True,
+    },
     # Identified from the room decay while the pump is not heating.
     "thermal_time_constant": {
         "icon": "mdi:timer-sand",
@@ -396,6 +408,7 @@ _BUILDING_SENSOR_KEYS = frozenset(
         "heat_loss_coefficient",
         "heating_degree_hours",
         "weather_normalized_heating",
+        "electricity_per_degree_hour",
         "thermal_time_constant",
         "thermal_mass",
     }

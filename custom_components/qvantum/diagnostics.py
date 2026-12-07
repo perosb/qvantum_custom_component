@@ -288,6 +288,7 @@ _EFFICIENCY_FIELDS = (
     "heat_loss_w_per_k",
     "heating_degree_hours",
     "weather_normalized_heating",
+    "electricity_per_degree_hour_wh",
     "thermal_time_constant",
     "thermal_gain_k_per_h",
     "thermal_mass_kwh_per_k",

@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Weer-genormaliseerde verwarming"
       },
+      "electricity_per_degree_hour": {
+        "name": "Elektriciteit per graaduur"
+      },
       "thermal_time_constant": {
         "name": "Tijdconstante van de gebouwschil"
       },

@@ -209,6 +209,44 @@ def weather_normalized_heating(
     return value if math.isfinite(value) and value > 0.0 else None
 
 
+def electricity_per_degree_hour(
+    compressor_kwh: object,
+    additional_kwh: object,
+    degree_hours_k: object,
+) -> float | None:
+    """All electrical input per heating degree-hour (Wh/K·h).
+
+    ``(compressor + element) * 1000 / degree_hours`` — the pool's
+    climate-normalised comparison, and the one figure that makes a house's own
+    weeks comparable without waiting for the season to end. Lower is better.
+
+    Three things the name does not say, and the docs do:
+
+    - the numerator is **all** electricity in the window — heating, tap water,
+      the element and standby — while the denominator is the *heating* demand,
+      so a house with heavy hot-water use reads worse;
+    - the house's size is not normalised, only the weather;
+    - and the weather is only half normalised: colder hours need more heat per
+      degree-hour *and* the compressor delivers it at a lower COP, so the figure
+      still rises in a cold spell. It is a running cost, not an efficiency.
+
+    ``None`` when an input is missing, when the degree-hours are zero or
+    negative (a warm window would divide by it), or when the window carried no
+    electricity at all — a flat counter is not "free heating", and a zero here
+    would rank first in a lower-is-better comparison.
+    """
+    compressor = finite(compressor_kwh)
+    additional = finite(additional_kwh)
+    degree_hours_val = finite(degree_hours_k)
+    if compressor is None or additional is None or degree_hours_val is None:
+        return None
+    electricity = compressor + additional
+    if electricity <= 0.0 or degree_hours_val <= 0.0:
+        return None
+    value = electricity * 1000.0 / degree_hours_val
+    return value if math.isfinite(value) and value > 0.0 else None
+
+
 def fit_heat_loss(
     hours: Sequence[tuple[int, float, float]],
     *,

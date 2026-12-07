@@ -1707,6 +1707,7 @@ class TestQvantumEfficiencySensors:
             "heat_loss_coefficient",
             "heating_degree_hours",
             "weather_normalized_heating",
+            "electricity_per_degree_hour",
             "thermal_time_constant",
             "thermal_mass",
             "dhw_standing_loss",

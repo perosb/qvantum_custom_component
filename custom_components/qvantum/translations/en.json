@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Weather-normalized heating"
       },
+      "electricity_per_degree_hour": {
+        "name": "Electricity per degree-hour"
+      },
       "thermal_time_constant": {
         "name": "Envelope time constant"
       },

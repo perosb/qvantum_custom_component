@@ -29,6 +29,7 @@ from homeassistant.util import dt as dt_util
 from .building import (
     MIN_FIT_ROWS,
     degree_hours,
+    electricity_per_degree_hour,
     fit_heat_loss,
     fit_time_constant,
     weather_normalized_heating,
@@ -209,6 +210,10 @@ class EfficiencySnapshot:
     heat_loss_w_per_k: float | None = None
     heating_degree_hours: float | None = None
     weather_normalized_heating: float | None = None
+    #: All electricity per heating degree-hour (Wh/K·h) — the pool's comparison
+    #: metric, exported so the site reads one definition instead of deriving its
+    #: own. **Not** `weather_normalized_heating`, which is heat per degree-day.
+    electricity_per_degree_hour_wh: float | None = None
     thermal_time_constant: float | None = None
     thermal_gain_k_per_h: float | None = None
     thermal_mass_kwh_per_k: float | None = None
@@ -788,6 +793,17 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         ) = self._building_metrics(
             sum_series.get("heatingenergy", []), mean_series, now_ts
         )
+        # The ratio the pool compares installations on, computed once here and
+        # exported. Its two windows are both the 30-day one but aligned to
+        # different series on purpose: the numerator is the SCOP window's
+        # counters and the denominator is the heating meter's own alignment —
+        # the definition the pool has always used, so a v25 row continues the
+        # series instead of stepping it.
+        electricity_per_degree_hour_wh = electricity_per_degree_hour(
+            short_deltas.get("compressorenergy"),
+            short_deltas.get("additionalenergy"),
+            heating_degree_hours,
+        )
         (
             thermal_time_constant,
             thermal_gain_k_per_h,
@@ -856,6 +872,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             thermal_episodes=thermal_episodes,
             heating_degree_hours=heating_degree_hours,
             weather_normalized_heating=normalized_heating,
+            electricity_per_degree_hour_wh=electricity_per_degree_hour_wh,
             normalized_rising=normalized_rising,
             dhw_standing_loss=dhw_standing_loss,
             dhw_standing_loss_w_per_k=self._standing_loss_w_per_k(),

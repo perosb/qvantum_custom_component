@@ -439,6 +439,56 @@ The pool's 1.5–6.0 band is deliberately **not** used: a ground-source QG sits
 above 5 by design and an air-source unit in a cold climate near 2.0, so that band
 would flag families rather than contradictions.
 
+## `electricity_per_degree_hour_wh` — the normalised running cost
+
+```text
+(compressor_kwh + additional_kwh) × 1000 / heating_degree_hours   [Wh/K·h]
+```
+
+All electricity in the 30-day SCOP window — heating, tap water, the element and
+standby — divided by the heating demand over the same period. Lower is better.
+It exists because `scop_total` cannot answer "is this week better than last
+week": that ratio moves with the season, and a homeowner comparing two of their
+own months reads the weather. Normalising by the degree-hours removes the
+*how much heat the house needed* half of that.
+
+Four things the figure is not, and the name does not say:
+
+- **Not house-size normalised.** Only the weather is. Two houses at the same
+  outdoor temperature still differ by floor area and envelope.
+- **Not DHW-free.** The numerator carries every kilowatt-hour the pump drew,
+  including hot water and standby, while the denominator is *heating* demand —
+  a house with heavy draw reads worse for a reason that is not the heater.
+- **Not weather-free either.** Cold hours need more heat per degree-hour *and*
+  the compressor delivers it at a lower COP, so the figure still rises in a cold
+  spell. It is a running cost, not an efficiency.
+- **Not `weather_normalized_heating`.** That field is **heat** per heating
+  degree-**day** (`kWh/HDD`); this one is **electricity** per degree-**hour**.
+  Both use `DEFAULT_BASE_TEMP_C` = 15 °C — the Swedish degree-day convention's
+  17 is *not* used, and a reader who assumes it is will mis-scale the number.
+  The two also disagree in kind with `heat_loss_w_per_k` (W/K), which is a
+  physical property of the envelope: measured on the pool 2026-12-07, the
+  weather-normalised heat figure runs 1.2–1.7× the loss-derived one purely
+  because of the base difference.
+
+**The two windows are aligned to different series, on purpose.** The numerator
+is the SCOP window's counters (all four aligned to their common span), the
+denominator is the heating meter's own alignment — the definition the pool site
+has used since it started deriving this by hand. Changing the alignment would
+step every installation's series in the pool, so the field reproduces it; when
+this was computed in two places, the two could drift and the base temperature
+was written down only in a tooltip (which said 17 °C until 2026-12-07).
+
+`None` when an input is missing, when the degree-hours are zero or negative,
+or when the window carried no electricity at all. A flat counter is not free
+heating, and a zero here would rank first in a lower-is-better comparison —
+measured on the pool the same day: one row published `0 Wh/K·h` and led the
+"best" sort while its compressor counter had never stepped.
+
+Diagnostic entity (`sensor.*_electricity_per_degree_hour`), exported as
+`fitted.electricity_per_degree_hour_wh`. The pool site reads the field and keeps
+its own arithmetic only for rows that predate it.
+
 ## `cop_heating`
 
 A rolling one-hour window of counter deltas over **heating-mode electrical

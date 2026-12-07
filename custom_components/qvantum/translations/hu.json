@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Időjárás-normalizált fűtés"
       },
+      "electricity_per_degree_hour": {
+        "name": "Villamosenergia fokóránként"
+      },
       "thermal_time_constant": {
         "name": "Burkolat időállandója"
       },

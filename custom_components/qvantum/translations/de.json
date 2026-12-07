@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Wetterbereinigte Heizung"
       },
+      "electricity_per_degree_hour": {
+        "name": "Strom pro Gradstunde"
+      },
       "thermal_time_constant": {
         "name": "Zeitkonstante der Gebäudehülle"
       },

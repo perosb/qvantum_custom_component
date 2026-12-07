@@ -668,6 +668,9 @@
       "weather_normalized_heating": {
         "name": "Ogrzewanie znormalizowane pogodowo"
       },
+      "electricity_per_degree_hour": {
+        "name": "Energia elektryczna na stopniodni"
+      },
       "thermal_time_constant": {
         "name": "Stała czasowa przegród"
       },

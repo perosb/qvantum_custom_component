@@ -341,7 +341,15 @@ _ENTITY_PREFIXES = (
 #: exported an `a`, so the pool could not ask the question those columns exist
 #: for — does the model that acts land on the identified envelope loss? — and
 #: without `c` a difference cannot be told from a shifted line
-#: (`Q = a·ΣΔT + 24c − b·ΣGHI`). Changed meaning plus new fields.
+#: (`Q = a·ΣΔT + 24c − b·ΣGHI`).
+#: v25 also carries `fitted.electricity_per_degree_hour_wh`: all electricity
+#: (heating + tap water + element + standby) per heating degree-hour, the figure
+#: the pool site had been deriving by hand. It is exported so one definition
+#: serves both — and so the field, not a constant in a consumer, carries the
+#: base temperature (`DEFAULT_BASE_TEMP_C` = 15 °C, not the Swedish degree-day
+#: convention's 17; the site's tooltip said 17 until 2026-12-07). Not to be
+#: confused with `weather_normalized_heating`, which is **heat** per degree-day.
+#: Changed meaning plus new fields.
 SUMMARY_SCHEMA_VERSION = 25
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -399,6 +407,11 @@ FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     "heat_loss_w_per_k",
     "heating_degree_hours",
     "weather_normalized_heating",
+    # All electricity per heating degree-hour (Wh/K·h) — the pool's comparison
+    # metric. Beside its heat-normalised sibling on purpose: the two differ only
+    # in the numerator (electricity vs heat) and are read as the same figure if
+    # they sit apart.
+    "electricity_per_degree_hour_wh",
     "thermal_time_constant",
     "thermal_gain_k_per_h",
     "thermal_mass_kwh_per_k",

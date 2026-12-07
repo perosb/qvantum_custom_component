@@ -668,7 +668,8 @@ review has to catch:
 
 - Never add a derived key (`cop_*`, `scop_total`, `aux_heat_share`,
   `efficiency_health`, `tap_water_cap`/`tap_water_minutes`, `dhw_meter_*`,
-  `dhw_charge_*`, `heating_power_mean_w`) to `DEFAULT_ENABLED_*` /
+  `dhw_charge_*`, `heating_power_mean_w`, `electricity_per_degree_hour`) to
+  `DEFAULT_ENABLED_*` /
   `DEFAULT_DISABLED_*`: those lists are also the fetch universe, so the client
   would request a metric the API does not return. Create the entity explicitly
   in its platform and list the key in `special_sensor_keys`, so registry cleanup
@@ -703,6 +704,15 @@ review has to catch:
   (`qn8position` = 0) and no `heatingenergy` counter step — or the element's
   energy is divided by a rise it did not cause. The counter is the signal, not
   the derived `heatingpower`, which is zero in exactly the state being guarded.
+- The two normalised figures are **not** the same measurement:
+  `weather_normalized_heating` is **heat** per heating degree-**day**
+  (`kWh/HDD`) and `electricity_per_degree_hour_wh` is **all electricity** per
+  heating degree-**hour** (`Wh/K·h`). Both use `DEFAULT_BASE_TEMP_C` = 15 °C —
+  not the Swedish degree-day convention's 17 — and the second one's numerator
+  includes DHW and standby while its denominator is heating only, so a
+  hot-water-heavy house reads worse. The export carries the ratio so one
+  definition serves the pool and the site; the site keeps its own arithmetic
+  only as a fallback for rows that predate the field.
 - `dhwpower` is instantaneous and must **not** be integrated for energy;
   `heatingpower` is a counter rate that holds between steps (a ~3–4 min average —
   no heating-water flow exists to replace it, so it must not be "fixed" into a
