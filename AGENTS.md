@@ -711,9 +711,9 @@ review has to catch:
   use `DEFAULT_BASE_TEMP_C` = 15 °C — not the Swedish degree-day convention's
   17 — and the second one's numerator includes DHW while its denominator is
   heating only, so a hot-water-heavy house reads worse. Its numerator is **not**
-  the whole grid draw: the standby floor is absent from the counters
-  (`powertotal` ~160 W at 0 W compressor, the counters 0.1–0.2 kWh/h below the
-  `powertotal` integral), which understates a mild window most. The export carries the ratio so one
+  the whole grid draw — the standby floor is absent from those two counters,
+  which understates a mild window most; `docs/derived-metrics.md` carries the
+  measurement behind that. The export carries the ratio so one
   definition serves the pool and the site; the site keeps its own arithmetic
   only as a fallback for rows that predate the field.
 - `dhwpower` is instantaneous and must **not** be integrated for energy;
