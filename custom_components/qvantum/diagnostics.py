@@ -625,6 +625,17 @@ def _curve_room_error_diagnostics(snapshot: Any) -> dict[str, Any] | None:
     }
 
 
+def _point_names(snapshot: Any, attribute: str) -> list[str]:
+    """A snapshot's knot tuple as a list of names, ``[]`` when it has none.
+
+    Five lists in the curve block share this shape, and the shape is the guard:
+    an older or stub snapshot has no attribute at all, so ``getattr(..., None)
+    or ()`` is what keeps a dump from raising on it. One copy, because the next
+    list added would otherwise carry its own version of the guard.
+    """
+    return [str(point) for point in (getattr(snapshot, attribute, None) or ())]
+
+
 def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
     """Return adaptive heating-curve state (Modbus only).
 
@@ -752,37 +763,22 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "clamped": getattr(snapshot, "clamped", None),
         # Which point wants to leave the pump's supply limits: the baseline
         # point is what to adjust, so a dump must name it.
-        "clamped_points": [
-            str(point)
-            for point in (getattr(snapshot, "clamped_points", None) or ())
-        ],
+        "clamped_points": _point_names(snapshot, "clamped_points"),
         # The warm end pinned on the pump's floor: clamped on every computation
         # and not something the baseline can answer, so it is not in the list
         # above. A dump names them so the two cases stay distinguishable.
-        "floor_pinned_points": [
-            str(point)
-            for point in (getattr(snapshot, "floor_pinned_points", None) or ())
-        ],
+        "floor_pinned_points": _point_names(snapshot, "floor_pinned_points"),
         # Same clamp, with the baseline point just above the floor (inside the
         # write dead band). Structural like a pin, but a different state: the
         # point is not *on* the floor, so it is neither ``floor_pinned`` nor
         # actionable, and a dump has to carry it to keep the three apart.
-        "near_floor_points": [
-            str(point)
-            for point in (getattr(snapshot, "near_floor_points", None) or ())
-        ],
+        "near_floor_points": _point_names(snapshot, "near_floor_points"),
         # ``clamped_points`` split by the bound that bit, so a report can say
         # which end of the table wants to leave the pump's supply limits.
-        "clamped_floor_points": [
-            str(point)
-            for point in (getattr(snapshot, "clamped_floor_points", None) or ())
-        ],
-        "clamped_ceiling_points": [
-            str(point)
-            for point in (
-                getattr(snapshot, "clamped_ceiling_points", None) or ()
-            )
-        ],
+        "clamped_floor_points": _point_names(snapshot, "clamped_floor_points"),
+        "clamped_ceiling_points": _point_names(
+            snapshot, "clamped_ceiling_points"
+        ),
         "deviation_c": getattr(snapshot, "deviation_c", None),
         "ready": getattr(snapshot, "ready", None),
         "blocker": getattr(snapshot, "blocker", None),

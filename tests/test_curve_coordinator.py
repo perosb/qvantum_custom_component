@@ -5340,6 +5340,26 @@ class TestCurveCounters:
         assert counters["since"] == "2026-10-01"
 
 
+def test_the_reach_is_one_definition_for_the_writes_and_the_counters() -> None:
+    """The write mask and the curve-end counter must scope the same knots.
+
+    They read one helper because they have to agree: a counter that included a
+    knot the write path treats as unreachable would report weather the house
+    never saw, and counting the whole table let a frozen cold end mark every day
+    (measured 2026-12-04 on the pool). A forecast at 10 °C reaches the 10/0 pair
+    and the margin beyond it — never the −30 end.
+    """
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+
+    reach = coordinator._points_in_reach(VALUES, {1_760_000_000: 10.0})
+
+    assert "curve_10" in reach
+    assert "curve_0" in reach
+    assert "curve_minus_30" not in reach
+    # No forecast and no reading: nothing is known, so nothing may be skipped.
+    assert coordinator._points_in_reach({}) == frozenset(CURVE_KEYS)
+
+
 async def test_a_clamped_knot_outside_reach_marks_no_day() -> None:
     """A day at the curve's end is a day the weather could reach it.
 

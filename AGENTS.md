@@ -849,9 +849,11 @@ The rules that must not drift:
   bound it hit (`clamped_floor_points` / `clamped_ceiling_points`), so a pool row
   can say *which* end wants to leave the pump's limits.
 - The curve-end counters count only the knots the **forecast can reach**
-  (`points_in_reach`): `compute_curve` evaluates all seven knots whatever the
-  outdoor temperature is, so counting the whole table marked a frozen cold end on
-  every single day and the pool read that as weather. `days_extrapolated` and the
+  (`points_in_reach`, through one `_points_in_reach` helper the write mask reads
+  too — the two have to scope the same knots): `compute_curve` evaluates all
+  seven knots whatever the outdoor temperature is, so counting the whole table
+  marked a frozen cold end on every single day and the pool read that as
+  weather. `days_extrapolated` and the
   union `days_at_curve_end` are `null` when the learned span is unknown — a
   frozen baseline never carries one, because the fit only runs while the curve is
   off — since `0` is the value a *measured* span with nothing outside it

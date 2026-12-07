@@ -1979,6 +1979,34 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             )
             await asyncio.sleep(WRITE_PAUSE_SECONDS)
 
+    def _points_in_reach(
+        self,
+        values: Mapping[str, Any],
+        forecast_temperature: Mapping[int, float] | None = None,
+    ) -> frozenset[str]:
+        """The knots the weather can reach before the next forecast.
+
+        One definition, two readers: the write mask (which knots are worth
+        rewriting at all, ``_plan_point_writes``) and the curve-end counters
+        (which clamped or extrapolated knot the installation actually *lived
+        with*). They have to agree — a counter that includes a knot the write
+        path treats as unreachable reports weather the house never saw — and
+        they only agree while the arguments are built in one place. The snapshot
+        already holds the same mapping, so it passes it in instead of asking the
+        forecast twice.
+        """
+        if forecast_temperature is None:
+            forecast_temperature = (
+                self._forecast.temperature_by_hour()
+                if self._forecast is not None
+                else {}
+            )
+        return frozenset(
+            points_in_reach(
+                forecast_temperature, outdoor_c=self._numeric(values.get("bt1"))
+            )
+        )
+
     def _plan_point_writes(
         self,
         result: Any,
@@ -2011,14 +2039,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         follows it.
         """
         ideal = dict(result.points)
-        reach = frozenset(
-            points_in_reach(
-                self._forecast.temperature_by_hour()
-                if self._forecast is not None
-                else {},
-                outdoor_c=self._numeric(values.get("bt1")),
-            )
-        )
+        reach = self._points_in_reach(values)
         self._write_scope = tuple(
             key for key in CURVE_KEYS if key in reach
         )
@@ -3771,9 +3792,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         # whatever the outdoor temperature is, so counting the whole table let a
         # frozen cold end mark every single day — and the pool read that as "the
         # weather keeps pushing the curve into its limit", which it never did.
-        reach = points_in_reach(
-            forecast_temperature, outdoor_c=self._numeric(values.get("bt1"))
-        )
+        reach = self._points_in_reach(values, forecast_temperature)
         extrapolated: tuple[str, ...] = ()
         if learned_min is not None and learned_max is not None:
             extrapolated = tuple(
