@@ -12,6 +12,7 @@ import pytest
 
 from custom_components.qvantum.numeric import median
 from custom_components.qvantum.solar_gain import (
+    DAILY_MAX_B_M2,
     DAILY_MIN_COLD_WIND_DAYS,
     DAILY_MIN_COLD_WIND_HOURS,
     DAILY_MIN_COLD_WIND_HOURS_PER_DAY,
@@ -649,6 +650,34 @@ def test_daily_fit_rejects_a_single_day_that_carries_the_estimate() -> None:
     model = fit_daily_solar_model(rows)
 
     assert not model.valid
+    assert "jackknife" in model.notes
+
+
+def test_daily_fit_rejects_a_jackknife_string_outside_the_plausible_range() -> None:
+    """A leave-one-out refit past ``DAILY_MAX_B_M2`` refuses the window.
+
+    Measured on the pool 2026-12-08 (3f63b6): ``b`` 9.98 m² with jackknife
+    9.07-11.75 m², i.e. one day's removal moved the aperture past the bound the
+    point estimate is held to — and only the ±50 % band was applied to the
+    string, so the one valid day-block model in the fleet was the one the bound
+    exists to refuse. The window below is built the same way: every day but one
+    sits at 10.05 m² and a single high-irradiance day at 9.5 m² pulls the full
+    window just under the bound, so the band passes and only the bound catches
+    it.
+    """
+    rows = make_daily_rows(days=49, b=10.05, noise=40.0, seed=7)
+    rows[0] = replace(
+        rows[0],
+        sum_ghi_wm2=3300.0,
+        q_heat_wh=150.0 * rows[0].sum_delta_t_k + 24.0 * -300.0 - 9.5 * 3300.0,
+    )
+
+    model = fit_daily_solar_model(rows)
+
+    assert not model.valid
+    assert model.b_m2 <= DAILY_MAX_B_M2
+    assert model.b_jackknife_max_m2 > DAILY_MAX_B_M2
+    assert "outside" in model.notes
     assert "jackknife" in model.notes
 
 

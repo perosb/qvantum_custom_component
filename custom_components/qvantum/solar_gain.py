@@ -1462,6 +1462,19 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         return refused("jackknife fit failed", measured)
 
     band = DAILY_JACKKNIFE_BAND
+    # The bound the point estimate is held to applies to every leave-one-day-out
+    # refit too: a string that wanders past it is the same statement about the
+    # aperture, one day at a time, and the ±band test alone cannot see it
+    # because 1.5·b is above the bound once b is near it. Measured on the pool
+    # 2026-12-08: 3f63b6 published b 9.98 m² with jackknife 9.07-11.75 m² and
+    # passed every gate, so the one model the fleet had was the one the
+    # plausibility bound exists to refuse.
+    if max(jackknife) > DAILY_MAX_B_M2:
+        return refused(
+            f"jackknife {min(jackknife):.2f}-{max(jackknife):.2f} m² outside "
+            f"(0, {DAILY_MAX_B_M2:.0f}]",
+            measured,
+        )
     if not all(band * b <= value <= (1.0 + band) * b for value in jackknife):
         return refused(
             f"jackknife {min(jackknife):.2f}-{max(jackknife):.2f} m² vs {b:.2f} m²",
