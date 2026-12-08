@@ -1241,7 +1241,9 @@ low-sun hours), which is why the day block is the smallest window used.
 The day-block model is **gated**: at least 20 usable days (≥ 20 h of data and
 ≥ 5 heating hours each), a positive loss coefficient and aperture, `b`'s
 t-statistic ≥ 2.5, R² ≥ 0.85, and a leave-one-day-out check that no single day
-moves `b` by more than ±50 %. When a gate fails the model is *invalid*: it
+moves `b` by more than ±50 % **and that no refit leaves the plausible range
+`(0, 10]` m²** — the bound the point estimate is held to applies to the string
+too. When a gate fails the model is *invalid*: it
 returns zero coefficients, contributes nothing, and never preserves an older
 aperture. The solar term does not then go to zero — it **falls back to the
 hourly fit** (below), and is 0 only when that fit is unusable too. Because the
@@ -1273,6 +1275,14 @@ window, leaving 50 usable days and `t = 1.58`, where BT2 covered all 60 and gave
 BT2 (`t 5.44` / `4.61`, R² 0.91 / 0.90) and refused with the truncated series.
 The choice is scoped to the calibration consumer — the trims, the room-gain fit
 and the building metrics keep reading the configured sensor, as they should.
+
+The bound applies to the string, and it had to be added because the band alone
+does not reach it: measured on the pool 2026-12-08, 3f63b6 published `b`
+9.98 m² with jackknife 9.07–**11.75** m² and passed every gate, since 1.5·`b`
+(= 14.97) is above the 10 m² bound once `b` sits near it. That was the only
+valid day-block model in the twelve mature windows, so the gate now refuses the
+window it was written for; the fleet's honest state is zero valid day-block
+models in that sample, not one.
 
 When the day-block model is valid it is the one the term uses (its `b` and its
 `a` are converted with each other); the hourly fit remains as the fallback and
