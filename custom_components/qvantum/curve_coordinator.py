@@ -706,6 +706,11 @@ def _daily_to_state(model: SolarDailyModel | None) -> dict[str, Any] | None:
         "b": model.b_m2,
         "c": model.c_w,
         "trust": model.trust,
+        # The t-gate's own shrinkage (v26) is part of the same identification
+        # and round-trips with it — same reason as the wind column: a restart
+        # must not blank a measurement the pool is waiting for. Restored as
+        # None it would read as "no fit ran" beside a non-null `t_stat`.
+        "trust_provisional": model.trust_provisional,
         "r2": model.r2,
         "n_days": model.n_days,
         "b_std_err": model.b_std_err,
@@ -760,6 +765,10 @@ def _daily_from_state(state: Any) -> SolarDailyModel | None:
             b_m2=float(state["b"]),
             c_w=float(state["c"]),
             trust=float(state.get("trust", 0.0)),
+            # Absent (a state written before v26) is None, not 0.0: the
+            # tri-state is "no fit" versus a computed value, and the next
+            # calibration fills it without inventing evidence.
+            trust_provisional=finite(state.get("trust_provisional")),
             r2=float(state.get("r2", 0.0)),
             n_days=int(state.get("n_days", 0)),
             b_std_err=finite(state.get("b_std_err")),

@@ -257,6 +257,8 @@ def make_daily_model(**overrides) -> SolarDailyModel:
         b_m2=1.9,
         c_w=-600.0,
         trust=0.7,
+        # The t-gate's own shrinkage (v26); equal to `trust` on a valid model.
+        trust_provisional=0.692,
         r2=0.92,
         n_days=25,
         b_std_err=0.6,
@@ -4718,6 +4720,45 @@ async def test_a_store_without_the_wind_column_still_restores() -> None:
     assert wind.wind_valid is False
     assert wind.w_per_ms is None
     assert wind.wind_hours == 0
+
+
+async def test_the_provisional_trust_round_trips_with_the_daily_model() -> None:
+    """A restart must not turn a computed shrinkage into "no fit ran".
+
+    v26 exports the t-gate's own figure so the pool can watch an aperture
+    stabilise. Dropped from the stored state it restored as `None` — the value
+    that means "this window never reached a fit" — beside a non-null `t_stat`,
+    a combination the field's documentation says cannot happen, and the
+    evidence would be missing from exactly the rows v26 exists to carry.
+    """
+    model = make_daily_model(valid=False, trust=0.0, trust_provisional=0.35)
+    coordinator = make_coordinator(store=FakeStore())
+    coordinator._daily_model = model
+    payload = coordinator._state_payload()
+
+    restored = make_coordinator(store=FakeStore(data=payload))
+    await restored.async_restore()
+
+    daily = restored.daily_model
+    assert daily is not None
+    assert daily.trust == 0.0
+    assert daily.trust_provisional == pytest.approx(0.35)
+
+
+async def test_a_daily_state_without_the_provisional_key_still_restores() -> None:
+    # A store written before v26 has no key. That is "not measured yet", not a
+    # computed 0 — the next calibration fills it.
+    coordinator = make_coordinator(store=FakeStore())
+    coordinator._daily_model = make_daily_model()
+    payload = coordinator._state_payload()
+    payload["daily_model"].pop("trust_provisional", None)
+
+    restored = make_coordinator(store=FakeStore(data=payload))
+    await restored.async_restore()
+
+    daily = restored.daily_model
+    assert daily is not None and daily.valid
+    assert daily.trust_provisional is None
 
 
 async def test_daily_model_round_trips_through_the_store() -> None:

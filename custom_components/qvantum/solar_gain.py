@@ -568,6 +568,13 @@ class SolarDailyModel:
     trust: float
     r2: float
     n_days: int
+    #: The shrinkage the **t-gate alone** would have applied, reported so the
+    #: pool can measure whether an aperture stabilises before any of it acts.
+    #: Never applied: `trust` stays 0.0 on a refused window, and `valid`,
+    #: `b_m2` and `solar_c` are the three-column fit's. `None` means the window
+    #: never got as far as a fit (too few days, a singular design), which is
+    #: not the same reading as a computed 0.0. Equals `trust` when valid.
+    trust_provisional: float | None = None
     b_std_err: float | None = None
     t_stat: float | None = None
     b_first_half_m2: float | None = None
@@ -1353,6 +1360,10 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         "b_m2": 0.0,
         "c_w": 0.0,
         "trust": 0.0,
+        # Distance from "no arms", not a value of zero: a window that never
+        # reached a fit has no t-stat to shrink, and 0.0 would read as "the
+        # fit said no evidence".
+        "trust_provisional": None,
         "r2": 0.0,
         "n_days": n_days,
         # Reported on every return: a dump must be able to say "no wind term"
@@ -1400,6 +1411,9 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         "r2": max(0.0, min(1.0, r2)),
         "b_std_err": se_b,
         "t_stat": t_stat,
+        "trust_provisional": (
+            None if t_stat is None else _trust_from_t_stat(t_stat)
+        ),
     }
 
     # Diagnostics first, gates second: the two halves and the leave-one-out band
@@ -1491,6 +1505,7 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         b_m2=b,
         c_w=c,
         trust=trust,
+        trust_provisional=trust,
         r2=max(0.0, min(1.0, r2)),
         n_days=n_days,
         b_std_err=se_b,

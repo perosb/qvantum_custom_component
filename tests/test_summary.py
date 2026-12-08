@@ -107,7 +107,11 @@ def curve_coordinator(**overrides):
             a_w_per_k=97.6,
             c_w=52.0,
             b_m2=1.875,
-            trust=0.69,
+            trust=0.706,
+            # The t-gate's own shrinkage (v26). Equal to `trust` on a valid
+            # model, and the only place a *refused* window's evidence shows:
+            # `trust` is 0.0 there while this one says what t alone carried.
+            trust_provisional=0.706,
             n_days=26,
             t_stat=3.1,
             r2=0.91,
@@ -645,6 +649,12 @@ def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
     assert gain["fitted"]["source"] == "room_temp_external"
     assert gain["fitted"]["window"] == "auto"
     assert curve["daily_solar_b_m2"] == 1.875
+    # v26: the t-gate's own shrinkage beside the applied `trust`. On a refused
+    # window `trust` is 0.0, so without this field a row could say the model was
+    # refused but not how much evidence the window carried — and the pool's
+    # question is whether that evidence grows as the window lengthens.
+    assert curve["daily_solar_trust"] == 0.706
+    assert curve["daily_solar_trust_provisional"] == 0.706
     # v25: the applied fit's own slope and intercept. The diagnostic variants
     # exported theirs and the model that acts did not, so "does `a` land on the
     # identified envelope loss?" could not be asked of the fit that moves the

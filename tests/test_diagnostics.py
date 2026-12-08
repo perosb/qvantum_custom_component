@@ -260,6 +260,8 @@ def _solar_daily_model() -> SolarDailyModel:
         b_m2=1.9,
         c_w=-600.0,
         trust=0.7,
+        # The t-gate's own shrinkage (v26), equal to `trust` on a valid model.
+        trust_provisional=0.692,
         r2=0.92,
         n_days=25,
         b_std_err=0.6,
@@ -747,6 +749,9 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["model"]["b_m2"] == 2.5
     assert curve["model_daily"]["b_m2"] == 1.9
     assert curve["model_daily"]["t_stat"] == 3.0
+    # v26: beside the applied trust, what the t-gate alone would have given —
+    # the only figure that survives on a refused window, where trust is 0.
+    assert curve["model_daily"]["trust_provisional"] == 0.692
     assert curve["model_daily"]["n_days"] == 25
     assert curve["model_daily"]["valid"] is True
     assert curve["model_daily"]["b_jackknife_min_m2"] == 1.5

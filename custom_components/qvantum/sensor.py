@@ -1514,6 +1514,14 @@ class QvantumCurveSolarModelSensor(QvantumCurveSensorEntity):
                     "b_m2": round(daily.b_m2, 4),
                     "c_w": round(daily.c_w, 1),
                     "trust": round(daily.trust, 3),
+                    # Reported, never applied: what the t-gate alone would have
+                    # given. `trust` is 0.0 on a refused model, so this is the
+                    # only place the sensor can show the evidence it carried.
+                    "trust_provisional": (
+                        None
+                        if daily.trust_provisional is None
+                        else round(daily.trust_provisional, 3)
+                    ),
                     "r2": round(daily.r2, 3),
                     "b_std_err": (
                         None

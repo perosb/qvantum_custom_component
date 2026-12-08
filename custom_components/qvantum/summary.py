@@ -351,7 +351,16 @@ _ENTITY_PREFIXES = (
 #: convention's 17; the site's tooltip said 17 until 2026-12-07). Not to be
 #: confused with `weather_normalized_heating`, which is **heat** per degree-day.
 #: Changed meaning plus new fields.
-SUMMARY_SCHEMA_VERSION = 25
+#: v26 carries `curve.daily_solar_trust_provisional`: the shrinkage the t-gate
+#: alone would have applied (`t²/(t² + 4)`), beside the applied `trust` that is
+#: 0.0 on a refused window. Additive and never applied — `valid`, `b_m2`,
+#: `solar_c` and every written point are unchanged. The pool needs it to answer
+#: whether an aperture stabilises across rows before any of it may act:
+#: measured 2026-12-08, 11 of 12 mature day-block windows were refused and the
+#: same installation flipped the aperture's sign and size across releases
+#: (18b1a1 +10.21 → −2.61 → −5.25 → −5.09 → −8.39 m²) with no fit code change
+#: in those intervals. `null` means the window never reached a fit.
+SUMMARY_SCHEMA_VERSION = 26
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -931,6 +940,15 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         "daily_solar_c_w": _number(getattr(daily, "c_w", None)),
         "daily_solar_b_m2": _number(getattr(daily, "b_m2", None)),
         "daily_solar_trust": _number(getattr(daily, "trust", None)),
+        # v26: what the **t-gate alone** would have applied. `trust` is 0.0 on
+        # every refused window, so a row could say the model was refused but
+        # not how much evidence the t-statistic carried — and the pool's
+        # question is whether that evidence grows as the window lengthens.
+        # Never applied, and `null` (not 0.0) when the window never reached a
+        # fit: a computed zero and "no fit" are different facts.
+        "daily_solar_trust_provisional": _number(
+            getattr(daily, "trust_provisional", None)
+        ),
         "daily_solar_days": _number(getattr(daily, "n_days", None)),
         # The evidence behind the day-block model, not just its outcome. An
         # invalid model zeroes `b` and `trust`, so v9 rows could say "no model"

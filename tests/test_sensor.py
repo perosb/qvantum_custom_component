@@ -2889,6 +2889,7 @@ class TestQvantumSolarDailyModelSensor:
             b_m2=1.9,
             c_w=-600.0,
             trust=0.7,
+            trust_provisional=0.692,
             r2=0.92,
             n_days=25,
             b_std_err=0.6,
@@ -2915,15 +2916,21 @@ class TestQvantumSolarDailyModelSensor:
         assert daily_attributes["n_days"] == 25
         assert daily_attributes["b_jackknife_min_m2"] == 1.5
         assert daily_attributes["valid"] is True
+        assert daily_attributes["trust_provisional"] == 0.692
 
     def test_ungated_daily_model_falls_back_to_the_hourly_trust(self, mock_device):
         daily = SolarDailyModel(
             a_w_per_k=152.0,
             b_m2=1.9,
             c_w=-600.0,
-            trust=0.7,
+            # A refused window zeroes the applied trust; the provisional figure
+            # is what the t-gate alone would have given, and it is the only
+            # place the sensor can show the evidence the window carried.
+            trust=0.0,
+            trust_provisional=0.35,
             r2=0.92,
             n_days=25,
+            t_stat=1.5,
             valid=False,
             notes="jackknife 0.40-6.00 m² vs 1.90 m²",
         )
@@ -2935,6 +2942,12 @@ class TestQvantumSolarDailyModelSensor:
         assert entity.native_value == 25
         assert entity.extra_state_attributes["model_daily"]["valid"] is False
         assert "jackknife" in entity.extra_state_attributes["model_daily"]["notes"]
+        # A refused model has no applied trust, and the sensor is the only place
+        # the window's own evidence is visible: the field is what the t-gate
+        # alone would have given, so it carries a number where `trust` is 0.
+        daily_attributes = entity.extra_state_attributes["model_daily"]
+        assert daily_attributes["trust"] == 0.0
+        assert daily_attributes["trust_provisional"] == 0.35
 
     def test_gain_sensor_reports_the_day_block_source(self, mock_device):
         coordinator = _efficiency_coordinator(EfficiencySnapshot(solar_gain_now_w=300.0))

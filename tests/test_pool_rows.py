@@ -83,6 +83,15 @@ def test_the_current_row_matches_what_the_code_exports():
     # The other blocks hold live measurements and are compared by shape only.
     assert stored["device"] == live["device"]
 
+    # v26: the day-block row carries the t-gate's own shrinkage beside the
+    # applied trust. On this fixture (a valid model) the two must agree — a 0
+    # here would mean the field is still wired to the empty model rather than
+    # to the fit that was measured.
+    assert stored["curve"]["daily_solar_trust_provisional"] == (
+        stored["curve"]["daily_solar_trust"]
+    )
+    assert stored["curve"]["daily_solar_trust_provisional"] > 0
+
 
 @pytest.mark.parametrize("version", sorted(_rows()))
 def test_an_older_row_still_parses(version):
