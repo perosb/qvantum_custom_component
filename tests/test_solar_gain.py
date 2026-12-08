@@ -681,6 +681,45 @@ def test_daily_fit_rejects_a_jackknife_string_outside_the_plausible_range() -> N
     assert "jackknife" in model.notes
 
 
+def test_a_refused_window_reports_the_t_gates_shrinkage_separately() -> None:
+    """``trust`` is 0 on a refusal; ``trust_provisional`` says what t carried.
+
+    The pool's question is whether a window's evidence grows towards the gate,
+    and an applied `trust` of 0.0 cannot answer it: every refused model looks
+    identical there however strong its t-statistic is. The field is
+    diagnostic only — `valid`, `b_m2` and the written table are unchanged.
+    """
+    model = fit_daily_solar_model(make_daily_rows(noise=3000.0, seed=5))
+
+    assert not model.valid
+    assert "t " in model.notes
+    assert model.trust == 0.0
+    assert model.t_stat is not None
+    assert model.trust_provisional is not None
+    assert 0.0 < model.trust_provisional < 1.0
+    assert model.trust_provisional == pytest.approx(
+        _trust_from_t_stat(model.t_stat)
+    )
+
+
+def test_a_window_that_never_reached_a_fit_has_no_provisional_trust() -> None:
+    # Too few days means no fit ran, which is not the same reading as a fitted
+    # window whose t-statistic carried no evidence: `None` versus a computed 0.
+    model = fit_daily_solar_model(make_daily_rows(days=10))
+
+    assert not model.valid
+    assert model.trust_provisional is None
+
+
+def test_a_valid_model_reports_one_shrinkage_in_both_fields() -> None:
+    # Above the t bar the clamp never binds, so the two fields must agree —
+    # otherwise the diagnostic would describe a model nobody applied.
+    model = fit_daily_solar_model(make_daily_rows())
+
+    assert model.valid
+    assert model.trust_provisional == pytest.approx(model.trust)
+
+
 def test_daily_fit_records_halves_and_jackknife() -> None:
     model = fit_daily_solar_model(make_daily_rows())
 

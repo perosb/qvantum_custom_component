@@ -789,8 +789,11 @@ Entities:
   (the day-block model's when it is valid, otherwise the hourly one), with the
   hourly coefficients (`a_w_per_k`, `b_m2`, `b_std_err`, `r2_opaque`,
   `r2_solar`) and a `model_daily` block carrying the day-block `a`, `b`, `t`,
-  `r2`, `n_days`, the two window halves, the jackknife range and the gate
-  `notes` that explain why a term is missing. Diagnostic entity.
+  `r2`, `n_days`, the two window halves, the jackknife range, `trust` beside
+  `trust_provisional` (what the t-gate alone would have applied — `trust` is 0
+  on a refused model, so this is the only place the sensor shows how much
+  evidence the window carried; never applied, `None` when no fit ran) and the
+  gate `notes` that explain why a term is missing. Diagnostic entity.
 - `sensor.qvantum_adaptive_curve_wind_model` — the wind column of the same
   day-block fit: state is the identified sensitivity in W/K per m/s, or
   `unknown` while it does not pass its gates (that is the answer, not 0 — an

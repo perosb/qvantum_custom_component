@@ -563,6 +563,10 @@ def _curve_daily_model_diagnostics(model: Any) -> dict[str, Any] | None:
         "b_m2": getattr(model, "b_m2", None),
         "c_w": getattr(model, "c_w", None),
         "trust": getattr(model, "trust", None),
+        # The t-gate's own shrinkage (v26): on a refused window `trust` is 0,
+        # so this is the only figure in the dump that says how much evidence
+        # the t-statistic carried. Reported, never applied.
+        "trust_provisional": getattr(model, "trust_provisional", None),
         "r2": getattr(model, "r2", None),
         "b_std_err": getattr(model, "b_std_err", None),
         "t_stat": getattr(model, "t_stat", None),
