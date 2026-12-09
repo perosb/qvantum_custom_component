@@ -560,9 +560,12 @@ class QvantumCurveCard extends HTMLElement {
         roomIntegral: num(attr(adj, "room_integral_c")),
         roomMean: num(attr(dev, "indoor_margin_mean_c")),
         wind: num(attr(adj, "wind_c")),
-        // Which terms are switched on, and whether the wind column could be
-        // identified at all: "on but idle" must not look like "off".
+        // Which terms are switched on, and what the wind term applied: since v26
+        // a pair whose own gate refused it still acts through the shrinkage
+        // toward the fleet prior, so "on but idle" must not be judged by
+        // `wind_valid` alone.
         terms: attr(adj, "terms") || {},
+        windApplied: num(attr(adj, "wind_c")) || 0,
         windValid: attr(adj, "wind_valid") === true,
         windCold: num(attr(adj, "wind_cold_hours")),
         windRequired: num(attr(adj, "wind_required_cold_hours")),
@@ -983,8 +986,11 @@ class QvantumCurveCard extends HTMLElement {
             ? ` · ${fmt(a.windDays, 0)}/${fmt(a.windDaysRequired, 0)} ${t.days}`
             : "")
         : null;
+    // "Idle" means the term is on but applies nothing; `wind_valid` alone can no
+    // longer answer that, because a pair its own gate refused still acts through
+    // the shrinkage toward the fleet prior (v26).
     const windChip = a.terms.wind
-      ? a.windValid
+      ? a.windApplied
         ? term(t.tWind, a.wind)
         : term(t.tWind, null, "idle", windEvidence)
       : a.windValid

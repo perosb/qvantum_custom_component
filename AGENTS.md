@@ -767,15 +767,25 @@ The rules that must not drift:
   and the room-error integral are on because their inputs are measured. The rule
   is *identified/measured terms on, heuristic ones off*: a switch can only
   silence a valid model, never force an invalid one to act.
-- The wind coefficient is identified **twice**, and only one of them may act:
-  the coupled four-column fit (`wind_valid` → `wind_c`) and a **winter** fit
-  without the GHI column (`wind_winter_*`), because wind evidence needs cold
-  weather while the aperture needs day-to-day GHI variation, and those
-  requirements are near-disjoint at high latitudes. The winter pair is
-  **reported, never applied**, exactly like the COP column (`a_w_per_k_cop` /
-  `b_m2_cop`, which moves the aperture in the windows it rescues). A review asks
-  which of the two a changed line feeds: no diagnostic pair may reach `wind_c`,
-  `b_m2`, `solar_c` or a written table without a pool-validated reason.
+- The wind coefficient is a **shrinkage toward a fleet prior**, not a local
+  measurement: the day-block fit and a night/constant-temperature fit of the same
+  house land a factor of two apart (0.71 vs 1.39 W/K per m/s) at t ~1.3 each, so
+  `wind_adjustment_c` blends the local relative pair (w/a) with
+  `WIND_RELATIVE_PRIOR_PER_MS` by `t²/(t²+4)` — the fleet identifies it
+  (2.06 ± 0.56 %/ms, t 3.68), a house cannot. The winter pair is evidence even
+  when its own gate refused it (that gate says "may act alone").
+- The wind coefficient is identified **twice**, and from v26 both of them feed
+  `wind_c` — only through the shrinkage above, never at face value: the coupled
+  four-column fit (`wind_valid`) and a **winter** fit without the GHI column
+  (`wind_winter_*`), because wind evidence needs cold weather while the aperture
+  needs day-to-day GHI variation, and those requirements are near-disjoint at
+  high latitudes. The winter pair's own gate answers "may it act alone", and its
+  **physical** gates are re-checked at the point of use (`w > 0`, `a > 0`, the
+  a-relative plausibility bound) because a refused fit still publishes its
+  numbers. The COP column (`a_w_per_k_cop` / `b_m2_cop`) remains **reported,
+  never applied**. A review asks which of the two a changed line feeds: no
+  diagnostic pair may reach `b_m2`, `solar_c` or a written table without a
+  pool-validated reason, and `wind_c` only with one.
 - The **room-error integral** is the only term that reads the outcome, and its
   invariants are load-bearing: one-sided **output** (never raises — a cold house
   is the cap's floor and the trims' job) with a **magnitude that unwinds** when
@@ -829,8 +839,10 @@ The rules that must not drift:
 - The solar aperture comes from the **day-block energy balance**, never from
   heating hours (the sunny hours are exactly the ones the pump's room term has
   switched off). An ungated window means **no** term, never a preserved older
-  aperture. Wind is identified but off by default and is a **site proxy**: "no
-  identifiable term" is the correct answer for a sheltered site.
+  aperture. Wind is off by default and is a **site proxy**: what the term acts on
+  is the fleet prior blended with the local pair, so a sheltered site's weak
+  coefficient shrinks toward the average instead of being read as "no term" —
+  only a non-positive or absent pair means no term at all.
 - The load term is fed by a **poll-resolution rolling mean** of `heatingpower`
   with a 30-minute coverage gate — never by one sample per curve cycle, which
   aliases the compressor's cycling. Below the gate nothing is published. It runs

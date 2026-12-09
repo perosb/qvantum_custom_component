@@ -374,6 +374,12 @@ class CurveSnapshot:
     #: Wind's contribution to the shared adjustment, 0 whenever the term is off
     #: or the model's wind column failed its gates.
     wind_c: float = 0.0
+    #: The relative wind coefficient behind ``wind_c`` (fraction of the loss per
+    #: m/s) and which fit supplied it. The term can act on a pair whose own gate
+    #: refused it, so without these two the sensor cannot answer "why is wind_c
+    #: non-zero while wind_valid is false".
+    wind_relative_per_ms: float | None = None
+    wind_evidence: str | None = None
     #: The air-side margin the indoor cap acted on, and whether it exists at
     #: all: without a fresh indoor reading the cap is inert, so a warm house
     #: cannot veto a raise and nothing brakes the curve when the house is warm.
@@ -3978,6 +3984,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 0.0 if result is None else getattr(result, "room_integral_c", 0.0)
             ),
             wind_c=0.0 if result is None else result.wind_c,
+            wind_relative_per_ms=(
+                None if result is None else result.wind_relative_per_ms
+            ),
+            wind_evidence=None if result is None else result.wind_evidence,
         )
         self._async_sync_ready_issue(snapshot, now_ts)
         return snapshot

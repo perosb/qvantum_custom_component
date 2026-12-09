@@ -262,7 +262,10 @@ _ENTITY_PREFIXES = (
 #: sensor reading, and is not inferred. Additive — but the inference as shipped
 #: read a **key in the payload** as an answered register; v24 fixes that, see
 #: below.
-#: 23: the two day-balance diagnostics, both **reported and never applied**.
+#: 23: the two day-balance diagnostics. `curve.daily_solar_*_cop*` is reported
+#: and never applied; `curve.daily_wind_winter_*` supplies the wind term's
+#: *evidence* but never acts alone (see the v26 note: the term is a shrinkage
+#: toward a fleet prior, and an installation cannot identify it by itself).
 #: `curve.daily_wind_winter_*` is the wind interaction fitted *without* the GHI
 #: column, so it can be identified in a window whose aperture cannot be — wind
 #: evidence needs ΔT ≥ 15 K (winter) while the aperture needs day-to-day GHI
@@ -362,7 +365,18 @@ _ENTITY_PREFIXES = (
 #: measured 2026-12-08, 11 of 12 mature day-block windows were refused and the
 #: same installation flipped the aperture's sign and size across releases
 #: (18b1a1 +10.21 → −2.61 → −5.25 → −5.09 → −8.39 m²) with no fit code change
-#: in those intervals. `null` means the window never reached a fit.
+#: in those intervals. `null` means the window never reached a fit — or that the
+#: stored model was written before the field existed, which resolves on the next
+#: calibration.
+#: v26 also makes the **wind term** act on the winter pair: `wind_c` is now a
+#: shrinkage of the installation's own relative coefficient toward a fleet prior
+#: (`WIND_RELATIVE_PRIOR_PER_MS`, 2.06 ± 0.56 %/ms at t 3.68 over four winter
+#: pairs), weighted `t²/(t²+4)`. A house cannot identify this term alone —
+#: measured 2026-12-09, the day-block fit and a night/constant-temperature fit of
+#: the same house landed 1.39 and 0.71 W/K per m/s at t 1.17 and 1.34 — so what
+#: changed is the coefficient's provenance, not the switch: `terms.wind` is still
+#: off by default. No field changed meaning; `daily_wind_winter_valid` keeps
+#: saying whether the pair could act alone.
 #: v26 also **changes the meaning** of `counters.days_extrapolated` and of the
 #: union `days_at_curve_end`: they now count days the weather reached a knot the
 #: trims cannot indicate anything at — more than `TRIM_MAX_DISTANCE_C` outside
@@ -1013,8 +1027,10 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         # ΔT ≥ 15 K (winter) and the aperture needs day-to-day GHI variation,
         # which a Nordic winter does not carry — the two requirements are nearly
         # disjoint, so the coupled column is unreachable exactly where the term
-        # matters. Reported, never applied: `wind_c` still reads the coupled
-        # pair, and `terms.wind` stays the user's switch.
+        # matters. The winter pair *is* the applied term's evidence when the
+        # coupled fit failed (0 of 9 pool rows carry a valid one), through the
+        # shrinkage toward the fleet prior; `wind_c` reads the coupled pair only
+        # when it is valid, and `terms.wind` stays the user's switch.
         "daily_wind_winter_w_per_ms": _number(
             getattr(daily, "w_per_ms_winter", None)
         ),
