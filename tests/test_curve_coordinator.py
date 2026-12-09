@@ -2021,6 +2021,18 @@ async def test_trim_evidence_is_read_once_per_day() -> None:
     assert reader.await_count == 2
 
 
+async def test_a_failed_evidence_read_keeps_the_last_span() -> None:
+    """A recorder hiccup is not evidence that nothing was measured."""
+    coordinator = make_coordinator()
+    coordinator._trim_evidence = {"curve_0": 12}
+    coordinator._async_trim_observations = AsyncMock(side_effect=RuntimeError("boom"))
+
+    evidence = await coordinator._async_refresh_trim_evidence(1_700_086_400.0)
+
+    assert evidence == {"curve_0": 12}
+    assert coordinator._trim_evidence_ts is None
+
+
 def test_curve_deviation_uses_interpolated_supply() -> None:
     points = {**BASELINE, "curve_10": 39.0}
 
