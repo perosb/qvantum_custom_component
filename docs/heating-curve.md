@@ -1210,6 +1210,13 @@ raises the supply, and `k` the **relative** coefficient — a fraction of the
 envelope loss per m/s, so the fitted `a` cancels and the term does not depend on
 which `a` a fit happened to produce.
 
+**The prior is a QE figure**: all four pooled pairs are QE (one carrying `QE-4`,
+three inferred from the answered metrics on a full Modbus payload). The relative
+form normalises house *size*, not envelope *composition* — an exhaust-air QE's
+loss includes the ventilation stream, whose wind coupling need not match a
+naturally ventilated QA/QH or a QG — so the value is not claimed
+family-independent, and no winter pair exists outside QE yet.
+
 `k` is a **shrinkage** of the installation's own fit toward the fleet prior
 `WIND_RELATIVE_PRIOR_PER_MS` (0.0206, i.e. 2.06 %/ms), weighted
 `t²/(t²+4)` — the same shrinkage the solar aperture uses. This is the one term a

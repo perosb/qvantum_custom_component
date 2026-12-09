@@ -726,9 +726,13 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # raw value without its source cannot be read.
         "solar_raw_c": getattr(snapshot, "solar_raw_c", None),
         "solar_raw_source": getattr(snapshot, "solar_raw_source", None),
-        # Wind's contribution: 0 whenever the optional term is off or the
-        # model's wind column failed its gates, which a dump must show.
+        # Wind's contribution, and the coefficient behind it: the term can act
+        # on a pair whose own gate refused it (through the shrinkage toward the
+        # fleet prior), so `wind_valid: false` beside a non-zero `wind_c` is
+        # expected — `wind_evidence` says which fit supplied it.
         "wind_c": getattr(snapshot, "wind_c", None),
+        "wind_relative_per_ms": getattr(snapshot, "wind_relative_per_ms", None),
+        "wind_evidence": getattr(snapshot, "wind_evidence", None),
         # The room-error integral: the only term that reads the outcome. Its
         # size over days says whether the proportional loop leaves an offset it
         # has to carry, and a value pinned at -ROOM_INTEGRAL_MAX_C says the

@@ -55,6 +55,7 @@ from .efficiency_coordinator import (
     QvantumEfficiencyCoordinator,
 )
 from .entity import QvantumEntity, finalize_platform_setup, resolve_device_id
+from .heating_curve import WIND_RELATIVE_PRIOR_PER_MS
 from .maintenance_coordinator import QvantumMaintenanceCoordinator
 from .plant_analytics import (
     eu_label,
@@ -1595,12 +1596,28 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
         not "no wind effect", and reporting 0 would read like one.
         """
         snapshot = self.coordinator.data
-        if snapshot is None or snapshot.daily_model is None:
+        if snapshot is None:
+            return None
+        # The coefficient the term actually applies, not the local fit's face
+        # value: since v26 it is the local pair shrunk toward the fleet prior, so
+        # a refused pair can still act and a valid one is no longer the whole
+        # answer. ``unknown`` stays reserved for "no pair at all".
+        applied = snapshot.wind_relative_per_ms
+        if applied is None:
             return None
         daily = snapshot.daily_model
-        if not daily.wind_valid or daily.w_per_ms is None:
+        if daily is None:
             return None
-        return round(daily.w_per_ms, 2)
+        # Back to this entity's unit (W/K per m/s) with the loss the pair was
+        # fitted against, so the state stays comparable with the old reading.
+        loss = (
+            daily.a_w_per_k
+            if snapshot.wind_evidence == "coupled"
+            else daily.a_w_per_k_winter
+        )
+        if not loss:
+            return None
+        return round(applied * loss, 2)
 
     @property
     def available(self) -> bool:
@@ -1618,6 +1635,13 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
         terms = getattr(self.coordinator, "terms", {}) or {}
         return {
             "valid": daily.wind_valid,
+            "evidence": snapshot.wind_evidence,
+            "prior_per_ms": round(WIND_RELATIVE_PRIOR_PER_MS * 100.0, 2),
+            "relative_per_ms": (
+                None
+                if snapshot.wind_relative_per_ms is None
+                else round(snapshot.wind_relative_per_ms * 100.0, 2)
+            ),
             "term_enabled": bool(terms.get("wind", False)),
             "applied_c": round(snapshot.wind_c, 2),
             "cold_hours": daily.wind_cold_hours,

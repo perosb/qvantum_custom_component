@@ -107,6 +107,15 @@ WIND_MAX_C: float = 2.0
 #: at t ~1.3 each (0.71 vs 1.39 W/K per m/s), so a local value shrinks toward
 #: this one instead of acting alone. Re-derived by the pool script; the number
 #: here is the published figure, and a test pins it.
+#:
+#: **Composition: all four pairs are QE** (18b1a1 carries `QE-4`; the other three
+#: are inferred from the answered metrics on a full Modbus payload). The relative
+#: form normalises house *size*, not envelope *composition*: an exhaust-air QE's
+#: loss includes the ventilation stream, whose wind coupling need not match a
+#: naturally ventilated QA/QH or a QG. No winter pair exists outside QE (the pool
+#: cannot supply one), so the value is **not claimed family-independent** — it is
+#: a QE figure, and the term stays off by default. A per-family prior is the next
+#: step once another family publishes winter pairs.
 WIND_RELATIVE_PRIOR_PER_MS = 0.0206
 #: Hours averaged for the wind term. A gust in one forecast hour is noise; the
 #: envelope response integrates over hours, which is what the calm average of
@@ -272,6 +281,13 @@ class CurveResult:
     solar_raw_source: str | None
     load_c: float
     capped_by_indoor: bool
+    #: The wind coefficient the term used, as a fraction of the loss per m/s, and
+    #: which fit supplied it (``coupled`` / ``winter``). Reported because the
+    #: term now acts on a pair whose own gate refused it: without these two the
+    #: only way to tell "why is wind_c non-zero while wind_valid is false" is to
+    #: re-derive the blend by hand.
+    wind_relative_per_ms: float | None = None
+    wind_evidence: str | None = None
     #: The band the shared adjustment was tested against, ``None`` on the side
     #: that did not apply this cycle. Published so a reader can tell a clamp
     #: that bit from one that merely sat on the edge — and see *what* it was
@@ -768,6 +784,36 @@ def wind_relative_per_ms(daily: SolarDailyModel | None) -> tuple[float, float] |
     return None
 
 
+def wind_applied_relative_per_ms(daily: SolarDailyModel | None) -> float | None:
+    """The relative wind coefficient the term actually uses, prior blended in.
+
+    ``t²/(t²+4)`` weights the installation's own pair against
+    :data:`WIND_RELATIVE_PRIOR_PER_MS` — the same shrinkage the solar aperture
+    uses. ``None`` when neither pair carries a usable coefficient, so "no
+    evidence" stays distinguishable from "the prior alone" (which never applies:
+    a prior is not evidence that this house has wind).
+    """
+    evidence = wind_relative_per_ms(daily)
+    if evidence is None:
+        return None
+    relative, t_stat = evidence
+    if relative <= 0.0:
+        return None
+    weight = t_stat * t_stat / (t_stat * t_stat + 4.0) if t_stat > 0.0 else 0.0
+    return weight * relative + (1.0 - weight) * WIND_RELATIVE_PRIOR_PER_MS
+
+
+def wind_evidence(daily: SolarDailyModel | None) -> str | None:
+    """Which fit supplied the coefficient: ``coupled``, ``winter`` or nothing."""
+    if daily is None:
+        return None
+    if daily.wind_valid and daily.w_per_ms and daily.a_w_per_k:
+        return "coupled" if wind_relative_per_ms(daily) else None
+    if wind_relative_per_ms(daily) is not None:
+        return "winter"
+    return None
+
+
 def wind_adjustment_c(
     daily: SolarDailyModel | None,
     wind_by_hour: Mapping[int, float],
@@ -795,11 +841,8 @@ def wind_adjustment_c(
     Returns 0.0 when nothing usable is held: no fit, no positive coefficient, no
     wind reading, or the house warmer than its target.
     """
-    evidence = wind_relative_per_ms(daily)
-    if evidence is None:
-        return 0.0
-    relative, t_stat = evidence
-    if relative <= 0.0:
+    coefficient = wind_applied_relative_per_ms(daily)
+    if coefficient is None or coefficient <= 0.0:
         return 0.0
     wind_ms = smooth_wind(wind_by_hour, now_ts)
     if wind_ms is None or wind_ms <= 0.0:
@@ -809,8 +852,6 @@ def wind_adjustment_c(
     delta_t = indoor_target_c - outdoor_c
     if delta_t <= 0.0:
         return 0.0
-    weight = t_stat * t_stat / (t_stat * t_stat + 4.0) if t_stat > 0.0 else 0.0
-    coefficient = weight * relative + (1.0 - weight) * WIND_RELATIVE_PRIOR_PER_MS
     # ``curve_slope`` is d(supply)/d(outdoor), i.e. negative: colder outside
     # means more supply. Extra loss therefore needs the negated slope, which is
     # the same conversion the solar term uses with its sign (a gain lowers the
@@ -2116,4 +2157,6 @@ def compute_curve(
         precharge_c=precharge_c,
         room_integral_c=room_integral_c,
         wind_c=wind_c,
+        wind_relative_per_ms=wind_applied_relative_per_ms(daily_model),
+        wind_evidence=wind_evidence(daily_model),
     )

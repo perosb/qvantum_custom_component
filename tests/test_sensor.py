@@ -857,18 +857,55 @@ class TestQvantumCurveSensors:
             wind_hours=1438,
             wind_notes="cold_hours=612 w=2.40",
         )
-        coordinator = _curve_coordinator(_curve_snapshot(), daily=daily)
+        # v26: the state is the coefficient the term *applies* (the local pair
+        # shrunk toward the fleet prior), expressed back in this entity's unit
+        # with the loss the pair was fitted against.
+        snapshot = _curve_snapshot(
+            wind_relative_per_ms=2.4 / 152.0 * 0.9, wind_evidence="coupled"
+        )
+        coordinator = _curve_coordinator(snapshot, daily=daily)
         coordinator._terms = {"solar": True, "wind": True}
         entity = QvantumCurveWindModelSensor(
             coordinator, "adaptive_curve_wind_model", mock_device
         )
 
-        assert entity.native_value == 2.4
+        assert entity.native_value == pytest.approx(2.16, abs=0.01)
         attributes = entity.extra_state_attributes
         assert attributes["valid"] is True
+        assert attributes["evidence"] == "coupled"
         assert attributes["term_enabled"] is True
         assert attributes["t_stat"] == 4.8
         assert attributes["applied_c"] == 0.0
+
+    def test_wind_model_sensor_reports_a_shrunk_winter_pair(self, mock_device):
+        """A refused winter pair can act; the sensor must not say "unknown".
+
+        `wind_valid` answers "may this act alone", and it is false for almost
+        every installation (0 of 9 pool rows). The state reports the applied
+        coefficient instead, so "unknown" is reserved for no pair at all.
+        """
+        daily = make_daily_model_stub(
+            wind_valid=False,
+            w_per_ms_winter=1.28,
+            a_w_per_k_winter=55.0,
+            w_t_stat_winter=1.07,
+            wind_cold_hours=296,
+            wind_hours=1415,
+        )
+        snapshot = _curve_snapshot(
+            wind_relative_per_ms=0.0104, wind_evidence="winter"
+        )
+        coordinator = _curve_coordinator(snapshot, daily=daily)
+        entity = QvantumCurveWindModelSensor(
+            coordinator, "adaptive_curve_wind_model", mock_device
+        )
+
+        assert entity.native_value == pytest.approx(0.0104 * 55.0, abs=0.01)
+        attributes = entity.extra_state_attributes
+        assert attributes["valid"] is False
+        assert attributes["evidence"] == "winter"
+        assert attributes["relative_per_ms"] == pytest.approx(1.04, abs=0.01)
+        assert attributes["prior_per_ms"] == pytest.approx(2.06, abs=0.01)
 
     def test_point_sensor_unavailable_without_point(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot(points={}))
