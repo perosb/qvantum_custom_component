@@ -397,8 +397,15 @@ The flag beside it speaks only of **possibility**:
 | value | flag | why |
 |---|---|---|
 | ≤ 1.0 | `low` | a month at or below resistive heating means every hour was element-only |
-| ≥ 8.0 | `high` | the Carnot limit at a 20 °C source and 40 °C condensing is ~15.7, and real machines reach 30–40 % of it |
-| 1.0 < value < 8.0 | — | the merely improbable stays unflagged and readable; 6.02 is unreasonable for that pump and still not impossible |
+| ≥ 6.0 | `high` | the ceiling is the **identity bound**, `heat ≤ 6 × compressor + element` — the same `HEATING_POWER_COP_CEILING` the heating-power guard uses, so past it the four deltas contradict each other whatever the machine could do |
+| 1.0 < value < 6.0 | — | the merely improbable stays unflagged and readable; 5.4 is high for an air-source unit in December and still a number a machine produces |
+
+The ceiling was 8.0 (a Carnot-relative machine limit) until 2026-12-09, and that
+described the wrong thing: a row implying **7.37** — heat 5230 kWh against a
+ceiling of 4504 — kept its SCOP weighted into the health letter although its own
+counters already failed the identity. The flag exists to protect the letter from
+a broken counter pair, so it has to name the counters' contradiction, not the
+machine's impossibility.
 
 **A flagged pair is withheld from the letter, not scored.** The flag marks a
 contradiction, and a contradiction is not an efficiency: scoring it turns the

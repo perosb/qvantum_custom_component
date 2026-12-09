@@ -278,7 +278,10 @@ _ENTITY_PREFIXES = (
 #: unchanged by both.
 #: v23 also carries `fitted.scop_compressor_implied` and its flag — the
 #: compressor's own COP implied by the four counter deltas `scop_total` divides,
-#: with a flag only for values a 30-day window cannot produce (≤ 1.0 or ≥ 8.0).
+#: with a flag only for values the four deltas cannot produce together (≤ 1.0
+#: or ≥ 6.0 — the identity bound `heat ≤ 6 × compressor + element`, lowered from
+#: 8.0 in 2026-12-09; `scop_total` itself still travels, only the letter's input
+#: is withheld).
 #: It is an identity check, so it needs no new series: four pool rows published
 #: an implied 10.01, 6.02, 1.15 and 0.83 without anything downstream noticing.
 #: `fitted.compressor_counter_stalled` joins it: the counter the ratio needs is
