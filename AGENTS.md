@@ -867,9 +867,10 @@ The rules that must not drift:
   seven knots whatever the outdoor temperature is, so counting the whole table
   marked a frozen cold end on every single day and the pool read that as
   weather. `extrapolated` then means *the weather is there and nothing was
-  measured there* — no qualifying outdoor bucket within `TRIM_MAX_DISTANCE_C`,
-  the same evidence the trims read — **not** "outside the learned baseline
-  span". That span is frozen at activation (`_async_learn_baseline` returns
+  measured there* — more than `TRIM_MAX_DISTANCE_C` outside the span of the
+  measured buckets, the same boundary `trim_residuals` damps to zero against,
+  and `trim_extrapolated_points` is that one definition — **not** "outside the
+  learned baseline span". That span is frozen at activation (`_async_learn_baseline` returns
   while active), so a winter moves outside it whatever the design does: the
   table is 60 K wide, the pool's median observed span is 15 K, and every active
   installation fired the old counter by existing (measured 2026-12-09). Both

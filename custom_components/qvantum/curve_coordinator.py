@@ -77,6 +77,7 @@ from .heating_curve import (
     room_gain_from_active_hours,
     room_integral_step,
     trim_evidence_hours,
+    trim_extrapolated_points,
     trim_residuals,
 )
 from .numeric import finite
@@ -344,11 +345,11 @@ class CurveSnapshot:
     #: -30 C placeholder), so this says whether a deviation figure rests on the
     #: gated fallback at all.
     pump_room_source: str | None = None
-    #: Points the weather reaches without a measured outdoor bucket within
-    #: ``TRIM_MAX_DISTANCE_C`` of them: the supply there rests on the frozen
-    #: table and no trim is indicated. Not "outside the baseline's learning
-    #: window" — that window is frozen at activation and a winter moves outside
-    #: it whatever the design does (``docs/heating-curve.md``).
+    #: Points where the trims cannot indicate anything: more than
+    #: ``TRIM_MAX_DISTANCE_C`` outside the span of the measured outdoor buckets,
+    #: so the supply rests on the frozen table. Not "outside the baseline's
+    #: learning window" — that window is frozen at activation and a winter moves
+    #: outside it whatever the design does (``docs/heating-curve.md``).
     extrapolated_points: tuple[str, ...] = ()
 
     #: Room tracking over the same window: |indoor − target|, signed median,
@@ -945,10 +946,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._ready_since_ts: float | None = None
         self._ready_issue_declined = False
         self._trim_evidence: dict[str, int] = {}
-        #: When the evidence hours were last read. A read-only diagnostic, so
-        #: it is deliberately not persisted: re-measuring after a reload is the
+        #: Knots ``trim_extrapolated_points`` says no trim can reach, with the
+        #: moment they were read. Read-only diagnostics, so the stamp is
+        #: deliberately not persisted: re-measuring after a reload is the
         #: point, and a day-old span covers the same seven-day window.
-        self._trim_evidence_ts: float | None = None
+        self._trim_extrapolated: frozenset[str] = frozenset()
+        self._trim_extrapolated_ts: float | None = None
         self._trim_residual: dict[str, float] = {}
         self._trim_residual_ts: float | None = None
         self._last_trim_ts: float | None = None
@@ -3123,39 +3126,38 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
     async def _async_refresh_trim_evidence(
         self, now_ts: float
-    ) -> dict[str, int]:
-        """Outdoor evidence hours per knot, refreshed on the trim cadence.
+    ) -> frozenset[str]:
+        """Knots where the trims cannot indicate anything, on the trim cadence.
 
-        The curve-end counter asks the same question the trims do — which knots
-        the weather can reach without a qualifying outdoor bucket behind them —
-        so it reads the same measurement instead of inventing its own span. The
-        snapshot runs every 15 minutes, and a seven-day recorder read at that
-        cadence would be pure load while a day-old span covers the same window,
-        so this refreshes at most once per ``TRIM_REFRESH_HOURS``.
+        ``trim_extrapolated_points`` is the same boundary ``trim_residuals``
+        damps to zero against, so the curve-end counter and the trim layer
+        answer one question instead of two. The snapshot runs every 15 minutes
+        and a seven-day recorder read at that cadence would be pure load, while
+        a day-old span covers the same window, so this refreshes at most once
+        per ``TRIM_REFRESH_HOURS``.
 
         It deliberately does not reuse the trim cycle's own update: that cycle
         is skipped while the indoor cap is binding, which would freeze the
         evidence exactly when the curve is doing the most.
         """
         if (
-            self._trim_evidence
-            and self._trim_evidence_ts is not None
-            and now_ts - self._trim_evidence_ts < TRIM_REFRESH_HOURS * 3600.0
+            self._trim_extrapolated_ts is not None
+            and now_ts - self._trim_extrapolated_ts < TRIM_REFRESH_HOURS * 3600.0
         ):
-            return dict(self._trim_evidence)
+            return self._trim_extrapolated
         try:
             observations = await self._async_trim_observations()
         except asyncio.CancelledError:
             raise
         except Exception as err:  # diagnostics only; a failed read is not fatal
             _LOGGER.debug("Trim evidence unavailable: %s", err)
-            return dict(self._trim_evidence)
+            return self._trim_extrapolated
         if not observations:
-            return dict(self._trim_evidence)
-        evidence = trim_evidence_hours(observations)
-        self._trim_evidence = evidence
-        self._trim_evidence_ts = float(now_ts)
-        return dict(evidence)
+            return self._trim_extrapolated
+        self._trim_evidence = trim_evidence_hours(observations)
+        self._trim_extrapolated = frozenset(trim_extrapolated_points(observations))
+        self._trim_extrapolated_ts = float(now_ts)
+        return self._trim_extrapolated
 
     def _reset_trims(self) -> None:
         """Drop the trims and the cap stamps that describe them.
@@ -3292,7 +3294,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         evidence = trim_evidence_hours(observations)
         evidence_changed = evidence != self._trim_evidence
         self._trim_evidence = evidence
-        self._trim_evidence_ts = float(now_ts)
+        self._trim_extrapolated = frozenset(trim_extrapolated_points(observations))
+        self._trim_extrapolated_ts = float(now_ts)
         residual = trim_residuals(self._baseline, observations, int(now_ts))
         # Recorded before the early return: "not enough evidence" is itself the
         # answer to "what is the fit indicating", and leaving the previous
@@ -3840,17 +3843,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         # frozen cold end mark every single day — and the pool read that as "the
         # weather keeps pushing the curve into its limit", which it never did.
         reach = self._points_in_reach(values, forecast_temperature)
-        # Extrapolated means the weather is there and nothing was measured
-        # there: no qualifying outdoor bucket within ``TRIM_MAX_DISTANCE_C``,
-        # so the supply rests on the frozen table and no trim is indicated. It
-        # is *not* "outside the baseline's learning window" — that window is
-        # frozen at activation, so a winter moves outside it however the design
-        # behaves, and a measured but un-rotated knot is not an extrapolation.
-        evidence = await self._async_refresh_trim_evidence(now_ts)
+        # Extrapolated means the trims cannot indicate anything at this knot:
+        # it lies more than ``TRIM_MAX_DISTANCE_C`` outside the span of the
+        # measured buckets, so the supply rests on the frozen table.
+        # ``trim_extrapolated_points`` is that boundary, shared with
+        # ``trim_residuals`` — a knot *between* two distant buckets is
+        # interpolated and is therefore not extrapolated, however few hours the
+        # nearest bucket holds.
+        extrapolated_points = await self._async_refresh_trim_evidence(now_ts)
         extrapolated: tuple[str, ...] = tuple(
-            key
-            for key in CURVE_KEYS
-            if key in reach and evidence and not evidence.get(key, 0)
+            key for key in CURVE_KEYS if key in reach and key in extrapolated_points
         )
         clamped_reach: tuple[str, ...] = ()
         if result is not None:

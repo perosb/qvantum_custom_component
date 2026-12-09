@@ -492,9 +492,9 @@ class QvantumCurveCard extends HTMLElement {
         // What the fit indicates right now, so a knot resting on 0 hours can be
         // read as pinned rather than as still being driven.
         indicated: num(attr(s, "indicated_c")),
-        // A knot the weather reaches with no measured bucket behind it is the
-        // frozen table's shape, not a measurement — a distinction the chart
-        // cannot show by itself.
+        // A knot the weather reaches beyond the trims' own reach is the frozen
+        // table's shape, not a measurement — a distinction the chart cannot
+        // show by itself.
         extrapolated: attr(s, "extrapolated") === true,
         floorPinned: attr(s, "floor_pinned") === true,
       };

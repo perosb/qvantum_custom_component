@@ -1110,9 +1110,9 @@ class QvantumCurvePointSensor(QvantumCurveSensorEntity):
             # trim sitting near the cap can be told from one still being driven.
             "indicated_c": snapshot.trim_residual.get(self._curve_key),
             "indicated_age_hours": snapshot.trim_residual_age_hours,
-            # The weather reaches this point with no measured outdoor bucket
-            # behind it, so the supply rests on the frozen table and no trim
-            # is indicated.
+            # The weather reaches this point further than the trims' own reach
+            # (``TRIM_MAX_DISTANCE_C`` beyond the measured span), so the supply
+            # rests on the frozen table and no trim can be indicated.
             "extrapolated": self._curve_key in snapshot.extrapolated_points,
             # The pump's supply limits bit this point: the baseline point is
             # what to adjust, not the clamp.
@@ -1292,9 +1292,9 @@ class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
             # a probe the pump reports: an unconnected one holds -30 C, and
             # handing that to the correction puts it ~26 K off.
             "pump_room_source": snapshot.pump_room_source,
-            # The points the weather reaches with no measured outdoor bucket
-            # behind them: the supply rests on the frozen table, so readiness
-            # says nothing about them yet.
+            # The points the weather reaches beyond the trims' own reach: the
+            # supply rests on the frozen table, so readiness says nothing about
+            # them yet.
             "extrapolated_points": list(snapshot.extrapolated_points),
         }
 
@@ -1302,7 +1302,7 @@ class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
 class QvantumCurveCoverageSensor(QvantumCurveSensorEntity):
     """How much of the seven-point curve the weather can reach unmeasured.
 
-    A point with no qualifying outdoor bucket within ``TRIM_MAX_DISTANCE_C``
+    A point further than ``TRIM_MAX_DISTANCE_C`` outside the measured span
     rests on the frozen table: it gets no trim and no readiness verdict until
     the weather gets there. This sensor makes that visible — the state is the
     number of such points, and the attributes name them and say which points

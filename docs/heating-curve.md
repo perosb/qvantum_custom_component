@@ -735,10 +735,11 @@ Entities:
   **measured** slope and its age in whole hours, because the applied gain above
   may simply be the factor and a reader needs to tell a stale measurement from a
   changed setting.
-  `extrapolated_points` lists the reachable curve points with no measured
-  outdoor bucket within `TRIM_MAX_DISTANCE_C` of them: their supply rests on the
-  frozen table and no trim is indicated, so readiness says nothing about them
-  yet. It is deliberately **not** "outside the baseline's learning window" —
+  `extrapolated_points` lists the reachable curve points the trims cannot
+  indicate anything at — more than `TRIM_MAX_DISTANCE_C` outside the span of the
+  measured buckets, the same boundary `trim_residuals` damps to zero against —
+  so their supply rests on the frozen table and readiness says nothing about
+  them yet. It is deliberately **not** "outside the baseline's learning window" —
   that window is frozen at activation, and a winter moves outside it whatever
   the design does (`docs/heating-curve.md`). `pump_room_c` is
   the room value the pump's own compensation term was computed from: the
@@ -1492,8 +1493,8 @@ use `/local/qvantum-curve-card.js` as the resource URL.
   day); the rest say why. It is absent — not neutralised — until a day of room
   error exists, and its tooltip carries the median and the sample count. The extrapolation chip counts the knots the chart
   draws as the line fit's shape rather than as a measurement — a knot the
-  weather reaches with no measured outdoor bucket within `TRIM_MAX_DISTANCE_C`
-  behind it. Several of seven is the normal state while the season is narrower
+  weather reaches beyond the trims' own reach (`TRIM_MAX_DISTANCE_C` outside
+  the measured span). Several of seven is the normal state while the season is narrower
   than the 60 K table, and without the chip that shape reads like any other
   point. Because the baseline is frozen at activation, the chip describes the
   weather, not a defect in a learning window.

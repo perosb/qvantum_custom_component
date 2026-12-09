@@ -797,8 +797,8 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "baseline_learned_hours": getattr(snapshot, "baseline_learned_hours", None),
         "baseline_outdoor_min_c": getattr(snapshot, "baseline_outdoor_min_c", None),
         "baseline_outdoor_max_c": getattr(snapshot, "baseline_outdoor_max_c", None),
-        # The points the weather reaches with no measured outdoor bucket
-        # behind them: the supply rests on the frozen table there.
+        # The points the weather reaches beyond the trims' own reach: the
+        # supply rests on the frozen table there.
         "extrapolated_points": [
             str(point) for point in (getattr(snapshot, "extrapolated_points", None) or ())
         ],

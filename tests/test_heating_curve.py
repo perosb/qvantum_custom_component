@@ -60,6 +60,7 @@ from custom_components.qvantum.heating_curve import (
     solar_adjustment_c,
     solar_raw_adjustment_c,
     trim_evidence_hours,
+    trim_extrapolated_points,
     trim_residuals,
     wind_adjustment_c,
 )
@@ -960,6 +961,32 @@ def test_trim_evidence_hours_counts_only_qualifying_buckets() -> None:
 
     # Non-finite outdoor readings cannot support anything.
     assert set(trim_evidence_hours([(0, float("nan"), 0.1)]).values()) == {0}
+
+
+def test_trim_extrapolated_points_is_the_span_the_trims_damp_against() -> None:
+    """A knot *between* two distant buckets is interpolated, not extrapolated.
+
+    ``trim_residuals`` damps a knot's indication by its distance from the
+    qualifying buckets' **span**, so a bimodal window (a cold snap and a mild
+    spell, nothing between) leaves the mid knots fully indicated even though no
+    bucket lies within ``TRIM_MAX_DISTANCE_C`` of them. The curve-end counter
+    must use the same boundary, or it would report "nothing is measured here"
+    about a knot the trims are actively correcting.
+    """
+    bimodal = [(index, outdoor, 0.5) for index, outdoor in enumerate([-12.0] * 8 + [12.0] * 8)]
+
+    extrapolated = trim_extrapolated_points(bimodal)
+
+    # Span −12…12: 0 and ±10 are inside it and get a full indication, only the
+    # ends beyond 7.5 K of it are out of the trims' reach.
+    assert "curve_0" not in extrapolated
+    assert "curve_10" not in extrapolated
+    assert "curve_minus_10" not in extrapolated
+    assert extrapolated == ("curve_30", "curve_20", "curve_minus_20", "curve_minus_30")
+
+    # One qualifying bucket is not a span: the trims indicate nothing at all,
+    # and an absence of evidence must not read as evidence of an absence.
+    assert trim_extrapolated_points([(0, 5.0, 0.1)] * 8) == ()
 
 
 def test_effective_supply_bounds_sanitizes_and_falls_back() -> None:

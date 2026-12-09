@@ -188,7 +188,8 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._active_since_ts = None
     coordinator._trims = {}
     coordinator._trim_evidence = {}
-    coordinator._trim_evidence_ts = None
+    coordinator._trim_extrapolated = frozenset()
+    coordinator._trim_extrapolated_ts = None
     coordinator._last_trim_ts = None
     coordinator._trim_seed = None
     coordinator._trim_seed_baseline = None
@@ -1967,7 +1968,8 @@ async def test_snapshot_lists_extrapolated_points() -> None:
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
     coordinator._async_trim_observations = AsyncMock(
         return_value=[
-            (1_700_000_000 + hour * 3600, 4.0, 0.1) for hour in range(8)
+            (1_700_000_000 + hour * 3600, 2.0 if hour < 8 else 8.0, 0.1)
+            for hour in range(16)
         ]
     )
     coordinator._daylight = MagicMock(return_value=None)
@@ -1976,8 +1978,9 @@ async def test_snapshot_lists_extrapolated_points() -> None:
 
     assert snapshot.baseline_outdoor_min_c == pytest.approx(3.4)
     assert snapshot.baseline_outdoor_max_c == pytest.approx(14.1)
-    # 4 °C buckets reach within TRIM_MAX_DISTANCE_C of curve_0 and curve_10 but
-    # not of the two ends the forecast reaches, so only those are extrapolated.
+    # The trims' span is 2…8 °C, so curve_0 and curve_10 are interpolated while
+    # both ends are outside their reach — and of those, the forecast reaches
+    # curve_20 and curve_minus_10.
     assert snapshot.extrapolated_points == ("curve_20", "curve_minus_10")
 
 
@@ -2005,14 +2008,21 @@ async def test_trim_evidence_is_read_once_per_day() -> None:
     """
     coordinator = make_coordinator()
     reader = AsyncMock(
-        return_value=[(1_700_000_000 + hour * 3600, 4.0, 0.1) for hour in range(8)]
+        return_value=[
+            (1_700_000_000 + hour * 3600, 2.0 if hour < 8 else 8.0, 0.1)
+            for hour in range(16)
+        ]
     )
     coordinator._async_trim_observations = reader
 
     first = await coordinator._async_refresh_trim_evidence(1_700_086_400.0)
     second = await coordinator._async_refresh_trim_evidence(1_700_087_300.0)
 
-    assert first["curve_0"] == 8
+    # Span 2…8 °C: every end more than TRIM_MAX_DISTANCE_C from it is outside
+    # the trims' reach, curve_minus_10 included (it is 12 K below the span).
+    assert first == frozenset(
+        {"curve_30", "curve_20", "curve_minus_10", "curve_minus_20", "curve_minus_30"}
+    )
     assert second == first
     assert reader.await_count == 1
 
@@ -2024,13 +2034,13 @@ async def test_trim_evidence_is_read_once_per_day() -> None:
 async def test_a_failed_evidence_read_keeps_the_last_span() -> None:
     """A recorder hiccup is not evidence that nothing was measured."""
     coordinator = make_coordinator()
-    coordinator._trim_evidence = {"curve_0": 12}
+    coordinator._trim_extrapolated = frozenset({"curve_minus_20"})
     coordinator._async_trim_observations = AsyncMock(side_effect=RuntimeError("boom"))
 
     evidence = await coordinator._async_refresh_trim_evidence(1_700_086_400.0)
 
-    assert evidence == {"curve_0": 12}
-    assert coordinator._trim_evidence_ts is None
+    assert evidence == frozenset({"curve_minus_20"})
+    assert coordinator._trim_extrapolated_ts is None
 
 
 def test_curve_deviation_uses_interpolated_supply() -> None:
