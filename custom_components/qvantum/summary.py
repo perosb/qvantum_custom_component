@@ -360,6 +360,21 @@ _ENTITY_PREFIXES = (
 #: same installation flipped the aperture's sign and size across releases
 #: (18b1a1 +10.21 → −2.61 → −5.25 → −5.09 → −8.39 m²) with no fit code change
 #: in those intervals. `null` means the window never reached a fit.
+#: v26 also **changes the meaning** of `counters.days_extrapolated` and of the
+#: union `days_at_curve_end`: they now count days the weather reached a knot the
+#: trims cannot indicate anything at — more than `TRIM_MAX_DISTANCE_C` outside
+#: the span of the measured buckets (`trim_extrapolated_points`, the same
+#: boundary `trim_residuals` damps to zero against) — instead of comparing the
+#: reachable knots to the learned baseline span. That span is frozen at activation (the fit only runs while the
+#: curve is off), so the old reading measured the calendar against a constant:
+#: the table is 60 K wide, the pool's median observed span is 15 K, and every
+#: active installation fired it (measured 2026-12-09 — 18b1a1 learned 1.1…11.1
+#: and then ran in −5.9…7.0). Neither field is `null` any more: a frozen
+#: baseline answers the new question perfectly well, absence of evidence marks
+#: no day, and `curve.baseline_source` says whether a window was learned. A
+#: store written before the change carries days collected under the old rule;
+#: they are dropped on restore rather than mixed into the new count (the date
+#: list is capped at 90 days, so the counter restarts).
 SUMMARY_SCHEMA_VERSION = 26
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -1069,6 +1084,11 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
 #: the pool needs a rate, never a log of when. ``days_clamped`` deliberately
 #: excludes a warm end pinned on the pump's floor: that clamp is structural and
 #: would otherwise fire on every mild day at every installation.
+#: ``days_extrapolated`` counts a day the weather reached a knot no trim can
+#: indicate anything at — more than ``TRIM_MAX_DISTANCE_C`` outside the span of
+#: the measured buckets — so the frozen table stands in for a measurement. Not
+#: a day outside the baseline's learning window, which is frozen at activation
+#: and therefore a calendar figure.
 #: ``days_at_curve_end`` is their **union**, not their sum: one day can be both
 #: (a clamped knot and an extrapolated one), and only the union answers "how
 #: often did the curve leave its measured range at all".

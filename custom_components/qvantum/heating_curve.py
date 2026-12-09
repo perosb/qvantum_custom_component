@@ -1519,8 +1519,8 @@ def trim_residuals(
         [_weighted_median(qualifying[x]) for x in bucket_x],
     )
 
-    span_low = float(bucket_x[0])
-    span_high = float(bucket_x[-1])
+    span = trim_evidence_span(observations, min_bucket_hours=min_bucket_hours)
+    span_low, span_high = span if span is not None else (bucket_x[0], bucket_x[-1])
     trims: dict[str, float] = {}
     any_evidence = False
     for key, outdoor in HEATING_CURVE_OUTDOOR_TEMPS.items():
@@ -1545,6 +1545,79 @@ def trim_residuals(
     return trims if any_evidence else None
 
 
+def _qualifying_bucket_hours(
+    observations: Sequence[tuple[int, float, float]],
+    min_bucket_hours: int = TRIM_MIN_BUCKET_HOURS,
+) -> dict[int, int]:
+    """Hours per outdoor bucket that reached ``min_bucket_hours``.
+
+    One counter for every reader — the evidence hours, the span the trims are
+    damped against, and the knots where nothing is indicated. A second copy of
+    "which buckets count" is how the counter and the damping drift apart.
+    """
+    buckets: dict[int, int] = {}
+    for _hour_ts, outdoor, _error in observations:
+        outdoor_c = float(outdoor)
+        if not math.isfinite(outdoor_c):
+            continue
+        rounded = round(outdoor_c)
+        buckets[rounded] = buckets.get(rounded, 0) + 1
+    return {
+        outdoor: hours
+        for outdoor, hours in buckets.items()
+        if hours >= min_bucket_hours
+    }
+
+
+def trim_evidence_span(
+    observations: Sequence[tuple[int, float, float]],
+    *,
+    min_bucket_hours: int = TRIM_MIN_BUCKET_HOURS,
+) -> tuple[float, float] | None:
+    """Outdoor span of the qualifying buckets, or ``None`` below two of them.
+
+    This is the span ``trim_residuals`` damps against: a knot inside it is
+    interpolated and keeps its full indication even when no bucket lies within
+    ``TRIM_MAX_DISTANCE_C`` of the knot itself.
+    """
+    qualifying = _qualifying_bucket_hours(observations, min_bucket_hours)
+    if len(qualifying) < 2:
+        return None
+    keys = sorted(qualifying)
+    return float(keys[0]), float(keys[-1])
+
+
+def trim_extrapolated_points(
+    observations: Sequence[tuple[int, float, float]],
+    *,
+    min_bucket_hours: int = TRIM_MIN_BUCKET_HOURS,
+    max_distance_c: float = TRIM_MAX_DISTANCE_C,
+) -> tuple[str, ...]:
+    """Knots where the trims cannot indicate anything at all.
+
+    ``trim_residuals`` discounts a knot's indication linearly with its distance
+    from the qualifying buckets' **span** and reaches zero at
+    ``max_distance_c``, so this is the same boundary the trims use — a knot
+    between two distant buckets is interpolated and is *not* in this set, while
+    one more than ``max_distance_c`` outside the span gets no trim whatever the
+    room error is. That is what makes "nothing is measured there" a statement
+    about the curve rather than about the nearest bucket.
+
+    Returns nothing when the window has fewer than two qualifying buckets: the
+    trims indicate nothing either way, and calling every knot extrapolated
+    there would report an absence of evidence as evidence of an absence.
+    """
+    span = trim_evidence_span(observations, min_bucket_hours=min_bucket_hours)
+    if span is None:
+        return ()
+    low, high = span
+    return tuple(
+        key
+        for key, outdoor in HEATING_CURVE_OUTDOOR_TEMPS.items()
+        if max(0.0, low - outdoor, outdoor - high) >= max_distance_c
+    )
+
+
 def trim_evidence_hours(
     observations: Sequence[tuple[int, float, float]],
     *,
@@ -1564,19 +1637,7 @@ def trim_evidence_hours(
     its indication even when no bucket lies within ``max_distance_c`` of it.
     The indicated residual beside the trims says which case it is.
     """
-    buckets: dict[int, int] = {}
-    for _hour_ts, outdoor, _error in observations:
-        outdoor_c = float(outdoor)
-        if not math.isfinite(outdoor_c):
-            continue
-        rounded = round(outdoor_c)
-        buckets[rounded] = buckets.get(rounded, 0) + 1
-
-    qualifying = {
-        outdoor: hours
-        for outdoor, hours in buckets.items()
-        if hours >= min_bucket_hours
-    }
+    qualifying = _qualifying_bucket_hours(observations, min_bucket_hours)
     return {
         key: sum(
             hours

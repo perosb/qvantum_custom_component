@@ -492,8 +492,9 @@ class QvantumCurveCard extends HTMLElement {
         // What the fit indicates right now, so a knot resting on 0 hours can be
         // read as pinned rather than as still being driven.
         indicated: num(attr(s, "indicated_c")),
-        // A knot outside the learned baseline span is the line fit's shape,
-        // not a measurement — the distinction the chart cannot show by itself.
+        // A knot the weather reaches beyond the trims' own reach is the frozen
+        // table's shape, not a measurement — a distinction the chart cannot
+        // show by itself.
         extrapolated: attr(s, "extrapolated") === true,
         floorPinned: attr(s, "floor_pinned") === true,
       };
@@ -909,8 +910,8 @@ class QvantumCurveCard extends HTMLElement {
       chips.push(`<span class="chip warn">${esc(t.clamped)}</span>`);
     // Shown above the clamped chip in importance: a clamped knot is refused by
     // the pump's limits, an extrapolated one has no measurement behind it at
-    // all. Six of seven knots is the common case while the baseline span is
-    // narrower than the weather.
+    // all. Several of seven knots is the common case while the season is
+    // narrower than the 60 K table.
     if (model.extrapolated.length)
       chips.push(
         `<span class="chip warn">${fmt(model.extrapolated.length, 0)}/7 ${esc(

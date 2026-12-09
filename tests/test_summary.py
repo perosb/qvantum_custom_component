@@ -1101,13 +1101,13 @@ def test_counters_block_is_exported_and_absent_on_cloud():
     assert summary_counters_summary(SimpleNamespace()) is None
 
 
-def test_an_unknown_span_passes_its_null_through():
-    """``0`` extrapolated days beside a null span is a lie the pool believed.
+def test_a_null_counter_from_an_older_row_passes_through():
+    """A row written by a version that could not count must stay ``null``.
 
-    The coordinator publishes ``None`` for the two fields that need the learned
-    span, so the export must not coerce it back to zero: a measured span with
-    nothing outside it and an unmeasured span are opposite readings of the same
-    number (measured 2026-12-04 on the pool).
+    No coordinator publishes ``None`` for these two fields since v26 (the
+    counters no longer depend on a learned baseline span), but rows from
+    earlier versions do, and coercing those back to zero would turn "not
+    measured" into "nothing happened" (measured 2026-12-04 on the pool).
     """
     coordinator = SimpleNamespace(
         counters={

@@ -866,12 +866,17 @@ The rules that must not drift:
   too — the two have to scope the same knots): `compute_curve` evaluates all
   seven knots whatever the outdoor temperature is, so counting the whole table
   marked a frozen cold end on every single day and the pool read that as
-  weather. `days_extrapolated` and the
-  union `days_at_curve_end` are `null` when the learned span is unknown — a
-  frozen baseline never carries one, because the fit only runs while the curve is
-  off — since `0` is the value a *measured* span with nothing outside it
-  produces. `curve.baseline_source` (`learned`/`frozen`) says which case a row
-  is.
+  weather. `extrapolated` then means *the weather is there and nothing was
+  measured there* — more than `TRIM_MAX_DISTANCE_C` outside the span of the
+  measured buckets, the same boundary `trim_residuals` damps to zero against,
+  and `trim_extrapolated_points` is that one definition — **not** "outside the
+  learned baseline span". That span is frozen at activation (`_async_learn_baseline` returns
+  while active), so a winter moves outside it whatever the design does: the
+  table is 60 K wide, the pool's median observed span is 15 K, and every active
+  installation fired the old counter by existing (measured 2026-12-09). Both
+  counter fields are therefore always numbers; `curve.baseline_source`
+  (`learned`/`frozen`) still says whether a window was ever learned, and
+  absence of evidence marks no day.
 - The integration **never activates the curve itself** — it writes to the pump,
   so that decision is the user's. When `ready` has held for a day in shadow it
   opens the fixable `curve_ready` issue with the gate's median/p95/heating hours;

@@ -1132,19 +1132,27 @@ class TestQvantumCurveSensors:
             "trim_residual_age_hours": 4,
         }
 
-    def test_coverage_sensor_unavailable_without_observed_span(
+    def test_coverage_sensor_counts_points_without_a_learned_span(
         self, mock_device
     ):
-        """No span means nothing is known about coverage: never report 0."""
+        """A frozen baseline still has knots the weather reaches unmeasured.
+
+        The count reads the trim evidence, not the learned span, so gating it
+        on the span would hide the case it exists for — the installation whose
+        baseline was copied at activation and never learned a window.
+        """
         coordinator = _curve_coordinator(
-            _curve_snapshot(extrapolated_points=(), baseline_outdoor_min_c=None)
+            _curve_snapshot(
+                extrapolated_points=("curve_minus_20",), baseline_outdoor_min_c=None
+            )
         )
         entity = QvantumCurveCoverageSensor(
             coordinator, "adaptive_curve_coverage", mock_device
         )
 
-        assert entity.native_value is None
-        assert entity.available is False
+        assert entity.native_value == 1
+        assert entity.available is True
+        assert entity.extra_state_attributes["observed_outdoor_min_c"] is None
 
     def test_room_error_sensor_reports_tracking(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot())
