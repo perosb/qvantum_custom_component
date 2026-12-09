@@ -188,6 +188,7 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._active_since_ts = None
     coordinator._trims = {}
     coordinator._trim_evidence = {}
+    coordinator._trim_evidence_ts = None
     coordinator._last_trim_ts = None
     coordinator._trim_seed = None
     coordinator._trim_seed_baseline = None
@@ -1944,7 +1945,12 @@ async def test_snapshot_reports_room_tracking() -> None:
 
 
 async def test_snapshot_lists_extrapolated_points() -> None:
-    """Only the observed outdoor range is validated; the rest is extrapolated."""
+    """A reachable knot with no measured bucket behind it is extrapolated.
+
+    The question is the weather's, not the baseline window's: the 4 °C buckets
+    cover curve_0 and curve_10, so those stay measured even though the forecast
+    reaches them.
+    """
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
     coordinator._baseline = dict(BASELINE)
     coordinator._baseline_stats = {
@@ -1954,39 +1960,65 @@ async def test_snapshot_lists_extrapolated_points() -> None:
         "corrected": False,
     }
     coordinator._async_calibrate = AsyncMock()
-    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_fetch_forecast = AsyncMock(
+        return_value=make_forecast(temperature=2.0)
+    )
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator._async_trim_observations = AsyncMock(
+        return_value=[
+            (1_700_000_000 + hour * 3600, 4.0, 0.1) for hour in range(8)
+        ]
+    )
     coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
     assert snapshot.baseline_outdoor_min_c == pytest.approx(3.4)
     assert snapshot.baseline_outdoor_max_c == pytest.approx(14.1)
-    # Only curve_10 (10 °C) falls inside the observed 3.4–14.1 °C.
-    assert snapshot.extrapolated_points == (
-        "curve_30",
-        "curve_20",
-        "curve_0",
-        "curve_minus_10",
-        "curve_minus_20",
-        "curve_minus_30",
-    )
+    # 4 °C buckets reach within TRIM_MAX_DISTANCE_C of curve_0 and curve_10 but
+    # not of the two ends the forecast reaches, so only those are extrapolated.
+    assert snapshot.extrapolated_points == ("curve_20", "curve_minus_10")
 
 
-async def test_snapshot_without_a_baseline_fit_claims_no_extrapolation() -> None:
-    """Nothing has been observed yet, so no point is singled out."""
+async def test_snapshot_without_trim_evidence_claims_no_extrapolation() -> None:
+    """No measured hours at all is not evidence that a knot is unmeasured."""
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
     coordinator._baseline = dict(BASELINE)
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator._async_trim_observations = AsyncMock(return_value=[])
     coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
     assert snapshot.extrapolated_points == ()
+
+
+async def test_trim_evidence_is_read_once_per_day() -> None:
+    """The snapshot runs every 15 minutes; the span is a seven-day window.
+
+    Reading the recorder on every cycle would be pure load, so the evidence is
+    refreshed on the trim cadence and reused in between.
+    """
+    coordinator = make_coordinator()
+    reader = AsyncMock(
+        return_value=[(1_700_000_000 + hour * 3600, 4.0, 0.1) for hour in range(8)]
+    )
+    coordinator._async_trim_observations = reader
+
+    first = await coordinator._async_refresh_trim_evidence(1_700_086_400.0)
+    second = await coordinator._async_refresh_trim_evidence(1_700_087_300.0)
+
+    assert first["curve_0"] == 8
+    assert second == first
+    assert reader.await_count == 1
+
+    # A day later the window has moved and the read runs again.
+    await coordinator._async_refresh_trim_evidence(1_700_086_400.0 + 86_400.0)
+    assert reader.await_count == 2
 
 
 def test_curve_deviation_uses_interpolated_supply() -> None:
@@ -5229,15 +5261,15 @@ class TestCurveCounters:
             "revert_reasons": dict.fromkeys(REVERT_REASONS, 0),
         }
 
-    def test_an_unknown_learned_span_publishes_null_counters(self):
-        """``0`` and "no measured span" must not wear the same number.
+    def test_an_unknown_learned_span_still_publishes_the_counts(self):
+        """The counter answers the weather's question, so it needs no span.
 
-        A frozen baseline (the pump's seven points copied at activation) never
-        carries a learning window, and the fit only runs while the curve is off.
-        Without this the two pool fields read ``0`` forever — the same value a
-        measured span with nothing outside it produces. Measured 2026-12-04: one
-        active installation published six clamped days beside an extrapolated
-        zero and a null span, and the pool read the zero as a measurement.
+        ``days_extrapolated`` used to be ``None`` whenever no baseline window
+        had been learned, because it was computed against that window. It now
+        counts knots without measured outdoor buckets, which a frozen baseline
+        can answer perfectly well — and a winter moves outside a window frozen
+        at activation however the design behaves, so the window was never the
+        right denominator.
         """
         coordinator = make_coordinator()
         coordinator._counters = {
@@ -5248,11 +5280,11 @@ class TestCurveCounters:
             "extrapolated_days": ["2026-10-03"],
         }
 
-        # No `_baseline_stats`: the span was never learned.
+        # No `_baseline_stats`: no window was ever learned.
         counters = coordinator.counters
         assert counters["days_clamped"] == 2
-        assert counters["days_extrapolated"] is None
-        assert counters["days_at_curve_end"] is None
+        assert counters["days_extrapolated"] == 1
+        assert counters["days_at_curve_end"] == 3
 
     async def test_revert_and_trim_updates_are_counted(self):
         coordinator, _client = make_writable_coordinator()

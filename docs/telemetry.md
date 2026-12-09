@@ -5,7 +5,8 @@ The adaptive curve raises questions that a single installation cannot answer:
 * does the pump's own `room_comp_factor` equal the room-gain slope fitted on the
   house, across pumps and building types?
 * how often does the cold end of the learned curve actually bite — clamped, or
-  extrapolated beyond the outdoor range the baseline was observed in?
+  reached with nothing measured behind it (a knot the trim evidence does not
+  cover)?
 * is a warm-end knot pinned at the pump's minimum supply a general problem or one
   house's quirk?
 
@@ -45,7 +46,7 @@ The complete field list:
 | climate | the **baseline window's** outdoor span (7 days, when the baseline was learned) and its heating hours, plus the 30-day span the installation actually ran in (`observed_outdoor_min_c` / `observed_outdoor_max_c`, from the recorder's BT1 statistics) |
 | curve | both sides of the load term's input (`load_power_mean_w`, `load_power_mean_electrical_w`) with the `load_power_coverage_hours` behind them — the term refuses a thermal mean below 1.5× the compressor's input, so the pair is what says whether it was silent on a healthy counter or on a biased one; the trim layer (`trim_max_abs_c` — how close the largest trim is to the cap — and `trim_cap_days`, how long the oldest capped one has been capped, a duration rather than the diagnostics' date), room gain grouped as `configured` / `applied` / `fitted`, with `window`, `valid`, `notes`, evidence hours, standard error (with `t`), leave-one-out swing and `age_hours` — the measurement's age as a **duration**, not the diagnostics' epoch, because the identity check weighs a fresh configured factor against a measured slope that survives failed refits and can be days old; readiness `median_abs_c` **and** the signed `median_c`, `p95_abs_c`, `window_hours` and the room error over the same window (`room_error_median_abs_c`, `room_error_p90_abs_c`) — plus the `blocker` that says whether the gate failed or was never assessed (while the curve writes the readiness figures are `null` and `blocker` is `active`, because the deviation is then our own trims; while the pump runs a user-defined table we did not author — `plant.curve_type_heating` 1 with the curve not writing — they are `null` and `blocker` is `user_defined`, because the deviation is then our baseline minus somebody else's curve); the solar model (`a`, `b`, trust, days — the hourly `b` keeps its value while `trust` is 0 when it misses the t ≥ 2.5 gate, so the pair is not a bug), the day-block model's evidence (`daily_solar_t_stat`, `daily_solar_r2`, `daily_solar_valid`, `daily_solar_notes`: which gate refused it) with the applied fit's own slope and intercept (`daily_solar_a_w_per_k`, `daily_solar_c_w`, v25 — the pair a comparison against `fitted.heat_loss_w_per_k` needs), the **four-column pair** for a window whose aperture was refused on sign or size (`daily_solar_a_w_per_k_4col`, `daily_solar_b_m2_4col` — reported, never applied: the wind fit runs only after the aperture gate, so without it a negative `b` can never be examined), and the wind column of the same day balance (identified `w` in W/K per m/s, its `t`, the evidence hours *and days* behind it, the gate that refused it — `daily_wind_notes`, schema 24 — and whether its gates let it act); **v23** adds the two day-balance diagnostics, both reported and never applied — `daily_wind_winter_*` (the same interaction fitted **without** the GHI column, so `w` can be identified where the aperture cannot: wind evidence needs ΔT ≥ 15 K and the aperture needs day-to-day GHI variation, which are near-disjoint in a Nordic winter; from schema 24 `daily_wind_winter_notes` names the gate that refused it) and `daily_solar_*_cop*` (the same balance with the pump's daily COP as a fourth column, which moves `a` from −10.4 to +93.9 W/K against an independently identified 89.5 W/K envelope loss and `b` by 29–47 % — which is why `daily_solar_b_m2` and the applied table come from the three-column fit alone); the **room-error integral** (`room_integral_c`, always `≤ 0`, `0` in shadow — the one term that reads the house's outcome, so its size over days says how large an offset the proportional room loop leaves), and the two preconditions behind a `ready` row — `writable` (can this transport write the pump at all?) and `ready_issue_declined` (did the user answer "not now"?), because the readiness invitation is only raised where the curve can write, so `ready: true` in shadow alone cannot separate "never asked" from "declined" from "asked and waiting"); **v25** adds `baseline_source` (`learned`/`frozen`), the clamp split by bound (`clamped_floor_points`, `clamped_ceiling_points`) and the two structural states beside it (`floor_pinned_points`, `near_floor_points`) — all counts, so a row says which end of the table wants to leave the pump's supply limits and whether that is something a user can change); **v26** adds `daily_solar_trust_provisional` — the t-only shrinkage that sits beside the applied `trust`, reported and never applied, `null` when the window never reached a fit) |
 | fitted | heat-loss coefficient (W/K), time constant (h), thermal mass (kWh/K), **the compressor and element counters per heating degree-hour** (`electricity_per_degree_hour_wh`, v25 — the pool's comparison metric; the standby floor is not in those counters, and it is not the heat-per-degree-day figure beside it), DHW standing loss (**kWh/day at a 40 K tank-to-ambient difference**, not the raw figure, with `reference_delta_k`, `loss_w_per_k`, the newest window's evidence and the count it rests on — `dhw_standing_episodes`, `dhw_standing_hours`), cycling, SCOP over the 30-day window **and** over the 90-day one (`scop_total_90d` — the health grade reads the 30-day figure, so the longer window is what separates a shoulder-season row from a poor installation), **the four counter deltas that ratio divides** (`scop_heating_kwh`, `scop_dhw_kwh`, `scop_compressor_kwh`, `scop_additional_kwh`), **the compressor's own COP implied by those deltas** (`scop_compressor_implied`) with a `scop_compressor_implied_flag` that is set to `low`/`high` only when the value is physically impossible for a 30-day window (≤ 1.0 or ≥ 8.0) — an identity check, so a counter pair that contradicts itself is visible in the row instead of inferable (four rows implied 10.01, 6.02, 1.15 and 0.83 on 2026-12-02) — auxiliary-heat share, **`compressor_counter_stalled`** (a flat counter reads as 0.0 by design, so the compressor's own speed is the second signal that separates a stalled counter from an idle window; `null` when either input is missing), health grade **and its three component scores** (`efficiency_health_scop_score`, `_aux_share_score`, `_cycling_score` — the letter is their weighted mean, so the weight can be re-scored from a row; the SCOP component is withheld, and its score `null`, when `scop_compressor_implied_flag` says the counter pair contradicts itself), and the **coverage** behind each window (`scop_coverage_days`, `scop_coverage_days_90d`, `building_coverage_days`, plus `efficiency_health_coverage` below 1 when a component was missing or withheld) — without them a SCOP over seven scattered days reads exactly like one over thirty |
-| counters | curve reverts **and their per-code split** (`revert_reasons`: `switched_off`, `write_failed`, `write_not_applied`, `points_unverified`, `point_not_stuck`, `writes_disabled`, `no_device_id`, `table_invalid`, `other` — the total says how often, the code says why), trim updates, days with an actionable clamped or an extrapolated knot **and their union** (`days_at_curve_end` — a single day can carry both, so the two counts cannot be added; from v25 only the knots the forecast can reach count, and both fields are `null` when the learned span is unknown, see `curve.baseline_source`), and the date the counters were reset at — populated on every transport that can
+| counters | curve reverts **and their per-code split** (`revert_reasons`: `switched_off`, `write_failed`, `write_not_applied`, `points_unverified`, `point_not_stuck`, `writes_disabled`, `no_device_id`, `table_invalid`, `other` — the total says how often, the code says why), trim updates, days with an actionable clamped or an extrapolated knot **and their union** (`days_at_curve_end` — a single day can carry both, so the two counts cannot be added; from v25 only the knots the forecast can reach count, and from v26 an extrapolated day means the weather reached a knot with no measured outdoor bucket within `TRIM_MAX_DISTANCE_C` behind it, not a knot outside the baseline's learning window — so neither field is `null`), and the date the counters were reset at — populated on every transport that can
 run the curve, since the coordinator exists wherever the pump's settings can be
 written |
 | verdicts | reserved for derived analysis results (currently empty) |
@@ -60,12 +61,16 @@ and the days a clamped or extrapolated knot was lived with, plus the date the
 counters were reset at. `days_at_curve_end` is the **union** of the two day
 counts, not their sum: one day can have a clamped knot at one end and an
 extrapolated one at the other, so adding them double-counts — measured on a live
-install 2026-11-28, 8 + 8 days inside an 8-day window. From v25 a day counts
-only when the knot was within the forecast's reach, and the two span-dependent
-fields are `null` when the baseline has no learning window — a frozen baseline
-produced `0` extrapolated days forever, which is the value a *measured* span
-with nothing outside it produces (`curve.baseline_source` says which case a row
-is).
+install 2026-11-28, 8 + 8 days inside an 8-day window. A day counts only when
+the knot was within the forecast's reach (v25), and from v26 it counts as
+**extrapolated** when the weather reached a knot with no measured outdoor bucket
+within `TRIM_MAX_DISTANCE_C` of it — the frozen table standing in for a
+measurement, which is the same evidence the trims read. It is deliberately not
+"outside the baseline's learning window": that window is frozen at activation,
+so a winter moves outside it however the design behaves (the table is 60 K wide
+and no installation observes more than ~25 K of it). Neither counter is `null`
+any more — a frozen baseline answers the new question, and absence of evidence
+marks no day; `curve.baseline_source` says whether a window was ever learned.
 
 ## `SUMMARY_SCHEMA_VERSION`
 
@@ -198,11 +203,14 @@ weather pushing the curve into its limit.
 `curve.baseline_source` says where the baseline's numbers came from: `learned`
 (an Auto-hour fit stamped a window) or `frozen` (the pump's seven points copied
 at activation). A frozen baseline never carries a span, because the fit only
-runs while the curve is off, so that installation published
-`days_extrapolated: 0` forever — the same value a measured span with nothing
-outside it produces. The same row carried six clamped days and a null
-`climate.outdoor_min_c`. Both that field and the union are now `null` in that
-state: the union of a known and an unknown set is a lower bound, not a count.
+runs while the curve is off — and while the curve is **active** the fit never
+runs at all, so the span is frozen at activation and says nothing about the
+weather the installation is running in now. v26 therefore stops reading it:
+`days_extrapolated` counts the days the weather reached a knot with no measured
+outdoor bucket within `TRIM_MAX_DISTANCE_C`, and both it and the union are
+always numbers. Measured 2026-12-09 on the pool: every active installation fired
+the old counter (18b1a1 learned 1.1…11.1 °C and then ran in −5.9…7.0), which is
+what a calendar compared to a constant looks like.
 The clamp itself is classified rather than pooled: `curve.clamped_floor_points`
 and `curve.clamped_ceiling_points` say which bound bit, and
 `curve.floor_pinned_points` plus the new `curve.near_floor_points` carry the

@@ -735,9 +735,12 @@ Entities:
   **measured** slope and its age in whole hours, because the applied gain above
   may simply be the factor and a reader needs to tell a stale measurement from a
   changed setting.
-  `extrapolated_points` lists the curve points outside that observed range:
-  their supply comes from the cached table rather than from anything the pump
-  was watched doing, so readiness says nothing about them yet. `pump_room_c` is
+  `extrapolated_points` lists the reachable curve points with no measured
+  outdoor bucket within `TRIM_MAX_DISTANCE_C` of them: their supply rests on the
+  frozen table and no trim is indicated, so readiness says nothing about them
+  yet. It is deliberately **not** "outside the baseline's learning window" —
+  that window is frozen at activation, and a winter moves outside it whatever
+  the design does (`docs/heating-curve.md`). `pump_room_c` is
   the room value the pump's own compensation term was computed from: the
   configured reading (the external value in the external-sensor mode), with BT2
   standing in only when that reading is missing — and `pump_room_source` says
@@ -1488,9 +1491,12 @@ use `/local/qvantum-curve-card.js` as the resource URL.
   to *do* (`reduce` / `ok` / `increase`, from the signed room error over the last
   day); the rest say why. It is absent — not neutralised — until a day of room
   error exists, and its tooltip carries the median and the sample count. The extrapolation chip counts the knots the chart
-  draws as the line fit's shape rather than as a measurement — six of seven is
-  the normal state while the learned baseline span is narrower than the weather,
-  and without the chip that shape reads like any other point.
+  draws as the line fit's shape rather than as a measurement — a knot the
+  weather reaches with no measured outdoor bucket within `TRIM_MAX_DISTANCE_C`
+  behind it. Several of seven is the normal state while the season is narrower
+  than the 60 K table, and without the chip that shape reads like any other
+  point. Because the baseline is frozen at activation, the chip describes the
+  weather, not a defect in a learning window.
   The Ready/blocker chip is **omitted while the curve is active**: the gate is
   a pre-activation question and is not assessed there (`blocker: active`), so
   the chip would read "not assessed" every day without ever carrying
