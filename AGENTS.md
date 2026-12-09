@@ -839,8 +839,10 @@ The rules that must not drift:
 - The solar aperture comes from the **day-block energy balance**, never from
   heating hours (the sunny hours are exactly the ones the pump's room term has
   switched off). An ungated window means **no** term, never a preserved older
-  aperture. Wind is identified but off by default and is a **site proxy**: "no
-  identifiable term" is the correct answer for a sheltered site.
+  aperture. Wind is off by default and is a **site proxy**: what the term acts on
+  is the fleet prior blended with the local pair, so a sheltered site's weak
+  coefficient shrinks toward the average instead of being read as "no term" —
+  only a non-positive or absent pair means no term at all.
 - The load term is fed by a **poll-resolution rolling mean** of `heatingpower`
   with a 30-minute coverage gate — never by one sample per curve cycle, which
   aliases the compressor's cycling. Below the gate nothing is published. It runs
