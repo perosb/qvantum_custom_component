@@ -209,7 +209,10 @@ weather the installation is running in now. v26 therefore stops reading it:
 `days_extrapolated` counts the days the weather reached a knot the trims cannot
 indicate anything at, and both it and the union are always numbers. Measured 2026-12-09 on the pool: every active installation fired
 the old counter (18b1a1 learned 1.1…11.1 °C and then ran in −5.9…7.0), which is
-what a calendar compared to a constant looks like.
+what a calendar compared to a constant looks like. Days collected under the old
+rule are dropped when the store is restored, so a v26 row's count is one
+definition rather than two — the date list is capped at 90 days, and the pool
+sees a counter that restarts, not one that mixes meanings.
 The clamp itself is classified rather than pooled: `curve.clamped_floor_points`
 and `curve.clamped_ceiling_points` say which bound bit, and
 `curve.floor_pinned_points` plus the new `curve.near_floor_points` carry the

@@ -202,6 +202,14 @@ WRITE_PAUSE_SECONDS = 1.0
 MIN_WRITE_DELTA_C = WRITE_DEAD_BAND_C
 #: Days kept per counter; the pool needs a rate, not a log.
 COUNTER_MAX_DAYS = 90
+#: Which definition the pooled ``extrapolated_days`` list was collected under.
+#: Version 1 counted knots outside the learned baseline span; version 2 counts
+#: knots no trim can indicate anything at (``trim_extrapolated_points``). Days
+#: collected under the old rule describe the calendar against a frozen span, so
+#: a restore that finds no stamp — or an older one — drops them rather than
+#: mixing two meanings in one counter (v26 changed the meaning; the pooled field
+#: is a single number and cannot carry both).
+EXTRAPOLATED_DAY_SEMANTICS = 2
 CONTROL_MODES = ("shadow", "active")
 
 
@@ -1029,6 +1037,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "trim_updates": 0,
             "clamped_days": [],
             "extrapolated_days": [],
+            "extrapolated_semantics": EXTRAPOLATED_DAY_SEMANTICS,
             # Why the curve was reverted, by stable code. ``reverts`` says how
             # often; this says whether it was a transport failure, a pump that
             # rejected the write, a table we computed wrong or a user switching
@@ -1162,6 +1171,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "trim_updates": 0,
             "clamped_days": [],
             "extrapolated_days": [],
+            "extrapolated_semantics": EXTRAPOLATED_DAY_SEMANTICS,
             "revert_reasons": {},
         }
         await self._async_persist()
@@ -1537,14 +1547,24 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     self._trim_seed_ts = float(seed_at)
         counters = data.get("counters")
         if isinstance(counters, dict):
+            # A list collected under another definition describes a different
+            # quantity (see EXTRAPOLATED_DAY_SEMANTICS): keep it only when the
+            # store says it is the current one.
+            same_semantics = (
+                counters.get("extrapolated_semantics")
+                == EXTRAPOLATED_DAY_SEMANTICS
+            )
             self._counters = {
                 "since": counters.get("since") or self._counters["since"],
                 "reverts": int(counters.get("reverts") or 0),
                 "trim_updates": int(counters.get("trim_updates") or 0),
                 "clamped_days": _counter_days(counters.get("clamped_days")),
-                "extrapolated_days": _counter_days(
-                    counters.get("extrapolated_days")
+                "extrapolated_days": (
+                    _counter_days(counters.get("extrapolated_days"))
+                    if same_semantics
+                    else []
                 ),
+                "extrapolated_semantics": EXTRAPOLATED_DAY_SEMANTICS,
                 "revert_reasons": _counter_reasons(
                     counters.get("revert_reasons")
                 ),
@@ -3145,6 +3165,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             and now_ts - self._trim_extrapolated_ts < TRIM_REFRESH_HOURS * 3600.0
         ):
             return self._trim_extrapolated
+        # Stamped before the read: a window with no qualifying hours returns
+        # nothing every time, and without this it would be re-read on every
+        # 15-minute snapshot. Recovery is not tied to it either — the trim cycle
+        # refreshes the same values on its own cadence.
+        self._trim_extrapolated_ts = float(now_ts)
         try:
             observations = await self._async_trim_observations()
         except asyncio.CancelledError:
@@ -3156,7 +3181,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return self._trim_extrapolated
         self._trim_evidence = trim_evidence_hours(observations)
         self._trim_extrapolated = frozenset(trim_extrapolated_points(observations))
-        self._trim_extrapolated_ts = float(now_ts)
         return self._trim_extrapolated
 
     def _reset_trims(self) -> None:

@@ -18,6 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.qvantum import curve_coordinator as cc
 from custom_components.qvantum.const import HP_STATUS_HEATING, REVERT_REASONS
 from custom_components.qvantum.curve_coordinator import (
+    EXTRAPOLATED_DAY_SEMANTICS,
     INDOOR_MARGIN_CYCLES,
     READY_MIN_HOURS,
     TRIM_MAX_C,
@@ -2040,7 +2041,9 @@ async def test_a_failed_evidence_read_keeps_the_last_span() -> None:
     evidence = await coordinator._async_refresh_trim_evidence(1_700_086_400.0)
 
     assert evidence == frozenset({"curve_minus_20"})
-    assert coordinator._trim_extrapolated_ts is None
+    # The attempt is stamped, so a recorder that keeps failing is not asked
+    # again on the next of the day's 96 snapshot cycles.
+    assert coordinator._trim_extrapolated_ts == 1_700_086_400.0
 
 
 def test_curve_deviation_uses_interpolated_supply() -> None:
@@ -5410,6 +5413,7 @@ class TestCurveCounters:
                     "trim_updates": 7,
                     "clamped_days": ["2026-10-01", "nope", 5],
                     "extrapolated_days": ["2026-10-03"],
+                    "extrapolated_semantics": EXTRAPOLATED_DAY_SEMANTICS,
                 },
                 # The span travels with them: without it the two fields that
                 # need it are null after the restart, which is a different
@@ -5433,6 +5437,39 @@ class TestCurveCounters:
         assert counters["days_clamped"] == 1
         assert counters["days_extrapolated"] == 1
         assert counters["since"] == "2026-10-01"
+
+
+    async def test_extrapolated_days_from_another_definition_are_dropped(self):
+        """A list collected under the old rule describes a different quantity.
+
+        ``extrapolated_days`` used to count knots outside the learned baseline
+        span and now counts knots no trim can reach (v26). Restoring the old
+        list would put two meanings in one pooled number, and the counter is
+        allowed to restart — the date list is capped at 90 days anyway.
+        """
+        store = FakeStore(
+            {
+                "counters": {
+                    "since": "2026-10-01",
+                    "reverts": 3,
+                    "trim_updates": 7,
+                    "clamped_days": ["2026-10-01"],
+                    "extrapolated_days": ["2026-10-03", "2026-10-04"],
+                },
+            }
+        )
+        coordinator = make_coordinator(store=store)
+
+        await coordinator.async_restore()
+
+        counters = coordinator.counters
+        # Clamped days keep their meaning, so they stay.
+        assert counters["days_clamped"] == 1
+        assert counters["days_extrapolated"] == 0
+        assert counters["days_at_curve_end"] == 1
+        assert coordinator._counters["extrapolated_semantics"] == (
+            EXTRAPOLATED_DAY_SEMANTICS
+        )
 
 
 def test_the_reach_is_one_definition_for_the_writes_and_the_counters() -> None:

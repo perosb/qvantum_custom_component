@@ -371,7 +371,10 @@ _ENTITY_PREFIXES = (
 #: active installation fired it (measured 2026-12-09 — 18b1a1 learned 1.1…11.1
 #: and then ran in −5.9…7.0). Neither field is `null` any more: a frozen
 #: baseline answers the new question perfectly well, absence of evidence marks
-#: no day, and `curve.baseline_source` says whether a window was learned.
+#: no day, and `curve.baseline_source` says whether a window was learned. A
+#: store written before the change carries days collected under the old rule;
+#: they are dropped on restore rather than mixed into the new count (the date
+#: list is capped at 90 days, so the counter restarts).
 SUMMARY_SCHEMA_VERSION = 26
 
 #: Plant settings that describe the control loops. Everything else in the
