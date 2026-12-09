@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.qvantum.calculations import (
+    HEATING_POWER_COP_CEILING,
     QvantumCalculationsMixin,
     _flag,
     _split_electrical_input,
@@ -25,6 +26,7 @@ from custom_components.qvantum.const import (
 from custom_components.qvantum.efficiency import (
     COP_WINDOW_MAX_SECONDS,
     COP_WINDOW_SECONDS,
+    IMPLIED_COMPRESSOR_COP_CEILING,
     aux_heat_share,
     cap_dhw_ratio,
     cop_heating_window,
@@ -278,9 +280,24 @@ class TestImpliedCompressorCop:
         assert implied_compressor_cop_flag(0.83) == "low"
         assert implied_compressor_cop_flag(1.0) == "low"
         assert implied_compressor_cop_flag(10.01) == "high"
-        assert implied_compressor_cop_flag(6.02) is None  # improbable, not impossible
         assert implied_compressor_cop_flag(2.29) is None
+        assert implied_compressor_cop_flag(5.4) is None  # high, not impossible
         assert implied_compressor_cop_flag(None) is None
+
+    def test_the_ceiling_is_the_identity_bound_not_a_machine_limit(self):
+        """Past it, ``heat > 6 × compressor + element``: the deltas disagree.
+
+        Measured on the pool 2026-12-09: a row implying 7.37 (heat 5230 kWh
+        against a ceiling of 4504) kept its SCOP weighted into the health
+        letter because the old ceiling of 8.0 described what a machine can do
+        rather than what a counter pair can say. The integration already has one
+        number for "no machine does this" — the heating-power guard's ceiling —
+        and the flag must use it, not a second one that can drift.
+        """
+        assert implied_compressor_cop_flag(7.37) == "high"
+        assert implied_compressor_cop_flag(6.0) == "high"
+        assert implied_compressor_cop_flag(5.99) is None
+        assert IMPLIED_COMPRESSOR_COP_CEILING == HEATING_POWER_COP_CEILING
 
 
 class TestScopForGrade:

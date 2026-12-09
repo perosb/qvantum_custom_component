@@ -291,14 +291,25 @@ SCOP_DELTA_KEYS: tuple[str, ...] = tuple(field for field, _ in SCOP_DELTA_FIELDS
 #: The band a **30-day** implied compressor COP must lie inside to be
 #: physically possible. Not a health band: a heat pump that beats resistive
 #: heating cannot average at or below 1.0 over a month (every hour would have to
-#: be element-only), and no vapour-compression cycle reaches 8 at the lifts a
-#: house needs — the Carnot limit at 20 °C source and 40 °C condensing is ~15.7,
-#: and real machines reach 30–40 % of it. The pool's 1.5–6.0 heuristic is
-#: deliberately **not** used: a ground-source QG sits above 5 by design and an
-#: air-source unit in a cold climate near 2.0, so that band would flag families
-#: rather than contradictions.
+#: be element-only), and above the ceiling the delivered heat exceeds what the
+#: compressor could make at the top of the band — which is the same statement as
+#: ``heating + DHW > 6 × compressor + auxiliary``, the identity
+#: :func:`implied_compressor_cop` exists to check.
+#:
+#: The ceiling is therefore the **identity bound**, not a machine limit: 6.0 is
+#: ``calculations.HEATING_POWER_COP_CEILING``, the figure the heating-power guard
+#: already treats as no-machine-does-this, and ``tests/test_efficiency.py``
+#: asserts the two agree so one physical bound serves both. Measured
+#: 2026-12-09: the previous ceiling of 8.0 let a row implying **7.37** keep its
+#: SCOP in the health letter although its own four deltas already failed the
+#: identity (heat 5230 kWh against a ceiling of 4504) — the flag named the
+#: machine's impossibility and stayed silent on the counters' contradiction,
+#: which is the one it is used for. The pool's 1.5–6.0 heuristic is still
+#: deliberately **not** used as a band: a ground-source QG sits above 5 by
+#: design and an air-source unit in a cold climate near 2.0, so only the two
+#: contradictions are flagged.
 IMPLIED_COMPRESSOR_COP_FLOOR = 1.0
-IMPLIED_COMPRESSOR_COP_CEILING = 8.0
+IMPLIED_COMPRESSOR_COP_CEILING = 6.0
 
 
 def counter_stalled_while_running(
@@ -362,9 +373,11 @@ def implied_compressor_cop_flag(value: object) -> str | None:
     """``"low"``/``"high"`` for a value no 30-day window can produce.
 
     A flag is a statement about *possibility*, so it is silent on the merely
-    improbable: 6.02 is unreasonable for the pump that published it and is
-    still not physically impossible, so it stays unflagged and readable. The
-    number is the diagnostic; the flag only catches the contradictions.
+    improbable: 5.4 is high for an air-source unit in December and still a
+    number a machine can produce, so it stays unflagged and readable. The ceiling
+    is the identity bound ``heat ≤ 6 × compressor + element``
+    (:data:`IMPLIED_COMPRESSOR_COP_CEILING`), not a machine limit: past it the
+    four deltas contradict each other, which is what the flag is for.
     """
     implied = finite(value)
     if implied is None:
