@@ -793,7 +793,14 @@ def test_corrected_baseline_clamps_extreme_correction() -> None:
     assert all(MIN_SUPPLY_C <= value <= MAX_SUPPLY_C for value in learned.values())
 
 
-def test_corrected_baseline_fits_a_tilt() -> None:
+def test_corrected_baseline_fits_a_tilt_inside_the_span_only() -> None:
+    """A rotation measured over 0–20 °C says nothing about −30 or +30.
+
+    The gemessen span is a fifth of the table, so the fitted slope is applied
+    where it was measured and damped to zero outside it; the cached curve's own
+    shape stands there. Before the damping the far knots rotated with it
+    (`curve_minus_30` used to read 66 instead of 60).
+    """
     base = normalize_baseline(BASELINE)
     observations = [
         (float(outdoor), interpolate_supply(base, float(outdoor)) - 0.2 * outdoor)
@@ -804,8 +811,54 @@ def test_corrected_baseline_fits_a_tilt() -> None:
     learned = corrected_baseline(BASELINE, observations)
 
     assert learned is not None
+    # Inside the span the full tilt applies: the warm knots come out lower and
+    # the mid knot keeps its cached value (the fit passes through 0 at 0 °C).
+    assert learned["curve_20"] == pytest.approx(BASELINE["curve_20"] - 4.0, abs=0.1)
+    assert learned["curve_10"] == pytest.approx(BASELINE["curve_10"] - 2.0, abs=0.1)
+    assert learned["curve_0"] == pytest.approx(BASELINE["curve_0"], abs=0.1)
+    # +30 and −30 are 10 K outside the span: more than TRIM_MAX_DISTANCE_C, so
+    # the slope contributes nothing and the cached shape is unchanged.
     assert learned["curve_30"] < learned["curve_minus_30"]
-    assert learned["curve_minus_30"] == pytest.approx(60.0 + 0.2 * 30.0, abs=0.5)
+    assert learned["curve_minus_30"] == pytest.approx(BASELINE["curve_minus_30"])
+    assert learned["curve_30"] == pytest.approx(BASELINE["curve_30"])
+
+
+def test_corrected_baseline_damps_only_the_slope() -> None:
+    """A pure offset measured in mild weather survives to the cold end.
+
+    That is the whole distinction: the offset is a property of the house (same
+    emitter, same loss), while the rotation is a property of the window it was
+    fitted in.
+    """
+    base = normalize_baseline(BASELINE)
+    observations = [
+        (float(outdoor), interpolate_supply(base, float(outdoor)) - 3.0)
+        for outdoor in range(5, 16)
+        for _ in range(3)
+    ]
+
+    learned = corrected_baseline(BASELINE, observations)
+
+    assert learned is not None
+    for key, value in BASELINE.items():
+        assert learned[key] == pytest.approx(value - 3.0)
+
+
+def test_corrected_baseline_gates_on_the_damped_correction() -> None:
+    """A fit whose only over-noise evidence is the far rotation is refused.
+
+    ``BASELINE_MIN_CORRECTION_C`` measures what is actually written, so a
+    correction that survives only where nothing can check it does not move the
+    baseline at all.
+    """
+    base = normalize_baseline(BASELINE)
+    observations = [
+        (float(outdoor), interpolate_supply(base, float(outdoor)) + 0.2 + 0.06 * outdoor)
+        for outdoor in range(0, 11)
+        for _ in range(3)
+    ]
+
+    assert corrected_baseline(BASELINE, observations) is None
 
 
 def _room_observations(

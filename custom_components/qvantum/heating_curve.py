@@ -816,6 +816,7 @@ def corrected_baseline(
     min_span_c: float = BASELINE_MIN_SPAN_C,
     min_correction_c: float = BASELINE_MIN_CORRECTION_C,
     max_correction_c: float = BASELINE_MAX_CORRECTION_C,
+    max_distance_c: float = TRIM_MAX_DISTANCE_C,
 ) -> dict[str, float] | None:
     """Correct the frozen Auto baseline against observed pump behaviour.
 
@@ -824,12 +825,20 @@ def corrected_baseline(
     pump actually delivers). ``observations`` are hourly
     ``(outdoor BT1, cal_heat_temp)`` pairs measured while the pump was on
     Auto. The residual ``observed − interpolated(cached)`` is median-bucketed
-    by outdoor and fitted with a line, so the correction keeps the cached
-    curve's shape beyond the observed range instead of extrapolating raw data.
+    by outdoor and fitted with a line.
+
+    The fitted **offset** applies to every knot: a house that needs more or
+    less supply than the cached table at the weather it was watched in needs it
+    in the weather it was not. The fitted **slope** is damped linearly to zero
+    ``max_distance_c`` outside the observed span, the same rule the trims use
+    (:func:`trim_residuals`): a rotation measured across the ten or fifteen
+    kelvin a season actually offers says nothing about the far end of a 60 K
+    table, and a mild-week fit used to rotate the −20 °C knot by up to
+    ``max_correction_c``. Beyond the span the cached curve's own shape stands.
 
     Returns ``None`` when there is too little data, the outdoor span is too
-    narrow, or the correction is below the noise threshold — the caller then
-    keeps the cached baseline.
+    narrow, or the *applied* correction is below the noise threshold — the
+    caller then keeps the cached baseline.
     """
     try:
         base = normalize_baseline(cached)
@@ -859,12 +868,25 @@ def corrected_baseline(
         [float(x) for x in bucket_x], [median(buckets[x]) for x in bucket_x]
     )
 
-    correction = {
-        key: _clamp(
-            slope * outdoor + intercept, -max_correction_c, max_correction_c
+    span_low = float(bucket_x[0])
+    span_high = float(bucket_x[-1])
+    correction: dict[str, float] = {}
+    for key, outdoor in HEATING_CURVE_OUTDOOR_TEMPS.items():
+        distance = max(0.0, span_low - outdoor, outdoor - span_high)
+        if distance <= 0.0:
+            factor = 1.0
+        elif max_distance_c <= 0.0:
+            factor = 0.0
+        else:
+            factor = max(0.0, 1.0 - distance / max_distance_c)
+        # The clamp is on the applied value: inside the span ``factor`` is
+        # exactly 1.0, so the correction there is bit for bit what it was
+        # before the slope was damped.
+        correction[key] = _clamp(
+            intercept + factor * slope * outdoor,
+            -max_correction_c,
+            max_correction_c,
         )
-        for key, outdoor in HEATING_CURVE_OUTDOOR_TEMPS.items()
-    }
     if max(abs(value) for value in correction.values()) < min_correction_c:
         return None
 

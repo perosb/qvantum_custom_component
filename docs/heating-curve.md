@@ -270,10 +270,18 @@ side dump: on Auto the firmware follows holding 23, so it can diverge from what
 the pump actually delivers. While the pump is on Auto the coordinator corrects
 the baseline from observed `(BT1, cal_heat_temp)` hours (heating hours only,
 after the last time active control ended, from recorder statistics), fitting
-the residual `observed − interpolated` and keeping the cached curve's shape
-beyond the observed outdoor range. The
-correction self-stabilises: once it matches, the residual falls under the noise
-threshold and nothing more is written. This is why `ready` can become true even
+the residual `observed − interpolated`. The fitted **offset** applies to every
+knot — a house that needs more supply than the cached table in the weather it
+was watched in needs it in the weather it was not — while the fitted **slope**
+is damped to zero `TRIM_MAX_DISTANCE_C` outside the observed span, the same
+rule the trims use. A rotation measured across the ten or fifteen kelvin a
+season offers says nothing about the far end of a 60 K table: before the
+damping a mild-week fit could rotate the −20 °C knot by up to
+`BASELINE_MAX_CORRECTION_C` (8 K). Beyond the span the cached curve's own shape
+stands. The correction self-stabilises: once it matches, the residual falls
+under the noise threshold — measured on the applied values, so a fit whose only
+over-noise evidence is the far rotation moves nothing — and nothing more is
+written. This is why `ready` can become true even
 when the cached table initially disagrees with Auto.
 
 Room compensation is a second, separate loop the shadow curve does not model:
