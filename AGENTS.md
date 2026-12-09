@@ -850,6 +850,14 @@ The rules that must not drift:
   forecast (or the measured outdoor reading) can reach, plus a 0.75 K dead band
   per knot, and the table is validated as what the pump will **end up** with.
   A missing forecast must not widen the scope to all seven knots.
+- The learned baseline correction keeps its fitted **offset** on every knot and
+  damps the fitted **slope** to zero `TRIM_MAX_DISTANCE_C` outside the observed
+  span, the same rule the trims use: a rotation measured over the 10–15 K a
+  season offers says nothing about the far end of the 60 K table, and before the
+  damping a mild-week fit could rotate the −20 °C knot by
+  `BASELINE_MAX_CORRECTION_C` (8 K). `BASELINE_MIN_CORRECTION_C` gates the
+  **applied** values, so a fit whose only over-noise evidence is the far
+  rotation moves nothing.
 - The baseline is lifted to the pump's **minimum supply** every cycle; such a
   knot is `floor_pinned` (nothing to act on), **not** `clamped` — `days_clamped`
   pools actionable points only, and a floor pin would otherwise fire at every
