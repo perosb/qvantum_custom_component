@@ -806,15 +806,19 @@ Entities:
   on a refused model, so this is the only place the sensor shows how much
   evidence the window carried; never applied, `None` when no fit ran) and the
   gate `notes` that explain why a term is missing. Diagnostic entity.
-- `sensor.qvantum_adaptive_curve_wind_model` — the wind column of the same
-  day-block fit: state is the identified sensitivity in W/K per m/s, or
-  `unknown` while it does not pass its gates (that is the answer, not 0 — an
-  unidentifiable coefficient is not "no wind effect"). Attributes: `valid`,
-  `term_enabled`, `applied_c`, `cold_hours` / `required_cold_hours` (the
-  evidence the gate wants), `wind_hours`, `t_stat`, `std_err`, `vif` and the
-  gate `notes` that say why it refused. This is the one entity that answers
-  "does my house have an identifiable wind term?" without a support dump.
-  Diagnostic entity, enabled by default.
+- `sensor.qvantum_adaptive_curve_wind_model` — the wind term: state is the
+  coefficient it **applies** (W/K per m/s), i.e. the local pair shrunk toward
+  the fleet prior, or `unknown` when there is no pair at all (0 would read as
+  "no wind effect", which is a different answer). Attributes: `valid` (may the
+  local pair act alone?), `evidence` (`coupled`/`winter`), `relative_per_ms`,
+  `prior_per_ms`, `term_enabled`, `applied_c`, `cold_hours` /
+  `required_cold_hours`, `wind_hours`, and `t_stat`/`std_err`/`vif` **from the
+  pair that supplied the evidence** — reading the coupled fields
+  unconditionally left them null on exactly the rows a winter pair was acting
+  on. `notes` is that pair's gate; `coupled_valid`/`coupled_notes` keep the
+  coupled column's verdict readable beside it. This is the one entity that
+  answers "is my wind term identified, and what is it using?" without a support
+  dump. Diagnostic entity, enabled by default.
 - `sensor.qvantum_adaptive_curve_coverage` — the per-point surface in one
   place: state is the number of extrapolated points, attributes carry the
   observed outdoor span, `clamped_points`, `floor_pinned_points`,
