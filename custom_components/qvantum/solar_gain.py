@@ -584,10 +584,12 @@ class SolarDailyModel:
     valid: bool = False
     notes: str = ""
     #: Wind sensitivity from the fourth column, in W/K per (m/s): the envelope
-    #: loss the wind adds, so `a + w·v` is the loss at wind `v`. `wind_valid`
-    #: is False whenever a gate fails — the term is then not applied at all,
-    #: exactly like an invalid aperture. A None `w_per_ms` means the fit was
-    #: never attempted (no wind evidence in the window).
+    #: loss the wind adds, so `a + w·v` is the loss at wind `v`. `wind_valid` is
+    #: false whenever a gate fails; the term then falls back to this model's
+    #: winter pair through the shrinkage toward the fleet prior
+    #: (:func:`heating_curve.wind_adjustment_c`), never to a stale coefficient.
+    #: A None `w_per_ms` means the fit was never attempted (no wind evidence in
+    #: the window).
     w_per_ms: float | None = None
     w_std_err: float | None = None
     w_t_stat: float | None = None
@@ -1116,10 +1118,16 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
     because it is a physical bound on wind rather than a statement about the
     sun: wind may at most double the envelope loss at 5 m/s.
 
-    **Reported, never applied.** A valid winter coefficient does not reach
-    ``wind_c``, does not enable the term and does not touch the coupled fields;
-    ``terms.wind`` stays the user's switch, and a coefficient that has never
-    been validated across installations is not a coefficient that may act.
+    **Never applied at face value.** From v26 this pair is the applied term's
+    *evidence* whenever the coupled fit failed — which is the common case, 0 of
+    9 pool rows carry a valid coupled ``w`` — but only through the shrinkage in
+    :func:`heating_curve.wind_adjustment_c`, where it is blended toward the fleet
+    prior by ``t²/(t²+4)``. It does not enable the term (``terms.wind`` stays the
+    user's switch), and a coefficient that has never been validated across
+    installations is not a coefficient that may act alone. The pair's own gate
+    below answers whether it could; the physical gates (``w > 0``, ``a > 0``, the
+    a-relative bound) are re-checked at the point of use, because a refused fit
+    still publishes its numbers.
     """
     cold_hours = sum(day.cold_wind_hours for day in days)
     evidence_days = sum(

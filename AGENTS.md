@@ -774,15 +774,18 @@ The rules that must not drift:
   `WIND_RELATIVE_PRIOR_PER_MS` by `t²/(t²+4)` — the fleet identifies it
   (2.06 ± 0.56 %/ms, t 3.68), a house cannot. The winter pair is evidence even
   when its own gate refused it (that gate says "may act alone").
-- The wind coefficient is identified **twice**, and only one of them may act:
-  the coupled four-column fit (`wind_valid` → `wind_c`) and a **winter** fit
-  without the GHI column (`wind_winter_*`), because wind evidence needs cold
-  weather while the aperture needs day-to-day GHI variation, and those
-  requirements are near-disjoint at high latitudes. The winter pair is
-  **reported, never applied**, exactly like the COP column (`a_w_per_k_cop` /
-  `b_m2_cop`, which moves the aperture in the windows it rescues). A review asks
-  which of the two a changed line feeds: no diagnostic pair may reach `wind_c`,
-  `b_m2`, `solar_c` or a written table without a pool-validated reason.
+- The wind coefficient is identified **twice**, and from v26 both of them feed
+  `wind_c` — only through the shrinkage above, never at face value: the coupled
+  four-column fit (`wind_valid`) and a **winter** fit without the GHI column
+  (`wind_winter_*`), because wind evidence needs cold weather while the aperture
+  needs day-to-day GHI variation, and those requirements are near-disjoint at
+  high latitudes. The winter pair's own gate answers "may it act alone", and its
+  **physical** gates are re-checked at the point of use (`w > 0`, `a > 0`, the
+  a-relative plausibility bound) because a refused fit still publishes its
+  numbers. The COP column (`a_w_per_k_cop` / `b_m2_cop`) remains **reported,
+  never applied**. A review asks which of the two a changed line feeds: no
+  diagnostic pair may reach `b_m2`, `solar_c` or a written table without a
+  pool-validated reason, and `wind_c` only with one.
 - The **room-error integral** is the only term that reads the outcome, and its
   invariants are load-bearing: one-sided **output** (never raises — a cold house
   is the cap's floor and the trims' job) with a **magnitude that unwinds** when

@@ -44,6 +44,8 @@ from typing import TypeGuard
 from .client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
 from .numeric import finite, median
 from .solar_gain import (
+    DAILY_MAX_WIND_FRACTION,
+    DAILY_WIND_REFERENCE_MS,
     SolarDailyModel,
     SolarModel,
     effective_solar_model,
@@ -734,19 +736,35 @@ def wind_relative_per_ms(daily: SolarDailyModel | None) -> tuple[float, float] |
 
     ``None`` when neither pair carries a positive coefficient.
     """
+    def physical(w: float | None, a: float | None) -> float | None:
+        """The relative coefficient, or ``None`` when the pair is unphysical.
+
+        Sign and the a-relative bound are re-checked here because a refused fit
+        still publishes its numbers: ``w < 0``, ``a <= 0`` (this fit runs on the
+        windows whose balance was refused for exactly that) and an oversized
+        ``w`` all leave the coefficients in the export with a note. Two
+        negatives divide to a positive ratio, so a truthiness test would hand
+        the term a coefficient from a balance the model itself calls unphysical.
+        """
+        if w is None or a is None or w <= 0.0 or a <= 0.0:
+            return None
+        if w > a * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS:
+            return None
+        return w / a
+
     if daily is None:
         return None
-    if daily.wind_valid and daily.w_per_ms and daily.a_w_per_k:
-        return daily.w_per_ms / daily.a_w_per_k, daily.w_t_stat or 0.0
-    if daily.w_per_ms_winter and daily.a_w_per_k_winter:
+    if daily.wind_valid:
+        relative = physical(daily.w_per_ms, daily.a_w_per_k)
+        if relative is not None:
+            return relative, daily.w_t_stat or 0.0
+    relative = physical(daily.w_per_ms_winter, daily.a_w_per_k_winter)
+    if relative is not None:
         # ``wind_winter_valid`` is deliberately not required: it says whether the
         # pair may act *alone*, and the shrinkage weight is what decides how much
         # of it acts. On the pool no winter pair is valid (0 of 9) while four
         # carry the numbers, so requiring it would keep the term dead everywhere.
-        return (
-            daily.w_per_ms_winter / daily.a_w_per_k_winter,
-            daily.w_t_stat_winter or 0.0,
-        )
+        return relative, daily.w_t_stat_winter or 0.0
     return None
 
 

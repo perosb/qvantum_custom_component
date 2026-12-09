@@ -1029,8 +1029,8 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         # disjoint, so the coupled column is unreachable exactly where the term
         # matters. The winter pair *is* the applied term's evidence when the
         # coupled fit failed (0 of 9 pool rows carry a valid one), through the
-        # shrinkage toward the fleet prior: `wind_c` still reads the coupled
-        # pair, and `terms.wind` stays the user's switch.
+        # shrinkage toward the fleet prior; `wind_c` reads the coupled pair only
+        # when it is valid, and `terms.wind` stays the user's switch.
         "daily_wind_winter_w_per_ms": _number(
             getattr(daily, "w_per_ms_winter", None)
         ),

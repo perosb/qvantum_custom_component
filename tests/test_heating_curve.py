@@ -1879,9 +1879,11 @@ def test_wind_adjustment_is_one_sided_and_bounded() -> None:
     )
     assert 0.0 < term < WIND_MAX_C
 
-    # An extreme coefficient and wind hit the cap instead of running away.
+    # The largest coefficient the fit's own plausibility bound allows (a/5) at a
+    # 45 K difference still hits the cap instead of running away; anything above
+    # that bound is not a coefficient at all and is refused upstream.
     capped = wind_adjustment_c(
-        make_wind_model(w=200.0), conditions, BASE_HOUR, points, -20.0, 25.0
+        make_wind_model(w=30.0), conditions, BASE_HOUR, points, -20.0, 25.0
     )
     assert capped == pytest.approx(WIND_MAX_C)
 
@@ -1981,6 +1983,29 @@ def test_the_winter_pair_is_the_evidence_when_the_coupled_fit_is_refused() -> No
     assert wind_relative_per_ms(make_wind_model(w=2.5)) == pytest.approx(
         (2.5 / 152.0, 6.0)
     )
+
+
+def test_an_unphysical_winter_pair_never_becomes_the_applied_coefficient() -> None:
+    """A refused fit still publishes its numbers; the physical gates are here.
+
+    ``_fit_winter_wind`` refuses ``w < 0``, ``a <= 0`` and an oversized ``w``
+    with a note but leaves the coefficients in the payload. Two negatives divide
+    to a positive ratio, so a truthiness test would apply a coefficient from a
+    balance the model itself calls unphysical — the term's gates must be
+    re-checked at the point of use.
+    """
+    assert wind_relative_per_ms(
+        make_wind_model(wind_valid=False, winter_w=-3.0, winter_a=-50.0)
+    ) is None
+    assert wind_relative_per_ms(
+        make_wind_model(wind_valid=False, winter_w=3.0, winter_a=-50.0)
+    ) is None
+    # Above 1.0 x the loss at 5 m/s: the same bound the fit refuses.
+    assert wind_relative_per_ms(
+        make_wind_model(wind_valid=False, winter_w=60.0, winter_a=50.0)
+    ) is None
+    # A coupled pair that passed its gates but is unphysical is refused too.
+    assert wind_relative_per_ms(make_wind_model(w=-2.5, a=152.0)) is None
 
 
 def test_smooth_wind_averages_the_next_hours() -> None:
