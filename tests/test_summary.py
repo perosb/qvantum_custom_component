@@ -408,10 +408,11 @@ def test_a_contradictory_counter_pair_is_flagged_in_the_row() -> None:
     """The flag speaks of possibility only, and only when it must.
 
     Measured on the pool 2026-12-02: four rows imply 10.01, 6.02, 1.15 and 0.83.
-    The last two are at or below resistive heating over a month, the first three
-    are past the identity bound `heat ≤ 6 × compressor + element` — the four
-    deltas cannot have produced that pair. A merely high figure below the bound
-    stays unflagged: the number is the diagnostic.
+    0.83 is at or below resistive heating over a month, and 10.01 and 6.02 are
+    past the identity bound `heat ≤ 6 × compressor + element` — the four deltas
+    cannot have produced those three. 1.15 lies inside the band and stays
+    unflagged, as does any merely high figure such as 5.4: the number is the
+    diagnostic.
     """
     for value, expected in ((0.83, "low"), (1.0, "low"), (10.01, "high"), (6.02, "high")):
         snapshot = SimpleNamespace(
