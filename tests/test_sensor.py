@@ -889,6 +889,9 @@ class TestQvantumCurveSensors:
             w_per_ms_winter=1.28,
             a_w_per_k_winter=55.0,
             w_t_stat_winter=1.07,
+            wind_winter_vif=1.22,
+            wind_winter_notes="t 1.07 < 2.5",
+            wind_notes="no wind term: the solar balance was not valid in this window",
             wind_cold_hours=296,
             wind_hours=1415,
         )
@@ -906,6 +909,17 @@ class TestQvantumCurveSensors:
         assert attributes["evidence"] == "winter"
         assert attributes["relative_per_ms"] == pytest.approx(1.04, abs=0.01)
         assert attributes["prior_per_ms"] == pytest.approx(2.06, abs=0.01)
+        # The strength figures are the evidence pair's, not the coupled column's:
+        # reading the coupled fields left these null on exactly the rows a winter
+        # pair was acting on (measured live 2026-12-09).
+        assert attributes["t_stat"] == pytest.approx(1.07)
+        assert attributes["vif"] == pytest.approx(1.22)
+        assert attributes["std_err"] == pytest.approx(1.28 / 1.07, abs=0.01)
+        # And the note names the winter gate, while the coupled refusal stays
+        # readable beside it.
+        assert attributes["notes"] == "t 1.07 < 2.5"
+        assert attributes["coupled_valid"] is False
+        assert "solar balance was not valid" in attributes["coupled_notes"]
 
     def test_point_sensor_unavailable_without_point(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot(points={}))

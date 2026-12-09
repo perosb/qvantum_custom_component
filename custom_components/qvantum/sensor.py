@@ -1627,12 +1627,33 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
 
     @property
     def extra_state_attributes(self):
-        """Why the term is or is not acting, in one place."""
+        """Why the term is or is not acting, in one place.
+
+        The strength figures come from the **pair that supplied the evidence**:
+        the coupled column when it passed, otherwise the winter one. Reading the
+        coupled fields unconditionally left ``t_stat`` null on exactly the rows
+        where a winter pair was acting, so the entity's own promise ("why it is
+        or is not acting") failed in the common case.
+        """
         snapshot = self.coordinator.data
         if snapshot is None or snapshot.daily_model is None:
             return None
         daily = snapshot.daily_model
         terms = getattr(self.coordinator, "terms", {}) or {}
+        winter = snapshot.wind_evidence == "winter"
+        t_stat = daily.w_t_stat_winter if winter else daily.w_t_stat
+        coefficient = daily.w_per_ms_winter if winter else daily.w_per_ms
+        # The winter fit publishes no standard error; t = w / SE, so it follows
+        # from the two numbers it does publish.
+        if winter:
+            std_err = (
+                abs(coefficient / t_stat)
+                if coefficient and t_stat
+                else None
+            )
+        else:
+            std_err = daily.w_std_err
+        vif = daily.wind_winter_vif if winter else daily.wind_vif
         return {
             "valid": daily.wind_valid,
             "evidence": snapshot.wind_evidence,
@@ -1649,10 +1670,15 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
             "evidence_days": daily.wind_evidence_days,
             "required_days": _MIN_COLD_WIND_DAYS,
             "wind_hours": daily.wind_hours,
-            "t_stat": None if daily.w_t_stat is None else round(daily.w_t_stat, 2),
-            "std_err": None if daily.w_std_err is None else round(daily.w_std_err, 3),
-            "vif": None if daily.wind_vif is None else round(daily.wind_vif, 2),
-            "notes": daily.wind_notes,
+            "t_stat": None if t_stat is None else round(t_stat, 2),
+            "std_err": None if std_err is None else round(std_err, 3),
+            "vif": None if vif is None else round(vif, 2),
+            # The evidence pair's own refusal, not the coupled column's: with a
+            # winter pair acting, "no wind term: the solar balance was not valid"
+            # describes the other fit and reads as if no coefficient existed.
+            "notes": daily.wind_winter_notes if winter else daily.wind_notes,
+            "coupled_valid": daily.wind_valid,
+            "coupled_notes": daily.wind_notes,
         }
 
 
