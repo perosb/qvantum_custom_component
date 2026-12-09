@@ -1915,6 +1915,16 @@ def test_wind_adjustment_needs_the_gates_the_data_and_a_positive_delta_t() -> No
     )
 
 
+def test_wind_relative_prior_is_the_published_fleet_figure() -> None:
+    """The one load-bearing constant, pinned so a typo cannot pass CI.
+
+    The pool script owns the number (its `Vindprior` line re-derives it from the
+    winter pairs); this test is the link between that report and the code, and
+    it is updated *with* the constant when the pool has more pairs.
+    """
+    assert WIND_RELATIVE_PRIOR_PER_MS == pytest.approx(0.0206)
+
+
 def test_wind_coefficient_shrinks_the_local_fit_toward_the_fleet_prior() -> None:
     """A house cannot identify this term alone; the fleet can.
 
