@@ -53,11 +53,10 @@ class TopicLayout:
     snapshot, so reads and writes ride ``state`` / ``cmd`` / ``cmd-res``.
 
     ``DISPLAY_LAYOUT`` is the display's. It publishes **named telemetry items**
-    instead of a snapshot and sends events on the topics below (the firmware's
-    literals; how each one is composed with the prefix is the part a broker
-    capture still has to settle — two of them carry a leading slash in the image,
-    ``events/parameters`` does not, so the join differs somewhere). Its command
-    object is not this POC's ``cmd`` verb either — see ``docs/mqtt-transport.md``.
+    instead of a snapshot and has no event topic this client can name: the
+    suffixes it used before are no longer in the image, so ``events`` stays
+    empty until a broker capture settles the composition. Its command object is
+    not this POC's ``cmd`` verb either — see ``docs/mqtt-transport.md``.
     """
 
     state: str = SUFFIX_STATE
@@ -68,15 +67,11 @@ class TopicLayout:
 
 
 POC_LAYOUT = TopicLayout()
-#: The display publishes its control parameters on the first (the topic is
-#: ``events/parameters`` — the payload is the parameter set), and alarm and
-#: compressor-state *packages* on the other two.
-PARAMETER_EVENTS = "events/parameters"
-ALARM_EVENTS = "events/alarms"
-COMPRESSOR_STATE_EVENTS = "events/compressor_state"
-DISPLAY_LAYOUT = TopicLayout(
-    events=(PARAMETER_EVENTS, ALARM_EVENTS, COMPRESSOR_STATE_EVENTS)
-)
+#: The display's layout differs from the POC's own only in what a capture has not
+#: measured yet. It used to add ``events/parameters``, ``events/alarms`` and
+#: ``events/compressor_state``; none of those literals are in the current image, so
+#: there is nothing to subscribe to until a broker capture names the replacement.
+DISPLAY_LAYOUT = TopicLayout()
 
 #: Availability payload, exactly as the display publishes it: a JSON document,
 #: not the bare word.
@@ -131,8 +126,9 @@ def event_topics(
 ) -> tuple[str, ...]:
     """Every topic the peer pushes events on, in layout order.
 
-    The display's ``events`` object carries only ``enabled`` — the topics are the
-    firmware's own literals, not something the configuration names.
+    The display's ``events`` object carries only ``enabled``; its topic literals
+    are not in the image any more, so a layout that names one is the caller's
+    choice until a broker capture supplies the real suffix.
     """
     return tuple(f"{_base(prefix, serial)}/{suffix}" for suffix in layout.events)
 

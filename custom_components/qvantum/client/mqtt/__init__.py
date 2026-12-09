@@ -7,14 +7,11 @@ are kept out of ``client/__init__.py``.
 
 from .client import DEFAULT_RESPONSE_TIMEOUT, QvantumMqttClient
 from .topics import (
-    ALARM_EVENTS,
     AVAILABILITY_OFFLINE,
     AVAILABILITY_ONLINE,
     COMMAND_ARGS,
     COMMAND_NAME,
-    COMPRESSOR_STATE_EVENTS,
     DISPLAY_LAYOUT,
-    PARAMETER_EVENTS,
     POC_LAYOUT,
     VERB_COMMAND,
     VERB_SET,
@@ -36,9 +33,6 @@ __all__ = [
     "COMMAND_ARGS",
     "COMMAND_NAME",
     "DEFAULT_RESPONSE_TIMEOUT",
-    "ALARM_EVENTS",
-    "COMPRESSOR_STATE_EVENTS",
-    "PARAMETER_EVENTS",
     "DISPLAY_LAYOUT",
     "POC_LAYOUT",
     "QvantumMqttClient",

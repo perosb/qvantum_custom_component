@@ -106,11 +106,11 @@ class QvantumMqttClient:
 
         self._metrics: dict[str, Any] = {}
         self._settings: dict[str, Any] = {}
-        #: The last document per event topic, keyed by the layout's suffix
-        #: (``events/parameters``, ``events/alarms``, ``events/compressor_state``).
-        #: Stored as published, not merged into ``settings`` or ``metrics``:
-        #: mapping the 55 parameter names, or an alarm package, onto entity keys
-        #: is a decision of its own.
+        #: The last document per event topic, keyed by the layout's suffix.
+        #: The display no longer advertises an event topic literal, so this stays
+        #: empty until a broker capture gives the layout a suffix again. Stored as
+        #: published, never merged into ``settings`` or ``metrics``: mapping a
+        #: parameter set or an alarm package onto entity keys is its own decision.
         self._events: dict[str, dict[str, Any]] = {}
         #: ``monotonic()`` of the last state message, for the age the coordinator
         #: publishes as ``latency``. A push transport has no round-trip to time.
@@ -242,14 +242,13 @@ class QvantumMqttClient:
     def _handle_events(self, suffix: str, raw: str) -> None:
         """Keep the last document published on one event topic.
 
-        The display pushes its control parameters on ``events/parameters`` with a
-        timestamp and ``uptime_us``, and alarm and compressor-state *packages* on
-        two more topics. Each payload is stored as
-        received — the names are the parameters API's, and which of them map onto
-        entity keys is a decision this transport has not made. An
-        envelope-wrapped document is accepted too: the display wraps what it
-        *forwards*, so accepting both costs a branch and avoids depending on
-        that detail.
+        The display's event-topic literals were withdrawn, so no layout in this
+        branch names one today; the handler stays for the capture that supplies
+        the replacement suffix. Each payload is stored as received — the names
+        are the display's, and which of them map onto entity keys is a decision
+        this transport has not made. An envelope-wrapped document is accepted
+        too: the display wraps what it *forwards*, so accepting both costs a
+        branch and avoids depending on that detail.
         """
         payload = topics.decode_envelope(raw)
         if payload is None:
@@ -303,11 +302,6 @@ class QvantumMqttClient:
     def online(self) -> bool:
         """Whether the pump last reported itself online."""
         return self._online
-
-    @property
-    def control_parameters(self) -> dict[str, Any] | None:
-        """The last ``events/parameters`` payload, or ``None`` before the first."""
-        return self._events.get(topics.PARAMETER_EVENTS)
 
     @property
     def events(self) -> dict[str, dict[str, Any]]:

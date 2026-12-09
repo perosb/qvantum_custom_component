@@ -9,12 +9,10 @@ import pytest
 
 from custom_components.qvantum.client.exceptions import TransportError
 from custom_components.qvantum.client.mqtt import (
-    ALARM_EVENTS,
-    COMPRESSOR_STATE_EVENTS,
     DISPLAY_LAYOUT,
-    PARAMETER_EVENTS,
     POC_LAYOUT,
     QvantumMqttClient,
+    TopicLayout,
     availability_topic,
     command_topic,
     decode_availability,
@@ -28,6 +26,9 @@ from custom_components.qvantum.client.mqtt import (
 
 PREFIX = "qvantum"
 SERIAL = "3010100244154033"
+#: A layout that still names event topics. The display's own suffixes are gone
+#: from the image, so the generic event path is pinned with a synthetic layout.
+EVENT_LAYOUT = TopicLayout(events=("events/alarms", "events/compressor_state"))
 
 
 class FakeBroker:
@@ -661,7 +662,7 @@ def test_a_flat_telemetry_document_is_read_as_metrics() -> None:
     client = _client(FakeBroker())
     client._handle_state(
         '{"hpid":"S1","p":{"bt11":39.0,"compressor_power":1328,'
-        '"compressor_energy_kwh":6394.6,"qn8_position":0}}'
+        '"compressor_energy":6394.6,"qn8":0}}'
     )
 
     metrics = client._metrics
@@ -694,18 +695,28 @@ def test_the_inventory_maps_the_firmware_item_names() -> None:
         canonical_key,
     )
 
-    # Not the canonical names: the feed says *_energy_kwh and qn8_position.
+    # Current names, and the spellings older images still use.
+    assert canonical_key("compressor_energy") == "compressorenergy"
     assert canonical_key("compressor_energy_kwh") == "compressorenergy"
+    assert canonical_key("additional_energy") == "additionalenergy"
     assert canonical_key("additional_energy_kwh") == "additionalenergy"
+    assert canonical_key("heater_l1") == "picpin_relay_heat_l1"
+    assert canonical_key("qm10") == "picpin_relay_qm10"
+    assert canonical_key("qn8") == "qn8position"
     assert canonical_key("qn8_position") == "qn8position"
     assert canonical_key("calculated_heating_supply_temperature") == "cal_heat_temp"
+    # Both pump entries advertise ``gp1``; the map can only serve GP1.
+    assert canonical_key("gp1") == "gp1_speed"
     # Degree minutes arrive under the register name ``dm``.
     assert canonical_key("dm") == "degree_minute"
     # Register names are already canonical and absent from the map by design.
     assert "bt11" not in TELEMETRY_ITEM_KEYS
     assert canonical_key("bt11") == "bt11"
-    # The per-unit QG set is generated for both modules.
-    assert len(TELEMETRY_ITEM_KEYS) == 31
+    # The per-unit QG set is generated for both modules, both name generations.
+    assert len(TELEMETRY_ITEM_KEYS) == 43
+    assert sum(1 for key in TELEMETRY_ITEM_KEYS if key.startswith("qg1_")) == 13
+    assert canonical_key("qg2_bp1") == "qg2_bp1_pressure"
+    assert canonical_key("qg2_compressor_speed") == "qg2_compressor_rpm"
     assert canonical_key("qg2_compressor_speed_rps") == "qg2_compressor_rpm"
 
 
@@ -714,18 +725,10 @@ def test_poc_layout_has_no_event_topics():
     assert event_topics(PREFIX, SERIAL) == ()
 
 
-def test_display_layout_names_the_event_topics():
-    """The display's event topics are the firmware's literals, under the base."""
-    assert DISPLAY_LAYOUT.events == (
-        PARAMETER_EVENTS,
-        ALARM_EVENTS,
-        COMPRESSOR_STATE_EVENTS,
-    )
-    assert event_topics(PREFIX, SERIAL, DISPLAY_LAYOUT) == (
-        f"qvantum/{SERIAL}/events/parameters",
-        f"qvantum/{SERIAL}/events/alarms",
-        f"qvantum/{SERIAL}/events/compressor_state",
-    )
+def test_display_layout_has_no_known_event_topics():
+    """The display's event suffixes were withdrawn; a capture has to name them."""
+    assert DISPLAY_LAYOUT.events == ()
+    assert event_topics(PREFIX, SERIAL, DISPLAY_LAYOUT) == ()
     # Everything else keeps the base shape until a broker capture says otherwise.
     assert state_topic(PREFIX, SERIAL, DISPLAY_LAYOUT) == f"qvantum/{SERIAL}/state"
     assert availability_topic(PREFIX, SERIAL, DISPLAY_LAYOUT) == (
@@ -733,52 +736,47 @@ def test_display_layout_names_the_event_topics():
     )
 
 
-async def test_display_layout_subscribes_to_events_and_keeps_the_parameters():
+async def test_a_layout_with_event_topics_subscribes_and_keeps_the_document():
     broker = FakeBroker()
-    client = _client(broker, layout=DISPLAY_LAYOUT)
+    client = _client(broker, layout=EVENT_LAYOUT)
     seen: list[str] = []
     client.add_listener(lambda: seen.append("woken"))
 
     await client.async_start(wait_for_state=False)
 
-    assert f"qvantum/{SERIAL}/events/parameters" in broker.subscriptions
-    assert client.control_parameters is None
+    assert f"qvantum/{SERIAL}/events/alarms" in broker.subscriptions
+    assert client.events == {}
 
-    payload = {
-        "desired_room_temp": 20.5,
-        "curve_at_0": 31.0,
-        "timestamp": "2024-01-01T00:00:00Z",
-        "uptime_us": 123456,
-    }
-    broker.deliver(f"qvantum/{SERIAL}/events/parameters", json.dumps(payload))
+    payload = {"desired_room_temp": 20.5, "timestamp": "2024-01-01T00:00:00Z"}
+    broker.deliver(f"qvantum/{SERIAL}/events/alarms", json.dumps(payload))
 
-    assert client.control_parameters == payload
+    assert client.events["events/alarms"] == payload
     assert seen == ["woken"]
 
 
 async def test_an_envelope_wrapped_event_is_accepted_too():
     """The display wraps what it forwards; the push need not be wrapped."""
     broker = FakeBroker()
-    client = _client(broker, layout=DISPLAY_LAYOUT)
+    client = _client(broker, layout=EVENT_LAYOUT)
     await client.async_start(wait_for_state=False)
 
     broker.deliver(
-        f"qvantum/{SERIAL}/events/parameters",
+        f"qvantum/{SERIAL}/events/alarms",
         encode_envelope(SERIAL, {"desired_room_temp": 20.5}),
     )
 
-    assert client.control_parameters == {"desired_room_temp": 20.5}
+    assert client.events["events/alarms"] == {"desired_room_temp": 20.5}
 
 
 async def test_malformed_events_are_ignored():
     broker = FakeBroker()
-    client = _client(broker, layout=DISPLAY_LAYOUT)
+    client = _client(broker, layout=EVENT_LAYOUT)
     await client.async_start(wait_for_state=False)
 
-    broker.deliver(f"qvantum/{SERIAL}/events/parameters", "not json")
-    broker.deliver(f"qvantum/{SERIAL}/events/parameters", "[1, 2]")
+    broker.deliver(f"qvantum/{SERIAL}/events/alarms", "not json")
+    broker.deliver(f"qvantum/{SERIAL}/events/alarms", "[1, 2]")
 
-    assert client.control_parameters is None
+    assert client.events == {}
 
 
 async def test_poc_layout_does_not_subscribe_to_events():
@@ -790,9 +788,9 @@ async def test_poc_layout_does_not_subscribe_to_events():
 
 
 async def test_alarm_and_compressor_events_are_kept_per_topic():
-    """The display publishes alarm and compressor-state packages beside the settings."""
+    """A layout with two event topics keeps each document separately."""
     broker = FakeBroker()
-    client = _client(broker, layout=DISPLAY_LAYOUT)
+    client = _client(broker, layout=EVENT_LAYOUT)
     await client.async_start(wait_for_state=False)
 
     broker.deliver(f"qvantum/{SERIAL}/events/alarms", '{"code": 8, "source": 1}')
@@ -801,19 +799,17 @@ async def test_alarm_and_compressor_events_are_kept_per_topic():
     )
 
     assert client.events == {
-        ALARM_EVENTS: {"code": 8, "source": 1},
-        COMPRESSOR_STATE_EVENTS: {"state": 2},
+        "events/alarms": {"code": 8, "source": 1},
+        "events/compressor_state": {"state": 2},
     }
-    # The control parameters stay separate: different producer, different shape.
-    assert client.control_parameters is None
 
 
 async def test_an_unreadable_event_does_not_clear_the_last_one():
     broker = FakeBroker()
-    client = _client(broker, layout=DISPLAY_LAYOUT)
+    client = _client(broker, layout=EVENT_LAYOUT)
     await client.async_start(wait_for_state=False)
 
     broker.deliver(f"qvantum/{SERIAL}/events/alarms", '{"code": 8}')
     broker.deliver(f"qvantum/{SERIAL}/events/alarms", "truncated")
 
-    assert client.events[ALARM_EVENTS] == {"code": 8}
+    assert client.events["events/alarms"] == {"code": 8}

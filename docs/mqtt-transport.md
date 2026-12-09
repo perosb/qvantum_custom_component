@@ -8,9 +8,11 @@ production code, and yes.
 **Not a shipped feature, and not on `main`.** The protocol below is still
 **ours**: it assumes the pump carries the whole snapshot — metrics, settings and
 commands — which is what the display's own MQTT API does not do. That API
-publishes a telemetry feed and its control parameters as an event (see the last
-section); the path is a display publishing to a broker, and the one thing still
-missing is a capture of its real topics.
+publishes a telemetry feed and, when events are enabled, a set of event
+packages; the path is a display publishing to a broker, and the one thing still
+missing is a capture of its real topics. The event-topic literals this branch
+followed were withdrawn in the current image, so the capture is now the only
+source for that half of the contract.
 
 ## Protocol
 
@@ -28,16 +30,15 @@ qvantum/<serial>/availability  retained   online / offline (last will, from the 
 ```
 
 The names live in one place, `topics.TopicLayout`. `POC_LAYOUT` is the shape
-above; `DISPLAY_LAYOUT` adds the display's event topics — **`events/parameters`**
-and **`events/alarms`** and **`events/compressor_state`** — and is
-what the client follows when it is constructed with it. The firmware's two new
-literals carry a leading slash and `events/parameters` does not, so *how* each is
-joined to the prefix is the one part a broker capture still has to settle.
+above; `DISPLAY_LAYOUT` is the display's, and it currently has **no event
+topics**: the suffixes it used before (`events/parameters`, `events/alarms`,
+`events/compressor_state`) are not in the image any more. A caller can still
+name a suffix of its own — the client subscribes to whatever the layout lists
+and keeps the last document per topic in `events` — but that is a probe, not a
+contract, until a broker capture supplies the replacement.
 
-With that layout the client subscribes to all three and keeps the last document
-per topic (`events`, keyed by the suffix; `control_parameters` is the settings
-one). Nothing is merged into `metrics` or `settings`: the 55 parameter names and
-the alarm/compressor packages still need a mapping decision. The config flow
+Nothing from an event is merged into `metrics` or `settings`: the settings names
+and the alarm/compressor packages still need a mapping decision. The config flow
 builds `POC_LAYOUT` until the capture says what the display's telemetry and
 command topics actually are.
 
@@ -91,9 +92,10 @@ to the display, and the display is configured on its own panel (**Host**,
    → **MQTT**, topic prefix `qvantum`, serial = the display's, writes on if you
    want the write path.
 3. **Point the display at the broker** and watch what it actually publishes.
-   The literals in the firmware are `qvantum/` (telemetry prefix), `events/parameters`
-   and `availability`; the rest of each topic is composed at runtime and has not
-   been measured, so a capture comes before the client's topic table is final:
+   The only literals left in the image are `qvantum/` (telemetry prefix) and
+   `availability`; the event suffixes are gone, so the rest of each topic is
+   composed at runtime and has not been measured. A capture comes before the
+   client's topic table is final:
 
    ```sh
    mosquitto_sub -h <broker> -v -t '#'
@@ -159,10 +161,11 @@ the timer is what happens *instead of* polling only when something is already
 broken.
 
 Not proven: that the feed carries the **Modbus equivalents**. It publishes a
-named telemetry list to a configured broker and pushes the control parameters as
-an event, and the working assumption is that the rest follows — `heatingenergy`
-above all, because the COP is derived from counters. Until `get_telemetry_inventory`
-shows them, read an absent item as "not in this build", not as "not planned".
+named telemetry list to a configured broker and can enable event packages (the
+parameter event is not in the current image), and the working assumption is that
+the rest follows — `heatingenergy` above all, because the COP is derived from
+counters. Until `get_telemetry_inventory` shows them, read an absent item as
+"not in this image", not as "not planned".
 `send_command` is still shaped from the display's own command set
 (`read_all_setpoints`, `set_setpoint`, `limit_max_compressor_speed`) rather than
 from a response we have seen.
@@ -176,8 +179,9 @@ section of their own:
 
 The three sections are:
 
-- `connection` — `enabled`, `host`, `port`, `tls`, and `auth_type`
-  (`username` with `username`/`password`, or `cert` with a client certificate);
+- `connection` — `enabled`, `host`, `port`, `tls`, `keep_alive` (seconds,
+  1–65535) and `auth_type` (`username` with `username`/`password`, or `cert`
+  with a client certificate);
 - **`telemetry`** — `enabled`, `frequency` (seconds, **minimum 5**) and `items`
   (`"default"`, **`"all"`**, or an explicit list). It publishes on a topic under
   the prefix **`qvantum/`**, and `get_telemetry_inventory` returns the catalogue.
@@ -189,31 +193,36 @@ The three sections are:
   and a request is still `heatpump_command_id`, version 1 and an `arguments`
   object, with `status_code` in the response.
 
-  **A version-2 path exists beside it.** The version is then
-  read from the outer command object and an inner one is ignored with a warning
-  (`… get_config command recieved a version in the internal object, this will be
-  ignored. We are now using the outer API version to decide path`), v2 **rejects
-  the target id** (`Version 2 does not accept a target id`) while v1 still
-  requires it (`Expected an unsigned heatpump_command_id`), and
-  `get_settings`/`update_settings` answer `Expected API version 2 for
-  get_settings` / `Unsupported API version for update_settings`. The v1 format
-  errors (`Expected command version 1`, `Unsupported command json version`,
-  `Unsupported command json format v%d`) are gone, so the version field is
-  validated as "a positive integer" rather than "1". A v1 request — what this
-  client sends — is therefore unchanged; sending 2 is the new option, not a
-  replacement, and the strings alone do not say whether the local API or the
-  cloud envelope is meant to use it. Measure against a display before changing
-  `send_command`.
-- **`events`** — `enabled`, and its topics. **`events/parameters`** publishes the
-  control parameters — the same names the parameters API reads (`source_pump`,
-  `desired_room_temp`, `heating_curve_at_minus_30` … `smart_grid_enabled`) —
-  together with a `%Y-%m-%dT%H:%M:%SZ` timestamp and `uptime_us`; and
-  **`events/alarms`** and **`events/compressor_state`** carry the display's
-  alarm and compressor-state packages.
+  **Version 2 exists beside it and the envelope is now normalised.** The version
+  field is read from the outer command object (an inner one is ignored with a
+  warning) and validated as **1 or 2**; the command must carry a non-empty name
+  and an `args` object, and a normalisation step maps the older form onto the
+  current one (`Failed to normalize MQTT command`). v2 **rejects the target
+  id** (`Version 2 does not accept a target id`) while v1 still requires it
+  (`Expected an unsigned heatpump_command_id`). A v1 request — what this client
+  sends — is therefore unchanged; sending 2 is the new option, not a
+  replacement. Measure against a display before changing `send_command`.
+
+  **Settings are a separate surface from commands.** `get_settings` and
+  `update_settings` require API version 2. The settings table now carries its
+  allowed values, so a setting can be sent as a named value or a number, and the
+  heating curve is an object: `heating_curve_type` (`predefined`/`manual`, or
+  0/1) together with `heating_curve`, which must contain exactly `-30`, `-20`,
+  `-10`, `0`, `10`, `20` and `30`. Current and legacy setting names may not be
+  supplied together (`Supply only one of the current and legacy setting names`);
+  the old flat `heating_curve_at_*` names are not in the image. `unit_on` is
+  `unit` in the current table, `bt1_mode` accepts `local_sensor`,
+  `local_sensor_shared`, `cloud`, `forecast` and `override` (or 0–4), and
+  `op_mode` accepts `auto`, `manual` and `only_addition` (or 0–2).
+- **`events`** — `enabled`. The topic suffixes this branch used to follow
+  (`events/parameters`, `events/alarms`, `events/compressor_state`) are **not in
+  the current image**; the event names and the packages remain, with the base
+  `qvantum/` composed in code. Whether the parameter event was renamed or
+  withdrawn, and where the alarm/compressor packages now land, needs a broker
+  capture. When they return, their keys are names, never positions.
 
 The catalogue is a list of **named items**, not the whole snapshot this POC's own
-`state` topic carries — 60 items, and the ones a heat meter would want are
-Modbus map does not have:
+`state` topic carries. Some of them are readings the Modbus map does not have:
 `bt24` crank-case temperature, `bp1_pressure`/`bp2_pressure` (low- and high-side
 refrigerant pressure, unitless in the catalogue) and `compressor_current`, beside
 `bt12` (external heating supply) and `dm` (degree minutes). A renamed
@@ -222,19 +231,27 @@ inlet/outlet", the heater relays carry their wattage, and
 `compressormeasuredspeed` is documented as the **maximum** of two units rather
 than their sum.
 
-`client/mqtt/inventory.py` maps the items whose names are **not** the canonical
-ones (`compressor_energy_kwh` → `compressorenergy`, `qn8_position` →
-`qn8position`, `dm` → `degree_minute`, …) and passes anything it does not know
-straight through, so a firmware that adds an item needs no release here. The
-client accepts both payload shapes: this POC's `{"metrics", "settings"}` snapshot
-and the firmware's flat item document.
+**The item keys changed without a compatibility alias.** The QG keys lost
+`_temperature`/`_rps` (`qg2_bp1_temperature` → `qg2_bp1`,
+`qg1_compressor_speed_rps` → `qg1_compressor_speed`), the energy counters lost
+`_kwh` (`compressor_energy`, `additional_energy`), and the relays and valve are
+`heater_l1`…`heater_l3`, `qm10`, `qn8`; `fan_control_voltage` became
+`fan_speed` and now reports a relative percentage rather than volts. The
+`display_fw_version`/`uptime_us` items are `display_firmware_version`/`uptime`.
+`client/mqtt/inventory.py` keeps both generations, so a display on either image
+reads, and passes anything it does not know straight through. One caveat: the
+current catalogue advertises the key **`gp1` for both** `gp1_speed` and
+`gp2_speed`, so a consumer keyed on names can only serve GP1; GP2 waits for a
+distinct key. The client accepts both payload shapes: this POC's
+`{"metrics", "settings"}` snapshot and the firmware's flat item document.
 
-**What this build's feed does not carry: `heatingenergy`.** It repeats
+**What the feed does not carry: `heatingenergy`.** It repeats
 `compressor_power` (input 94, validated against a whole-house meter at a 0.95
 ratio over 135 defrosts) and, of the energy counters, only
-`compressor_energy_kwh` and `additional_energy_kwh`; there is no heating-water
-counter and no flow, so the heating-energy question — the counter reads below the
-compressor's own input — is untouched by the build we can read.
+`compressor_energy` and `additional_energy` (the older `_kwh` names); there is
+no heating-water counter and no flow, so the heating-energy question — the
+counter reads below the compressor's own input — is untouched by the image we
+can read.
 
 **The working assumption closes that gap.** Everything the Modbus transport
 reads is expected to appear in the feed, `heatingenergy` included, so this
