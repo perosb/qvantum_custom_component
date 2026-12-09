@@ -1155,13 +1155,16 @@ the two evidence bars, `w ≥ 0`, the `a`-relative bound, t ≥ 2.5
 (`DAILY_MIN_WIND_T_STAT`), both halves agreeing and the one-day-out band. Only
 the "aperture moved" check is gone, because there is no aperture to compare.
 
-It is **reported, never applied**: `w_per_ms_winter`, `w_t_stat_winter`,
-`a_w_per_k_winter`, `wind_winter_vif`, `wind_winter_valid` and
-`wind_winter_notes` sit beside the coupled pair, `wind_c` still reads the
-coupled one, and `terms.wind` stays the user's switch. Measured on this window
-the decoupled fit gives `w = 0.71 ± 1.37` (`t 0.52`, VIF 1.40) — it fails its
-own t-gate, but for the first time the number exists, and the reason is the
-coefficient rather than the sky.
+`w_per_ms_winter`, `w_t_stat_winter`, `a_w_per_k_winter`, `wind_winter_vif`,
+`wind_winter_valid` and `wind_winter_notes` sit beside the coupled pair.
+`wind_winter_valid` says whether the pair could act **alone**, and it almost
+never does (0 of 9 pool rows) — but from v26 the winter pair is the applied
+term's *evidence* whenever the coupled fit failed, because that is the fit that
+exists in a window whose solar balance was refused. It acts through the
+shrinkage described above, never at its own face value. Measured on this window
+the decoupled fit gives `w = 0.71 ± 1.37` (`t 0.52`, VIF 1.40); that is below
+every t-gate, and it is exactly why the term needs the fleet prior rather than a
+local decision.
 
 #### The COP column
 
@@ -1195,23 +1198,32 @@ that exists right now.
 
 The **wind term** is optional and off by default
 (`qvantum.set_curve_terms: wind: true`), like the other optional terms. When
-enabled *and* `wind_valid`, it adds
+enabled, it adds
 
 ```
-wind_c = −slope · (w · v̄ · (indoor_target − outdoor)) / a     0 ≤ wind_c ≤ WIND_MAX_C (2 °C)
+wind_c = −slope · k · v̄ · (indoor_target − outdoor)            0 ≤ wind_c ≤ WIND_MAX_C (2 °C)
 ```
 
 with `v̄` the mean of the available hours in the next `WIND_SMOOTH_HOURS` (3) (a
-missing hour is skipped, never counted as calm), `a` the loss coefficient
-from the *same* day-block model (so its W → °C conversion is self-consistent)
-and `−slope` because extra loss raises the supply. Wind keeps this `a`-based
-form: unlike the solar term — which now prefers the emitter's own derivative
-when the live readings exist — a wind loss is a property of the envelope, and
-the fitted `a` is what identifies it. It is
-one-sided and bounded, folded into the shared adjustment, and still subject to
-the indoor cap and the total clamp. A payload without wind, an invalid
-coefficient, or an indoor target at or below the outdoor temperature yields
-0 — never a guess. The config-entry diagnostics report `forecast_wind_ms` (the
+missing hour is skipped, never counted as calm), `−slope` because extra loss
+raises the supply, and `k` the **relative** coefficient — a fraction of the
+envelope loss per m/s, so the fitted `a` cancels and the term does not depend on
+which `a` a fit happened to produce.
+
+`k` is a **shrinkage** of the installation's own fit toward the fleet prior
+`WIND_RELATIVE_PRIOR_PER_MS` (0.0206, i.e. 2.06 %/ms), weighted
+`t²/(t²+4)` — the same shrinkage the solar aperture uses. This is the one term a
+house cannot identify alone: measured 2026-12-09 on the live install, the
+day-block fit gave 1.39 W/K per m/s and a night/constant-temperature fit of the
+*same* house over 584 overcast night hours gave 0.71 — a factor of two apart at
+t 1.34 and 1.17 respectively. The fleet identifies it: four winter pairs pool
+to 2.06 ± 0.56 %/ms at t 3.68 with no detectable heterogeneity (Q 2.17 on 3 df),
+so a local pair refines the prior instead of replacing it. The winter pair is
+used as evidence whenever it carries numbers — its own `wind_winter_valid` says
+whether it may act *alone*, and the weight is what decides how much of it acts.
+It is one-sided and bounded, folded into the shared adjustment, and still subject
+to the indoor cap and the total clamp. A payload without wind, no pair at all,
+or an indoor target at or below the outdoor temperature yields 0. The config-entry diagnostics report `forecast_wind_ms` (the
 10 m grid value for the current hour, i.e. the site proxy any wind figure
 rests on), `forecast_wind_available`, the applied `wind_c`, and the whole wind
 column under `model_daily`; the adjustment sensor carries `wind_c` next to the

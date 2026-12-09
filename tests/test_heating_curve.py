@@ -31,6 +31,7 @@ from custom_components.qvantum.heating_curve import (
     TOTAL_MAX_C,
     TRIM_MAX_C,
     WIND_MAX_C,
+    WIND_RELATIVE_PRIOR_PER_MS,
     ActiveRoomGain,
     CurveResult,
     DayPhase,
@@ -63,6 +64,7 @@ from custom_components.qvantum.heating_curve import (
     trim_extrapolated_points,
     trim_residuals,
     wind_adjustment_c,
+    wind_relative_per_ms,
 )
 from custom_components.qvantum.solar_gain import SolarDailyModel, SolarModel
 
@@ -1843,6 +1845,9 @@ def make_wind_model(
     a: float = 152.0,
     w: float = 2.5,
     wind_valid: bool = True,
+    winter_w: float | None = None,
+    winter_a: float = 55.0,
+    winter_t: float = 1.17,
 ) -> SolarDailyModel:
     return SolarDailyModel(
         a_w_per_k=a,
@@ -1857,6 +1862,10 @@ def make_wind_model(
         w_t_stat=6.0,
         wind_hours=720,
         wind_valid=wind_valid,
+        w_per_ms_winter=winter_w,
+        w_t_stat_winter=winter_t if winter_w is not None else None,
+        a_w_per_k_winter=winter_a if winter_w is not None else None,
+        wind_winter_valid=False,
     )
 
 
@@ -1901,6 +1910,76 @@ def test_wind_adjustment_needs_the_gates_the_data_and_a_positive_delta_t() -> No
     assert (
         wind_adjustment_c(make_wind_model(), conditions, BASE_HOUR, points, 0.0, None)
         == 0.0
+    )
+
+
+def test_wind_coefficient_shrinks_the_local_fit_toward_the_fleet_prior() -> None:
+    """A house cannot identify this term alone; the fleet can.
+
+    Measured 2026-12-09: the day-block fit and a night/constant-temperature fit of
+    the same house land a factor of two apart (0.71 vs 1.39 W/K per m/s) at
+    t ~1.3 each, so neither acts alone. The fleet's relative coefficient is
+    2.06 %/ms at t 3.68; a local fit is weighted by ``t²/(t²+4)`` toward it, the
+    same shrinkage the solar aperture uses.
+    """
+    points = normalize_baseline(BASELINE)
+    conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
+
+    # t 1.17 on a 2.32 %/ms local fit: weight 0.255, so the applied coefficient
+    # sits between the local pair and the prior.
+    term = wind_adjustment_c(
+        make_wind_model(wind_valid=False, winter_w=1.276, winter_t=1.17),
+        conditions,
+        BASE_HOUR,
+        points,
+        0.0,
+        20.0,
+    )
+    weight = 1.17**2 / (1.17**2 + 4.0)
+    expected = weight * (1.276 / 55.0) + (1.0 - weight) * WIND_RELATIVE_PRIOR_PER_MS
+    slope = curve_slope(points, 0.0)
+    assert term == pytest.approx(-slope * expected * 5.0 * 20.0)
+
+    # A locally significant pair (t 6.0 → weight 0.9) keeps its own value
+    # almost entirely — the prior only ever contributes the remainder.
+    strong = wind_adjustment_c(
+        make_wind_model(w=2.5, a=152.0),
+        conditions,
+        BASE_HOUR,
+        points,
+        0.0,
+        20.0,
+    )
+    strong_weight = 6.0**2 / (6.0**2 + 4.0)
+    strong_coefficient = strong_weight * (2.5 / 152.0) + (
+        1.0 - strong_weight
+    ) * WIND_RELATIVE_PRIOR_PER_MS
+    assert strong == pytest.approx(-slope * strong_coefficient * 5.0 * 20.0)
+
+    # No evidence at all is no evidence: a prior does not invent a term.
+    assert (
+        wind_adjustment_c(
+            make_wind_model(wind_valid=False), conditions, BASE_HOUR, points, 0.0, 20.0
+        )
+        == 0.0
+    )
+
+
+def test_the_winter_pair_is_the_evidence_when_the_coupled_fit_is_refused() -> None:
+    """The winter column exists exactly for the window whose GHI column fails.
+
+    On the pool, 0 of 9 rows have an identifiable coupled ``w`` while four carry
+    a winter pair — so requiring the coupled fit would leave the term dead
+    everywhere, which is what it was.
+    """
+    assert wind_relative_per_ms(make_wind_model(wind_valid=False)) is None
+    evidence = wind_relative_per_ms(
+        make_wind_model(wind_valid=False, winter_w=1.276, winter_t=1.07)
+    )
+    assert evidence == pytest.approx((1.276 / 55.0, 1.07))
+    # The coupled pair wins when it passed, and is divided by its own loss.
+    assert wind_relative_per_ms(make_wind_model(w=2.5)) == pytest.approx(
+        (2.5 / 152.0, 6.0)
     )
 
 

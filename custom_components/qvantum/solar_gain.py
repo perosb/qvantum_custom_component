@@ -593,8 +593,12 @@ class SolarDailyModel:
     w_t_stat: float | None = None
     #: The **winter** wind column: the same interaction fitted without the GHI
     #: column, so it can be identified in a window the aperture cannot be.
-    #: Reported, never applied — `wind_c` still reads the coupled pair above,
-    #: because a coefficient may only act where it was validated.
+    #: This pair *is* the applied term's evidence when the coupled fit failed
+    #: (measured 2026-12-09: 0 of 9 pool rows have a valid coupled `w`, four
+    #: carry this one), but only through the shrinkage in
+    #: :func:`heating_curve.wind_adjustment_c`: the local pair is blended toward
+    #: the fleet prior by ``t²/(t²+4)``, so this gate says "may it act alone",
+    #: not "may it contribute". 
     w_per_ms_winter: float | None = None
     w_t_stat_winter: float | None = None
     a_w_per_k_winter: float | None = None
