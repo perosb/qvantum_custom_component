@@ -213,7 +213,11 @@ The three sections are:
   the old flat `heating_curve_at_*` names are not in the image. `unit_on` is
   `unit` in the current table, `bt1_mode` accepts `local_sensor`,
   `local_sensor_shared`, `cloud`, `forecast` and `override` (or 0–4), and
-  `op_mode` accepts `auto`, `manual` and `only_addition` (or 0–2).
+  `op_mode` accepts `auto`, `manual` and `only_addition` (or 0–2). The
+  controller setpoint list is a separate namespace: each entry carries an id
+  and a `decimals` field, and one entry's `decimals` moved 0 → 1 in the current
+  image (`sp_whethertheupperunitallowsdefrost`), so a client that formats
+  setpoints must read that field rather than assume integers.
 - **`events`** — `enabled`. The topic suffixes this branch used to follow
   (`events/parameters`, `events/alarms`, `events/compressor_state`) are **not in
   the current image**; the event names and the packages remain, with the base
@@ -239,11 +243,12 @@ than their sum.
 `fan_speed` and now reports a relative percentage rather than volts. The
 `display_fw_version`/`uptime_us` items are `display_firmware_version`/`uptime`.
 `client/mqtt/inventory.py` keeps both generations, so a display on either image
-reads, and passes anything it does not know straight through. One caveat: the
-current catalogue advertises the key **`gp1` for both** `gp1_speed` and
-`gp2_speed`, so a consumer keyed on names can only serve GP1; GP2 waits for a
-distinct key. The client accepts both payload shapes: this POC's
-`{"metrics", "settings"}` snapshot and the firmware's flat item document.
+reads, and passes anything it does not know straight through. The pump keys had
+a catalogue bug: an older image advertised the key **`gp1` for both**
+`gp1_speed` and `gp2_speed`; the current feed carries a distinct `gp2`, and the
+map handles both (on the older image GP2 still arrives as `gp1`). The client
+accepts both payload shapes: this POC's `{"metrics", "settings"}` snapshot and
+the firmware's flat item document.
 
 **What the feed does not carry: `heatingenergy`.** It repeats
 `compressor_power` (input 94, validated against a whole-house meter at a 0.95

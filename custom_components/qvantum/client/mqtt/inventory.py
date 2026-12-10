@@ -31,10 +31,11 @@ display counter with no register behind it). Older images call them
 ``display_fw_version`` and ``uptime_us``. Both arrive only if the selection asks
 for them; neither has an entity, and neither should become one.
 
-One catalogue bug is visible in the names: the current feed advertises the key
-``gp1`` for **both** ``gp1_speed`` and ``gp2_speed``. A consumer keyed on names
-cannot tell them apart, so ``gp1`` maps to ``gp1_speed`` and GP2 stays
-unavailable until the display advertises a distinct key.
+The pump keys had a catalogue bug: older images advertise ``gp1`` for **both**
+``gp1_speed`` and ``gp2_speed``, so a consumer keyed on names cannot tell them
+apart. The current feed carries a distinct ``gp2``; the map handles both —
+``gp1`` → ``gp1_speed`` and ``gp2`` → ``gp2_speed``. On an older image GP2 still
+arrives as ``gp1`` and cannot be distinguished.
 """
 
 from __future__ import annotations
@@ -63,8 +64,9 @@ TELEMETRY_ITEM_KEYS: dict[str, str] = {
     # Degree minutes: the register map's canonical key for input 34, which the
     # firmware's telemetry calls ``dm``.
     "dm": "degree_minute",
-    # Both pump entries carry the key ``gp1`` today; see the module docstring.
+    # Older images carry ``gp1`` for both pumps; the current feed has ``gp2``.
     "gp1": "gp1_speed",
+    "gp2": "gp2_speed",
 }
 
 #: Per-compressor-unit items (QG only) map to the register names the same way.

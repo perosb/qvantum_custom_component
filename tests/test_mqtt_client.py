@@ -705,15 +705,16 @@ def test_the_inventory_maps_the_firmware_item_names() -> None:
     assert canonical_key("qn8") == "qn8position"
     assert canonical_key("qn8_position") == "qn8position"
     assert canonical_key("calculated_heating_supply_temperature") == "cal_heat_temp"
-    # Both pump entries advertise ``gp1``; the map can only serve GP1.
+    # Older images advertise ``gp1`` for both pumps; the current feed has gp2.
     assert canonical_key("gp1") == "gp1_speed"
+    assert canonical_key("gp2") == "gp2_speed"
     # Degree minutes arrive under the register name ``dm``.
     assert canonical_key("dm") == "degree_minute"
     # Register names are already canonical and absent from the map by design.
     assert "bt11" not in TELEMETRY_ITEM_KEYS
     assert canonical_key("bt11") == "bt11"
     # The per-unit QG set is generated for both modules, both name generations.
-    assert len(TELEMETRY_ITEM_KEYS) == 43
+    assert len(TELEMETRY_ITEM_KEYS) == 44
     assert sum(1 for key in TELEMETRY_ITEM_KEYS if key.startswith("qg1_")) == 13
     assert canonical_key("qg2_bp1") == "qg2_bp1_pressure"
     assert canonical_key("qg2_compressor_speed") == "qg2_compressor_rpm"
