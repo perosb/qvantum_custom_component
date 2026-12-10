@@ -80,6 +80,7 @@ def curve_coordinator(**overrides):
         blocker="median",
         window_hours=91.4,
         room_error_median_abs_c=0.2,
+        room_error_median_c=0.1,
         room_error_p90_abs_c=0.3,
         baseline_outdoor_min_c=3.4,
         baseline_outdoor_max_c=14.1,
@@ -687,6 +688,7 @@ def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
     assert curve["median_abs_c"] == 1.26
     assert curve["median_c"] == -1.11
     assert curve["room_error_median_abs_c"] == 0.2
+    assert curve["room_error_median_c"] == 0.1
     assert curve["room_error_p90_abs_c"] == 0.3
     # The wind column of the same balance: the pool's "how often is a wind
     # term identifiable" question needs the coefficient, its t and the
