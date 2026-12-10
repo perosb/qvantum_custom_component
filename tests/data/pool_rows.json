@@ -1619,7 +1619,8 @@
    "trim_max_abs_c": null,
    "wind_c": null,
    "window_hours": 91.4,
-   "writable": true
+   "writable": true,
+   "room_error_median_c": 0.1
   },
   "device": {
    "capabilities": {

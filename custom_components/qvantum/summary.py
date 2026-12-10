@@ -392,6 +392,10 @@ _ENTITY_PREFIXES = (
 #: store written before the change carries days collected under the old rule;
 #: they are dropped on restore rather than mixed into the new count (the date
 #: list is capped at 90 days, so the counter restarts).
+#: v27 also carries `curve.room_error_median_c`, the signed median of the
+#: 3-day room error; the absolute figure cannot say whether the house is warm
+#: or cold, which the room-compensation indication needs.
+#:
 #: v27 adds `fitted.cycling_counter_stalled`: the one-day run-time counter was
 #: flat while the compressor's energy counter moved. A flat series is otherwise
 #: exported as 0 by design; this flag separates a stalled/missing cycling
@@ -936,6 +940,12 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         # so a deviation cannot be weighed without it.
         "room_error_median_abs_c": _number(
             getattr(snapshot, "room_error_median_abs_c", None)
+        ),
+        # The signed median, not just its magnitude: a site cannot tell "warm"
+        # from "cold" without it, and the room-compensation indication needs
+        # that direction. Same 3-day window as the absolute figure.
+        "room_error_median_c": _number(
+            getattr(snapshot, "room_error_median_c", None)
         ),
         "room_error_p90_abs_c": _number(
             getattr(snapshot, "room_error_p90_abs_c", None)

@@ -181,6 +181,11 @@ yet (`curve` and `counters` before v13/v15) is `null` in those rows, and the
 parser test treats missing as missing rather than malformed — which is how the
 pool script has to read them too.
 
+v27 also carries `curve.room_error_median_c`, the **signed** median of the
+3-day room error. The existing absolute figure says how far the room sat from
+target, not which side; the room-compensation indication needs the direction.
+A null means the 3-day window had too few usable hours, not zero.
+
 v27 carries `fitted.cycling_counter_stalled`: the one-day compressor run-time
 counter was flat while the compressor's energy counter moved. The efficiency
 window publishes a flat counter as `0.0` by design, so without this flag a
