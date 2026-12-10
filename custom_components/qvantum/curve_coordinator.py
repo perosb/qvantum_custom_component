@@ -412,15 +412,19 @@ def signal_blocker(
     *,
     has_baseline: bool,
     forecast_ok: bool,
-    history_ok: bool,
 ) -> str | None:
-    """Name the first missing signal for shadow readiness."""
+    """Name the first missing **required** signal for shadow readiness.
+
+    The solar model is a switchable term, not a required signal: when it has
+    no valid fit the term applies nothing (``solar_c = 0``), and readiness
+    still compares the learned baseline with the pump. A QA-15 without an
+    indoor series used to sit on ``history`` forever even though its curve
+    could run; the model's own validity and notes stay in the diagnostics.
+    """
     if not has_baseline:
         return "baseline"
     if not forecast_ok:
         return "forecast"
-    if not history_ok:
-        return "history"
     return None
 
 
@@ -601,8 +605,8 @@ def assess_readiness(
 ) -> CurveReadiness:
     """Assess the readiness window over at least three full local days.
 
-    ``signal`` carries the missing-signal blocker (baseline/forecast/history)
-    computed by the caller; window/value blockers are added here.
+    ``signal`` carries the missing-signal blocker (baseline/forecast) computed
+    by the caller; window/value blockers are added here.
     ``covered_hours`` are the timestamps the recorder covered inside the
     window, so a sample that is deliberately filtered (heating hours only) is
     not judged against every hour of the window; it defaults to the sample
@@ -3848,7 +3852,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         signal = signal_blocker(
             has_baseline=self._baseline is not None,
             forecast_ok=self._forecast_ok,
-            history_ok=self._model is not None and self._model.valid,
         )
         time_zone = dt_util.get_default_time_zone()
         readiness_hours, covered_hours = await self._async_readiness_hours()

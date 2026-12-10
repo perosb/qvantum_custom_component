@@ -899,7 +899,7 @@ around 0–15 °C, while the cold end is extrapolated from the cached table. The
 trims correct those points once the weather gets there, which is why a winter
 curve should be watched rather than assumed. The 95th percentile replaces an absolute maximum because single
 mode-switch hours are transients, not a curve error. The
-`blocker` attribute names a missing signal (`baseline`, `forecast`, `history`,
+`blocker` attribute names a missing required signal (`baseline`, `forecast`,
 `window`, `median`, `max`) or one of the two regimes in which the gate is not
 assessed: `active` — the curve is writing — and `user_defined` — the pump runs a
 user-defined table we did not author. In the second the deviation is
@@ -914,7 +914,11 @@ days earlier. The pump reports the regime as `curve_type_heating` 1
 (`HeatingCurveType.USER_DEFINED`); a shadow installation on Auto reports 0.
 A transient forecast failure counts as missing only
 when no payload covering the current hour is still cached, so a sporadic
-Open-Meteo 503 does not collapse the window. `ready` is a signal, not an
+Open-Meteo 503 does not collapse the window. **The solar model is not a
+readiness signal.** It is a switchable term: an invalid or absent fit leaves
+`solar_c` at 0 and stays visible in `daily_solar_*` / `solar_*`, but it does not
+block the startkontroll. Requiring it made a QA-15 without an indoor series sit
+on `history` indefinitely even though its curve could run. `ready` is a signal, not an
 activation. `ready` needs the recorder running with ≥ 90 % window coverage and
 at least 24 heating hours: without hourly statistics the window stays
 incomplete and `blocker` is `window`. The deviation sensor is a Diagnostic entity and is enabled by
