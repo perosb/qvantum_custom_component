@@ -392,7 +392,12 @@ _ENTITY_PREFIXES = (
 #: store written before the change carries days collected under the old rule;
 #: they are dropped on restore rather than mixed into the new count (the date
 #: list is capped at 90 days, so the counter restarts).
-SUMMARY_SCHEMA_VERSION = 26
+#: v27 adds `fitted.cycling_counter_stalled`: the one-day run-time counter was
+#: flat while the compressor's energy counter moved. A flat series is otherwise
+#: exported as 0 by design; this flag separates a stalled/missing cycling
+#: measurement from a genuine idle day (the cycling fields are `None` when the
+#: flag is true). A missing series is `None`, not a false zero.
+SUMMARY_SCHEMA_VERSION = 27
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -442,6 +447,7 @@ SHORT_STRING_EFFICIENCY_KEYS: tuple[str, ...] = (
 #: export keeps them as booleans instead of rounding them into numbers.
 BOOLEAN_EFFICIENCY_KEYS: tuple[str, ...] = (
     "compressor_counter_stalled",
+    "cycling_counter_stalled",
 )
 
 #: Identified building/envelope figures, straight off the efficiency snapshot.
@@ -495,6 +501,9 @@ FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     # A flat counter reads as 0.0 by design, so the row cannot otherwise tell a
     # stalled counter from an idle window — and they need opposite conclusions.
     "compressor_counter_stalled",
+    # The same distinction for the cycling counters: a flat run-time while the
+    # compressor energy moved is a stalled/missing measurement, not 0 % duty.
+    "cycling_counter_stalled",
     "efficiency_health_grade",
     "efficiency_health_score",
     "efficiency_health_coverage",

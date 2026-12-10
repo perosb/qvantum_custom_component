@@ -64,6 +64,7 @@ from .open_meteo import (
     fetch_weather_history,
 )
 from .plant_analytics import (
+    cycling_counter_stalled,
     duty_cycle,
     health_grade,
     mean_while_running,
@@ -102,7 +103,10 @@ MIN_COVERAGE_DAYS = 7.0
 COUNTER_KEYS = ("heatingenergy", "dhwenergy", "compressorenergy", "additionalenergy")
 #: Outdoor / indoor / power series behind the building figures.
 BUILDING_KEYS = ("bt1", "bt2", "room_temp_external", "room_temp_ext", "heatingpower")
-#: Compressor cycling counters (Modbus-only metrics; absent in cloud).
+#: Compressor cycling counters. Modbus reads inputs 88/89; the cloud's own
+#: ``/values`` answers ``compressor``/``compressorstart`` for installations
+#: that expose them (2026-11-20). A cloud device that does not answer them has
+#: no series — which is not the same as an idle compressor.
 CYCLING_KEYS = ("compressor_starts", "compressor_run_time")
 #: Rolling window for the cycling rate and operating point.
 CYCLING_WINDOW_DAYS = 1
@@ -229,6 +233,11 @@ class EfficiencySnapshot:
     dhw_standing_hours: float | None = None
     compressor_starts_per_hour: float | None = None
     compressor_run_hours_24h: float | None = None
+    #: ``True`` when the run-time counter is flat while the compressor's energy
+    #: counter moved. ``False`` when the cycling series is usable (including a
+    #: genuine idle day). ``None`` when no usable series exists; the cycling
+    #: fields are then ``None`` and the row flags missing data.
+    cycling_counter_stalled: bool | None = None
     compressor_speed_avg: float | None = None
     compressor_power_avg: float | None = None
     compressor_duty_cycle: float | None = None
@@ -831,6 +840,23 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             now_ts,
             CYCLING_WINDOW_DAYS,
         )
+        cycling_energy_delta, _ = _window_delta(
+            sum_series.get("compressorenergy", []),
+            now_ts,
+            CYCLING_WINDOW_DAYS,
+        )
+        cycling_stalled = cycling_counter_stalled(
+            run_hours_delta,
+            cycling_energy_delta,
+            run_coverage_days,
+        )
+        if cycling_stalled is True:
+            # The run-time series is flat while the compressor's energy moved:
+            # the values are not a zero duty cycle, they are not a measurement.
+            # Keep the verdict in the row and publish the fields as missing.
+            starts_delta = None
+            run_hours_delta = None
+            run_coverage_days = 0.0
         cycling_rate = starts_per_hour(starts_delta, run_hours_delta)
         operating_start = now_ts - CYCLING_WINDOW_DAYS * 86400.0
         speed_avg = mean_while_running(
@@ -891,6 +917,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             dhw_standing_hours=getattr(self, "_dhw_standing_hours", None),
             compressor_starts_per_hour=cycling_rate,
             compressor_run_hours_24h=run_hours_delta,
+            cycling_counter_stalled=cycling_stalled,
             compressor_speed_avg=speed_avg,
             compressor_power_avg=power_avg,
             compressor_duty_cycle=duty,
