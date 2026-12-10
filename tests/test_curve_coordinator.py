@@ -1668,10 +1668,9 @@ def test_build_samples_joins_and_filters() -> None:
 
 
 def test_signal_blocker_priority() -> None:
-    assert signal_blocker(has_baseline=False, forecast_ok=True, history_ok=True) == "baseline"
-    assert signal_blocker(has_baseline=True, forecast_ok=False, history_ok=True) == "forecast"
-    assert signal_blocker(has_baseline=True, forecast_ok=True, history_ok=False) == "history"
-    assert signal_blocker(has_baseline=True, forecast_ok=True, history_ok=True) is None
+    assert signal_blocker(has_baseline=False, forecast_ok=True) == "baseline"
+    assert signal_blocker(has_baseline=True, forecast_ok=False) == "forecast"
+    assert signal_blocker(has_baseline=True, forecast_ok=True) is None
 
 
 def _hourly_buckets(start_ts: int, now_ts: int, value) -> dict[int, float]:
@@ -2085,7 +2084,9 @@ async def test_snapshot_shadow_freezes_baseline_and_reports_blocker() -> None:
     assert snapshot.adjustment_c == 0.0
     assert snapshot.deviation_c == pytest.approx(36.0 - 37.0)
     assert not snapshot.ready
-    assert snapshot.blocker == "history"
+    # The solar model is a switchable term, not a readiness signal. Without a
+    # fitted model the gate still runs, so the empty sample is a window.
+    assert snapshot.blocker == "window"
     assert snapshot.baseline_auto is True
     assert snapshot.model is None
 
@@ -2113,6 +2114,30 @@ async def test_snapshot_ready_with_model_and_window() -> None:
     assert snapshot.median_abs_c == pytest.approx(0.25)
     assert snapshot.p95_abs_c == pytest.approx(0.25)
     assert snapshot.model is not None
+
+
+async def test_snapshot_ready_without_a_solar_model() -> None:
+    """A missing solar fit applies no solar term; it does not block readiness."""
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._model = None
+    coordinator._calibrated_at = "2026-03-01T00:00:00+00:00"
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._daylight = MagicMock(return_value=None)
+    now = time.time()
+    midnight = datetime.fromtimestamp(now, UTC).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    start = int((midnight - timedelta(days=3)).timestamp())
+    window = {ts: 0.25 for ts in range(start, int(now), 3600)}
+    coordinator._async_readiness_hours = AsyncMock(return_value=(window, set(window)))
+
+    snapshot = await coordinator._async_compute_snapshot()
+
+    assert snapshot.ready
+    assert snapshot.blocker is None
+    assert snapshot.model is None
 
 
 async def test_snapshot_withholds_readiness_on_a_user_defined_pump() -> None:
