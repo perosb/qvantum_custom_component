@@ -1091,7 +1091,7 @@
         "step": {
           "init": {
             "title": "Anonieme bedrijfsgegevens delen?",
-            "description": "Help de adaptieve stooklijn beter te maken op andere installaties. Eens per week wordt een kleine samenvatting zonder identificatoren verstuurd: pompmodel en firmware, installatie-instellingen, de geïdentificeerde grootheden (warmteverlies, tijdconstante, ruimtewinst, zonmodel) en enkele tellers. Geen namen, entity-id's, coördinaten, energietotalen of reeksen. Er wordt niets verstuurd voordat je antwoordt. Je kunt dit altijd wijzigen in de instellingen van de integratie; uitzetten stopt het delen. Een nee verandert niets aan de adaptieve stooklijn.",
+            "description": "Help de adaptieve stooklijn beter te maken op andere installaties. Eens per vijf dagen wordt een kleine samenvatting zonder identificatoren verstuurd: pompmodel en firmware, installatie-instellingen, de geïdentificeerde grootheden (warmteverlies, tijdconstante, ruimtewinst, zonmodel) en enkele tellers. Geen namen, entity-id's, coördinaten, energietotalen of reeksen. Er wordt niets verstuurd voordat je antwoordt. Je kunt dit altijd wijzigen in de instellingen van de integratie; uitzetten stopt het delen. Een nee verandert niets aan de adaptieve stooklijn.",
             "menu_options": {
               "grant": "Bijdragen",
               "decline": "Nee, bedankt"

@@ -101,7 +101,7 @@ export_summary:
 telemetry_upload:
   name: telemetry_upload
   description: >-
-    Posts the anonymous summary immediately instead of waiting for the weekly
+    Posts the anonymous summary immediately instead of waiting for the five-day
     upload. Does nothing unless sharing was granted in the repair prompt.
 
 telemetry_delete:

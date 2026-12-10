@@ -454,7 +454,7 @@ async def test_nothing_is_uploaded_without_consent():
 
 
 @pytest.mark.asyncio
-async def test_a_week_must_have_passed_unless_forced():
+async def test_five_days_must_have_passed_unless_forced():
     store = _granted_store(last_upload=1000.0)
     session = FakeSession()
     hass, _curve = _runtime_hass(session)
@@ -467,12 +467,16 @@ async def test_a_week_must_have_passed_unless_forced():
         ),
     ):
         too_soon = await telemetry.async_upload_summary(
-            hass, "entry", now=1000.0 + 2 * 86400
+            hass, "entry", now=1000.0 + 4 * 86400
+        )
+        due = await telemetry.async_upload_summary(
+            hass, "entry", now=1000.0 + 5 * 86400
         )
         forced = await telemetry.async_upload_summary(hass, "entry", now=1000.0, force=True)
 
     assert too_soon is False
-    assert len(session.posts) == 1
+    assert due is True
+    assert len(session.posts) == 2
     assert forced is True
 
 

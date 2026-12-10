@@ -48,9 +48,10 @@ ISSUE_PREFIX = "telemetry_consent_"
 ENDPOINT = "https://qvantum-summaries.osbeck.workers.dev/ingest"
 ERASE_ENDPOINT = "https://qvantum-summaries.osbeck.workers.dev/install"
 
-#: Weekly: the review question is a rate over weeks, not a live stream.
-UPLOAD_INTERVAL = timedelta(days=7)
-#: A check runs more often than that so a missed week is retried soon.
+#: Five days: frequent enough for room-error/curve experiments, without the
+#: thirty-day metrics becoming a stream of overlapping copies.
+UPLOAD_INTERVAL = timedelta(days=5)
+#: A check runs more often than that so a missed upload is retried soon.
 UPLOAD_CHECK_INTERVAL = timedelta(hours=6)
 REQUEST_TIMEOUT_SECONDS = 30
 
@@ -166,7 +167,7 @@ async def async_maybe_prompt(
 
 
 def _due(state: dict[str, Any], now: float) -> bool:
-    """True when a week has passed since the last successful upload."""
+    """True when the five-day interval has passed since the last upload."""
     last = state.get("last_upload")
     if not isinstance(last, (int, float)) or isinstance(last, bool):
         return True
@@ -180,11 +181,11 @@ async def async_upload_summary(
     now: float | None = None,
     force: bool = False,
 ) -> bool:
-    """Post the summary once a week, and only with a granted consent.
+    """Post the summary every five days, and only with a granted consent.
 
     Returns ``True`` when a row was accepted. The counters are reset only after
     the worker accepted the payload, so a failed upload retries next cycle
-    instead of losing a week of evidence.
+    instead of losing a full interval of evidence.
     """
     state = await async_load_state(hass, entry_id)
     if state.get("consent") != CONSENT_GRANTED:
@@ -263,7 +264,7 @@ async def async_delete_telemetry(hass: HomeAssistant, entry_id: str) -> bool:
 
 
 async def async_schedule_uploads(hass: HomeAssistant, entry_id: str):
-    """Upload on a six-hour check while a week is due; returns the unsubscriber."""
+    """Upload on a six-hour check while a row is due; returns the unsubscriber."""
     from homeassistant.helpers.event import async_track_time_interval
 
     async def _tick(_now: datetime) -> None:

@@ -1099,7 +1099,7 @@
           },
           "grant": {
             "title": "Dziękujemy",
-            "description": "Co tydzień będzie udostępniane anonimowe podsumowanie tej instalacji. Możesz to wyłączyć w ustawieniach integracji."
+            "description": "Co pięć dni będzie udostępniane anonimowe podsumowanie tej instalacji. Możesz to wyłączyć w ustawieniach integracji."
           },
           "decline": {
             "title": "Nic nie zostanie wysłane",
