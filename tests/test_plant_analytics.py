@@ -13,6 +13,7 @@ from custom_components.qvantum.plant_analytics import (
     DhwMeterWindow,
     HealthGrade,
     HeatingPowerWindow,
+    cycling_counter_stalled,
     dhw_heat_meter_power_w,
     duty_cycle,
     health_grade,
@@ -60,6 +61,22 @@ class TestMeanWhileRunning:
             mean_while_running([(1, 5.0)], start_ts=0, end_ts=10, min_value=5.0)
             is None
         )
+
+
+class TestCyclingCounterStalled:
+    def test_flat_run_time_while_energy_moves_is_stalled(self):
+        assert cycling_counter_stalled(0.0, 4.5, 1.0) is True
+
+    def test_genuinely_idle_day_is_not_stalled(self):
+        assert cycling_counter_stalled(0.0, 0.0, 1.0) is False
+
+    def test_missing_energy_is_not_a_verdict(self):
+        assert cycling_counter_stalled(0.0, None, 1.0) is None
+        assert cycling_counter_stalled(None, 4.5, 1.0) is None
+        assert cycling_counter_stalled(0.0, 4.5, 0.0) is None
+
+    def test_running_day_is_not_stalled(self):
+        assert cycling_counter_stalled(10.0, 4.5, 1.0) is False
 
 
 class TestDutyCycle:

@@ -634,6 +634,49 @@ class TestCyclingAndHealth:
         assert snapshot.efficiency_health_coverage == pytest.approx(0.25)
         assert snapshot.efficiency_health_components == {"cycling": 1.0}
 
+    async def test_flat_run_time_with_moving_energy_is_flagged(self):
+        """A flat run-time is not 0 % duty when the compressor used energy."""
+        coordinator = make_coordinator()
+        now_ts = int(datetime.now(UTC).timestamp())
+        hours = 24
+
+        def fake_resolve(hass, device_id, keys):
+            if tuple(keys) == ec.COUNTER_KEYS:
+                return {"compressorenergy": "sensor.energy"}
+            if tuple(keys) == ec.CYCLING_KEYS:
+                return {
+                    "compressor_starts": "sensor.starts",
+                    "compressor_run_time": "sensor.run",
+                }
+            return {}
+
+        rows = {
+            "sensor.starts": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": 10.0}
+                for index in range(hours)
+            ],
+            "sensor.run": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": 100.0}
+                for index in range(hours)
+            ],
+            "sensor.energy": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+        }
+        with (
+            patch.object(ec, "resolve_statistic_entity_ids", fake_resolve),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.compressor_run_hours_24h is None
+        assert snapshot.compressor_duty_cycle is None
+        assert snapshot.compressor_starts_per_hour is None
+        assert snapshot.cycling_counter_stalled is True
+
     async def test_cycling_unavailable_without_counters(self):
         coordinator = make_coordinator()
         with (

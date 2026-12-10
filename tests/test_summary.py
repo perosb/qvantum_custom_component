@@ -1258,3 +1258,10 @@ def test_the_row_says_whether_the_counter_stalled() -> None:
         "compressor_counter_stalled"
     ] is False
     assert fitted_summary(None)["compressor_counter_stalled"] is None
+    assert fitted_summary(SimpleNamespace(cycling_counter_stalled=True))[
+        "cycling_counter_stalled"
+    ] is True
+    assert fitted_summary(SimpleNamespace(cycling_counter_stalled=False))[
+        "cycling_counter_stalled"
+    ] is False
+    assert fitted_summary(None)["cycling_counter_stalled"] is None

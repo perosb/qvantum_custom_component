@@ -347,6 +347,16 @@ move a step between weeks (30-day components) or between days (cycling). The
 `attribution` string says the same in words. A bare letter invites the reading
 that the pump changed, and nothing else in the entity says otherwise.
 
+**A flat cycling counter is not automatically 0 %.** The one-day run-time
+counter is published as `0.0` when it is flat, because a genuinely idle day must
+not lose its cycling value. When the compressor's energy counter moved over the
+same day, however, a flat run-time is a stalled or missing measurement, not an
+idle day: `cycling_counter_stalled` is `true` and the run-time, duty-cycle and
+starts fields are `null`. A missing series (a cloud installation whose
+`compressor`/`compressorstart` values do not resolve) is also `null`, with the
+flag `null`; it must not be read as a zero. This is independent of
+`compressor_counter_stalled`, which checks the 30-day energy counters.
+
 **This letter is not the EU energy label's letter.** The EU label declares a
 heat pump's class from its **seasonal space heating energy efficiency**
 `ηs = SCOP / CC · 100` with `CC = 2.5` (Regulation 811/2013), scored against

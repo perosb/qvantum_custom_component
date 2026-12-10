@@ -394,6 +394,34 @@ def duty_cycle(run_hours: object, window_hours: object) -> float | None:
     return _clamp01(run / window)
 
 
+def cycling_counter_stalled(
+    run_hours: object,
+    energy_kwh: object,
+    coverage_days: object,
+) -> bool | None:
+    """Whether flat cycling counters contradict a moving compressor energy.
+
+    ``run_hours`` and ``energy_kwh`` are the one-day deltas of the compressor's
+    run-time and energy counters. A flat run-time while the energy counter
+    moves cannot be an idle day: the compressor was turning. The opposite is
+    not a fault — a genuinely idle day has both flat, and must stay ``0 h`` /
+    ``0 %`` rather than become "missing".
+
+    ``None`` when either side has no usable series (fewer than two hourly
+    points, a reset-only window, or an unresolvable cloud entity). That is the
+    missing-data state, not a verdict; the caller publishes the cycling fields
+    as ``None`` and the consumer flags the row.
+    """
+    run = finite(run_hours)
+    energy = finite(energy_kwh)
+    coverage = finite(coverage_days)
+    if run is None or energy is None or coverage is None or coverage <= 0.0:
+        return None
+    if energy > 0.0 and run <= 0.0:
+        return True
+    return False
+
+
 def score_scop(scop: float) -> float:
     """Higher seasonal COP is better."""
     return _clamp01((scop - SCOP_WORST) / (SCOP_BEST - SCOP_WORST))

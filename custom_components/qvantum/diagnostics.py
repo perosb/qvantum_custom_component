@@ -285,6 +285,7 @@ _EFFICIENCY_FIELDS = (
     "scop_compressor_implied",
     "scop_compressor_implied_flag",
     "compressor_counter_stalled",
+    "cycling_counter_stalled",
     "heat_loss_w_per_k",
     "heating_degree_hours",
     "weather_normalized_heating",
