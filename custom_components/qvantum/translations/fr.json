@@ -1091,7 +1091,7 @@
         "step": {
           "init": {
             "title": "Partager des données de fonctionnement anonymes ?",
-            "description": "Aidez à améliorer la courbe adaptative sur d'autres installations. Une fois par semaine, un petit résumé sans identifiant est envoyé : modèle et firmware de la pompe, réglages de l'installation, les grandeurs identifiées (déperdition, constante de temps, gain de la pièce, modèle solaire) et quelques compteurs. Aucun nom, identifiant d'entité, coordonnée, total d'énergie ni série n'est inclus. Rien n'est envoyé avant votre réponse. Vous pouvez modifier cela à tout moment dans les réglages de l'intégration ; le désactiver arrête le partage. Un refus ne change rien à la courbe adaptative.",
+            "description": "Aidez à améliorer la courbe adaptative sur d'autres installations. Tous les cinq jours, un petit résumé sans identifiant est envoyé : modèle et firmware de la pompe, réglages de l'installation, les grandeurs identifiées (déperdition, constante de temps, gain de la pièce, modèle solaire) et quelques compteurs. Aucun nom, identifiant d'entité, coordonnée, total d'énergie ni série n'est inclus. Rien n'est envoyé avant votre réponse. Vous pouvez modifier cela à tout moment dans les réglages de l'intégration ; le désactiver arrête le partage. Un refus ne change rien à la courbe adaptative.",
             "menu_options": {
               "grant": "Contribuer",
               "decline": "Non merci"

@@ -34,7 +34,7 @@ raised once, after a week of use, with two one-click answers.
 
 ## What is sent
 
-One POST per week (at most), containing the same payload as
+One POST at most every five days, containing the same payload as
 `qvantum.export_summary` plus the installation token in the request body only.
 The complete field list:
 
@@ -496,7 +496,7 @@ KV under `v<schema_version>/<install_token>/<date>`. It is deployed by
 release zip only takes `custom_components/qvantum/`. The deploy skips itself when
 the Cloudflare secrets or the KV namespace id are missing.
 
-The uploader is a six-hour check that posts the summary at most once a week, and
+The uploader is a six-hour check that posts the summary at most once every five days, and
 only while consent is granted.
 
 * **Retention:** two years per row, then it expires on its own.
@@ -520,8 +520,8 @@ a refusal, and is forgotten only when the config entry is removed.
 service: qvantum.telemetry_upload
 ```
 
-Sends now instead of waiting for the week. Counters reset only **after** the
-intake accepted the row, so a failed week retries rather than losing evidence.
+Sends now instead of waiting for the five-day interval. Counters reset only **after** the
+intake accepted the row, so a failed upload retries rather than losing evidence.
 
 ## Seeing it before it leaves
 

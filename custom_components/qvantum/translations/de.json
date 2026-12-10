@@ -1091,7 +1091,7 @@
         "step": {
           "init": {
             "title": "Anonyme Betriebsdaten teilen?",
-            "description": "Hilf mit, die adaptive Heizkurve auf anderen Anlagen zu verbessern. Einmal pro Woche wird eine kleine, identifierfreie Zusammenfassung gesendet: Pumpenmodell und Firmware, Anlageneinstellungen, die identifizierten Größen (Wärmeverlust, Zeitkonstante, Raumgewinn, Solarmodell) und einige Zähler. Keine Namen, Entity-IDs, Koordinaten, Energiesummen oder Reihen. Vor deiner Antwort wird nichts gesendet. Du kannst dies jederzeit in den Einstellungen der Integration ändern; Ausschalten beendet die Weitergabe. Ein Nein beeinflusst die adaptive Heizkurve nicht.",
+            "description": "Hilf mit, die adaptive Heizkurve auf anderen Anlagen zu verbessern. Alle fünf Tage wird eine kleine, identifierfreie Zusammenfassung gesendet: Pumpenmodell und Firmware, Anlageneinstellungen, die identifizierten Größen (Wärmeverlust, Zeitkonstante, Raumgewinn, Solarmodell) und einige Zähler. Keine Namen, Entity-IDs, Koordinaten, Energiesummen oder Reihen. Vor deiner Antwort wird nichts gesendet. Du kannst dies jederzeit in den Einstellungen der Integration ändern; Ausschalten beendet die Weitergabe. Ein Nein beeinflusst die adaptive Heizkurve nicht.",
             "menu_options": {
               "grant": "Beitragen",
               "decline": "Nein danke"

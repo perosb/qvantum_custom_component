@@ -1000,7 +1000,7 @@
           "modbus_write": "By activating Modbus writing, you accept full responsibility for any values written through the interface. The manufacturer is not liable for issues caused by incorrect or out-of-range values, and such actions may void the warranty and/or affect the lifecycle and performance of the product.",
           "scan_interval": "How often to poll the Qvantum cloud API. Default is 120 seconds.",
           "external_room_temp_entity": "Sensor whose value is sent to the heat pump as the external room temperature on every poll while Modbus writing is enabled. Required by the app's external room sensor mode; leave empty to disable.",
-          "telemetry": "A weekly, identifier-free summary (model, firmware, plant settings, identified figures and a few counters). Never sends names, entity ids, coordinates, energy totals or series.",
+          "telemetry": "A five-day, identifier-free summary (model, firmware, plant settings, identified figures and a few counters). Never sends names, entity ids, coordinates, energy totals or series.",
           "curve_solar_term": "Lowers the supply by the identified solar gain; identified and measured, so on by default.",
           "curve_cop_feedback_term": "Reduces the supply while the measured COP is below its learned reference",
           "curve_precharge_term": "Raises the supply ahead of a forecast cold snap",
@@ -1069,7 +1069,7 @@
     },
     "telemetry_upload": {
       "name": "Send anonymous summary now",
-      "description": "Posts the opt-in summary immediately instead of waiting for the weekly upload."
+      "description": "Posts the opt-in summary immediately instead of waiting for the five-day upload."
     },
     "telemetry_delete": {
       "name": "Delete uploaded summaries",
@@ -1091,7 +1091,7 @@
         "step": {
           "init": {
             "title": "Share anonymous operating data?",
-            "description": "Help make the adaptive curve work on other installations. Once a week a small, identifier-free summary is sent: pump model and firmware, plant settings, the identified figures (heat loss, time constant, room gain, solar model) and a few counters. No names, entity ids, coordinates, energy totals or series are included. Nothing is sent before you answer. You can change this at any time in the integration's settings; turning it off stops the sharing. Declining does not affect the adaptive curve.",
+            "description": "Help make the adaptive curve work on other installations. Every five days a small, identifier-free summary is sent: pump model and firmware, plant settings, the identified figures (heat loss, time constant, room gain, solar model) and a few counters. No names, entity ids, coordinates, energy totals or series are included. Nothing is sent before you answer. You can change this at any time in the integration's settings; turning it off stops the sharing. Declining does not affect the adaptive curve.",
             "menu_options": {
               "grant": "Contribute",
               "decline": "No thanks"
@@ -1099,7 +1099,7 @@
           },
           "grant": {
             "title": "Thank you",
-            "description": "A weekly anonymous summary will be shared from this installation. You can turn it off in the integration's settings."
+            "description": "An anonymous summary will be shared from this installation every five days. You can turn it off in the integration's settings."
           },
           "decline": {
             "title": "Nothing will be sent",

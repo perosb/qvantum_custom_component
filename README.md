@@ -189,7 +189,7 @@ by itself. Download it from `/api/qvantum/summary` while logged in, or find
 `config/qvantum_summary.json`.
 
 Sharing is **opt-in and never implied**: after a week of use a repair issue asks
-once. If you accept, the same summary is posted once a week to a small
+once. If you accept, the same summary is posted every five days to a small
 Cloudflare Worker; declining changes nothing else, including the adaptive curve.
 `qvantum.telemetry_upload` sends now and `qvantum.telemetry_delete` erases every
 row this installation sent.
