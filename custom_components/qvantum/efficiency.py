@@ -92,6 +92,13 @@ COP_MIN_HEATING_ELECTRICAL_KWH = 1.0
 #: across the hours that scored 3.1–4.1 as well.
 COP_MIN_THERMAL_KWH = 1.0
 
+#: A COP interval longer than this is a poll gap or a restart, not observed
+#: heating: its counter deltas still book (the energy is real), its seconds do
+#: not. Five minutes sits above every normal poll (15 s Modbus, 120 s cloud) and
+#: at a defrost's length, whose stop the end-of-interval running flag handles;
+#: a slower configured cadence raises the bound to twice its interval.
+COP_MAX_HEATING_INTERVAL_SECONDS = 300.0
+
 #: The band in which a low-but-possible heating ratio is labelled, and the
 #: buffer-to-circuit gap used as the label's condition. ``cop_heating`` divides
 #: the space-heating counter by the heating-mode electrical input. Measured on

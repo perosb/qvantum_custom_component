@@ -356,6 +356,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # buffer/circuit gap recorded beside a low heating ratio, and the
         # running flag keeps a defrost stop out of the heating-time evidence
         # (the mode stays Heating while the compressor is at 0 rpm).
+        self._cop_resume_pending = False
         self._cop_history: deque[
             tuple[
                 datetime,
@@ -428,9 +429,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._cop_last_times: dict[str, datetime] = {}
         # The interval the current heating COP was read over: one hour when it
         # cleared the quantisation floors, longer when it had to stretch to
-        # them. Not persisted — it describes what this process has observed,
-        # which a restart legitimately empties — but reported on the sensor so a
-        # held figure says how far short of the floors its hour fell.
+        # them. Recomputed from the persisted history on the first poll after a
+        # restart, and reported on the sensor so a held figure says how far
+        # short of the floors its hour fell.
         self._cop_heating_window: CopHeatingWindow | None = None
         self._last_persisted_cop_state: tuple | None = None
         # Below the interval so the first snapshot always writes, even when the
@@ -733,6 +734,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             return
         self._cop_history.extend(restored)
         self._last_cop_energies = restored[-1][1]
+        # The first poll after the restore is a resume, not new evidence: the
+        # resampled history can shift the window's start, so its sums must not
+        # decide whether the figure is fresh.
+        self._cop_resume_pending = True
 
     @staticmethod
     def _store_flag(value: object) -> bool | None:
@@ -1095,6 +1100,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             or self._dhw_meter.buckets
             or self._dhw_charge_electrical_kwh > 0.0
             or any(self._cop_last.get(key) is not None for key in _COP_KEYS)
+            or len(self._cop_history) > 1
         ):
             # Nothing has been computed yet; do not write an empty snapshot on
             # every boot.

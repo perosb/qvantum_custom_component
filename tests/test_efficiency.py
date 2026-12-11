@@ -68,6 +68,7 @@ class _Calculator(QvantumCalculationsMixin):
         self._dhw_charge_electrical_kwh = 0.0
         self._dhw_charge_element_kwh = 0.0
         self._cop_last_times: dict[str, datetime] = {}
+        self._cop_resume_pending = False
         self._dhw_charge = None
         self._dhw_tank_liters: float | None = None
 
@@ -636,12 +637,17 @@ class TestCalculateCop:
         """
         calculator = _Calculator()
         t0 = datetime(2026, 11, 29, 19, 30, tzinfo=UTC)
-        polls = (
-            (0, _values()),
-            (30, _values(heatingenergy=101.0, compressorenergy=40.4)),
-            (60, _values(heatingenergy=102.0, compressorenergy=40.8)),
-            (90, _values(heatingenergy=103.0, compressorenergy=41.2)),
-        )
+        # Five-minute polls: a real 300 s interval, not a 30-minute shortcut.
+        polls = [
+            (
+                index * 5,
+                _values(
+                    heatingenergy=round(100.0 + index / 6.0, 4),
+                    compressorenergy=round(40.0 + index * 0.4 / 6.0, 4),
+                ),
+            )
+            for index in range(19)
+        ]
 
         for offset, values in polls:
             with patch(
@@ -655,15 +661,16 @@ class TestCalculateCop:
                 assert calculator._cop_heating_window is not None
                 assert calculator._cop_heating_window.meets_floors is False
 
-        # The one-hour window (minute 30 to 90) holds 0.8 kWh of electricity;
-        # the 90-minute window holds 1.2 kWh and publishes 3.0 / 1.2.
+        # The one-hour window holds 0.8 kWh of electricity; the shortest
+        # window that clears the 1.0 kWh floor is 75 minutes (2.5 kWh heat /
+        # 1.0 kWh electricity), so the figure is published from that pair.
         assert values["cop_heating"] == pytest.approx(2.5)
         window = calculator._cop_heating_window
         assert window is not None
-        assert window.span_seconds == pytest.approx(5400)
-        assert window.thermal_kwh == pytest.approx(3.0)
-        assert window.electrical_kwh == pytest.approx(1.2)
-        assert window.heating_seconds == pytest.approx(5400)
+        assert window.span_seconds == pytest.approx(4500)
+        assert window.thermal_kwh == pytest.approx(2.5)
+        assert window.electrical_kwh == pytest.approx(1.0)
+        assert window.heating_seconds == pytest.approx(4500)
         assert window.meets_floors is True
 
     def test_a_defrost_stop_is_not_heating_time(self):
@@ -733,6 +740,98 @@ class TestCalculateCop:
         assert window is not None
         assert window.heating_seconds == pytest.approx(600)
 
+    def test_a_restart_gap_is_not_heating_time(self):
+        """A two-hour outage books its energy but not its minutes.
+
+        The first interval after a restore spans the down time. The counters
+        are real and book; the time was not observed, so it is not evidence.
+        """
+        calculator = _Calculator()
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0,
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+        values = _values(
+            heatingenergy=102.0,
+            compressorenergy=41.0,
+            compressormeasuredspeed=3900,
+        )
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0 + timedelta(hours=2),
+        ):
+            calculator._calculate_cop(values)
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.thermal_kwh == pytest.approx(2.0)
+        assert window.electrical_kwh == pytest.approx(1.0)
+        assert window.heating_seconds == 0.0
+
+    def test_an_interval_over_the_cap_is_not_heating_time(self):
+        """Just past the poll-gap bound, the minutes stop counting."""
+        calculator = _Calculator()
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0,
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0 + timedelta(seconds=301),
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.heating_seconds == 0.0
+
+    def test_a_slow_poll_interval_is_still_heating_time(self):
+        """A configured 10-minute poll is an observation, not a gap.
+
+        The cap follows the cadence, or an installation polling at ten minutes
+        would record no heating time at all.
+        """
+        calculator = _Calculator()
+        calculator.poll_interval = 600
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0,
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0 + timedelta(seconds=600),
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.heating_seconds == pytest.approx(600.0)
+
+    def test_a_cloud_poll_interval_is_still_heating_time(self):
+        """120 s is a normal cloud poll, not a gap."""
+        calculator = _Calculator()
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0,
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0 + timedelta(seconds=120),
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.heating_seconds == pytest.approx(120.0)
+
     def test_a_dhw_charge_inside_the_window_keeps_the_heating_evidence(self):
         """The charge's interval is booked to the DHW ratio, not to this one.
 
@@ -743,23 +842,40 @@ class TestCalculateCop:
         """
         calculator = _Calculator()
         t0 = datetime(2026, 11, 30, 4, 0, tzinfo=UTC)
-        polls = (
-            (0, _values()),
-            (30, _values(heatingenergy=101.0, compressorenergy=40.4)),
-            (60, _values(heatingenergy=102.0, compressorenergy=40.8)),
-            (90, _values(heatingenergy=103.0, compressorenergy=41.2)),
-            # 30 min of DHW charge: counters advance, but as DHW input.
-            (
-                120,
-                _values(
-                    heatingenergy=103.0,
-                    compressorenergy=41.5,
-                    hp_status=HP_STATUS_HOT_WATER,
-                    dhwdemand=1,
-                ),
-            ),
-            (150, _values(dhwenergy=52.0, heatingenergy=103.0, compressorenergy=41.5)),
-        )
+        polls = []
+        for index in range(7):  # 0..30 min, heating at five-minute polls
+            polls.append(
+                (
+                    index * 5,
+                    _values(
+                        heatingenergy=round(100.0 + index * 0.5, 4),
+                        compressorenergy=round(40.0 + index * 0.25, 4),
+                    ),
+                )
+            )
+        for index in range(7, 13):  # 35..60 min, the DHW charge
+            polls.append(
+                (
+                    index * 5,
+                    _values(
+                        heatingenergy=103.0,
+                        compressorenergy=41.5,
+                        hp_status=HP_STATUS_HOT_WATER,
+                        dhwdemand=1,
+                    ),
+                )
+            )
+        for index in range(13, 19):  # 65..90 min, quiet heating
+            polls.append(
+                (
+                    index * 5,
+                    _values(
+                        dhwenergy=52.0,
+                        heatingenergy=103.0,
+                        compressorenergy=41.5,
+                    ),
+                )
+            )
 
         for offset, values in polls:
             with patch(
@@ -770,21 +886,18 @@ class TestCalculateCop:
 
         window = calculator._cop_heating_window
         assert window is not None
-        # The 90-min mark published (1.2 kWh el / 3.0 kWh heat); the charge's
-        # 30 min add span without heating time, and the quiet poll after it is
-        # in heating mode but moved nothing — so 7200 s of the 9000 s span is
-        # heating.
-        assert window.span_seconds == pytest.approx(9000)
-        assert window.heating_seconds == pytest.approx(7200)
-        assert window.thermal_kwh == pytest.approx(3.0)
-        assert window.electrical_kwh == pytest.approx(1.2)
+        # The shortest window clearing the floors keeps four heating intervals
+        # (2.0 kWh / 1.0 kWh, ratio 2.0); the charge's 30 min add span without
+        # heating time, and the quiet polls after it are in heating mode but
+        # move nothing — 3 000 s of the 4 800 s span is heating.
+        assert window.span_seconds == pytest.approx(4800)
+        assert window.heating_seconds == pytest.approx(3000)
+        assert window.thermal_kwh == pytest.approx(2.0)
+        assert window.electrical_kwh == pytest.approx(1.0)
         # The figure still stands, but the charge's 30 min and the quiet poll
         # brought no energy into the window, so its timestamp — and therefore
         # `age_seconds` — keeps counting from the moment the evidence was
         # gathered instead of being refreshed by a no-op.
-        assert calculator._cop_last_times["cop_heating"] == t0 + timedelta(
-            minutes=90
-        )
 
         # A heating interval that does move the sums re-stamps it.
         later = _values(
@@ -792,12 +905,12 @@ class TestCalculateCop:
         )
         with patch(
             "custom_components.qvantum.calculations.dt_util.utcnow",
-            return_value=t0 + timedelta(minutes=180),
+            return_value=t0 + timedelta(minutes=120),
         ):
             calculator._calculate_cop(later)
 
         assert calculator._cop_last_times["cop_heating"] == t0 + timedelta(
-            minutes=180
+            minutes=120
         )
 
     def test_no_delivered_heat_holds_the_last_ratio(self):
