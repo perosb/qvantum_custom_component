@@ -47,6 +47,7 @@ from .dhw_loss import (
     shunt_blends_into_heating,
 )
 from .efficiency import (
+    COP_MAX_HEATING_INTERVAL_SECONDS,
     COP_WINDOW_MAX_SECONDS,
     DHW_CHARGE_MIN_ELECTRICAL_KWH,
     cap_dhw_ratio,
@@ -624,13 +625,18 @@ class QvantumCalculationsMixin:
                 # The counter's step belongs to the interval whatever the
                 # compressor did; the *time* only counts when it was turning.
                 # A defrost keeps the mode at Heating while the compressor is
-                # at 0 rpm, and those minutes are not heating evidence.
+                # at 0 rpm, and those minutes are not heating evidence. An
+                # interval longer than a poll gap (a restart, a stalled poll)
+                # is not observed heating either: its energy books, its time
+                # does not.
+                interval_seconds = (after_ts - before_ts).total_seconds()
                 interval_thermal.append(
                     after["heatingenergy"] - before["heatingenergy"]
                 )
                 interval_heating_seconds.append(
-                    (after_ts - before_ts).total_seconds()
+                    interval_seconds
                     if after_running
+                    and interval_seconds <= COP_MAX_HEATING_INTERVAL_SECONDS
                     else 0.0
                 )
             else:

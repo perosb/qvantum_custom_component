@@ -2874,6 +2874,76 @@ class TestCopPersistence:
         assert window.span_seconds == pytest.approx(3300, abs=300)
 
     @pytest.mark.asyncio
+    async def test_restore_keeps_the_timestamp_when_no_energy_arrived(self):
+        """A restart is not new evidence: the age must survive it.
+
+        The stored window's sums restore with the history, so the first poll
+        compares like with like. Without that, ``previous_window`` would be
+        ``None`` and the first poll would stamp the figure as fresh although
+        the counters had not moved — the no-op stamp the 2026-11-30 fix removed.
+        """
+        # Fifty minutes, so the window is the whole history: it does not slide
+        # and the sums stay put across a restart that carried no energy.
+        coordinator = self._make_coordinator()
+        values = self._seed_heating_window(coordinator, minutes=50)
+        stamp = coordinator._cop_last_times["cop_heating"]
+        assert stamp is not None
+        with patch.object(
+            coordinator._cop_store, "async_save", new=AsyncMock()
+        ) as save:
+            await coordinator._persist_cop_state()
+        payload = save.await_args.args[0]
+        assert payload["cop_window"]["thermal_kwh"] > 0
+
+        restarted = self._make_coordinator()
+        with patch.object(
+            restarted._cop_store, "async_load", return_value=payload
+        ):
+            await restarted.async_restore_cop_state()
+
+        polled = dict(values)  # the counters did not move across the restart
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=dt_util.utcnow(),
+        ):
+            restarted._calculate_cop(polled)
+
+        assert polled["cop_heating"] == pytest.approx(2.0)
+        assert restarted._cop_last_times["cop_heating"] == stamp
+
+    @pytest.mark.asyncio
+    async def test_restore_with_gap_energy_moves_the_timestamp(self):
+        """Energy that arrived during the restart *is* new evidence."""
+        coordinator = self._make_coordinator()
+        values = self._seed_heating_window(coordinator, minutes=50)
+        stamp = coordinator._cop_last_times["cop_heating"]
+        assert stamp is not None
+        with patch.object(
+            coordinator._cop_store, "async_save", new=AsyncMock()
+        ) as save:
+            await coordinator._persist_cop_state()
+        payload = save.await_args.args[0]
+
+        restarted = self._make_coordinator()
+        with patch.object(
+            restarted._cop_store, "async_load", return_value=payload
+        ):
+            await restarted.async_restore_cop_state()
+
+        polled = dict(values)
+        polled["heatingenergy"] += 0.5
+        polled["compressorenergy"] += 0.25
+        stamped_at = dt_util.utcnow()
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=stamped_at,
+        ):
+            restarted._calculate_cop(polled)
+
+        assert restarted._cop_last_times["cop_heating"] == stamped_at
+        assert restarted._cop_last_times["cop_heating"] != stamp
+
+    @pytest.mark.asyncio
     async def test_restore_drops_history_older_than_the_window(self):
         coordinator = self._make_coordinator()
         rows = [
@@ -3089,6 +3159,7 @@ class TestCopPersistence:
                 "dhw_charge_element_energy": 0.0,
                 "defrost_count": 0,
                 "cop_history": [],
+                "cop_window": None,
             }
         )
 
