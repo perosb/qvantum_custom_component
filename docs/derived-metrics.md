@@ -42,8 +42,8 @@ ratio of 0.78 — and the buffer **lost** 2.4 K between 22:00 and 04:00. That
 night QN8 stayed closed and BT10 remained well below BT30, so it does not
 establish that the missing booked heat took a tank path; the cause of the
 counter shortfall remains unresolved. The air side over the same hours
-(BT14 − BT15 ≈ 33 K, ~190 m³/h) is about 2.1 kW, which puts the physical output
-near 3.3 kW.
+(BT14 − BT15 ≈ 32 K, median, ~190 m³/h) is about 2 kW, which puts the physical
+output near 3.3 kW.
 
 A compressor cannot deliver less heat than the electricity it draws, so a
 booked heating ratio below 1.0 is never published: `cop_heating` holds its last
