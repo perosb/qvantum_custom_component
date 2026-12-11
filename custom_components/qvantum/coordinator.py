@@ -429,9 +429,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._cop_last_times: dict[str, datetime] = {}
         # The interval the current heating COP was read over: one hour when it
         # cleared the quantisation floors, longer when it had to stretch to
-        # them. Not persisted — it describes what this process has observed,
-        # which a restart legitimately empties — but reported on the sensor so a
-        # held figure says how far short of the floors its hour fell.
+        # them. Recomputed from the persisted history on the first poll after a
+        # restart, and reported on the sensor so a held figure says how far
+        # short of the floors its hour fell.
         self._cop_heating_window: CopHeatingWindow | None = None
         self._last_persisted_cop_state: tuple | None = None
         # Below the interval so the first snapshot always writes, even when the
@@ -696,7 +696,6 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # starting from nothing: the held value is restored above, and this is
         # the evidence behind it.
         self._restore_cop_history(data.get("cop_history"))
-        self._restore_cop_window(data.get("cop_window"))
         if self._cop_last:
             _LOGGER.debug("Restored COP snapshot: %s", self._cop_last)
         if self._cop_history:
@@ -841,49 +840,6 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         if last_kept != newest[0]:
             rows.append(self._cop_sample_row(newest))
         return rows
-
-    def _cop_window_row(self) -> dict | None:
-        """The selected window's sums, stored beside the history.
-
-        The window itself is recomputed on the first poll after a restart; what
-        must survive is the pair (thermal, electrical) the held figure was
-        derived from, because that is the comparison that decides whether the
-        figure's timestamp moved. ``start`` is an index into a deque that no
-        longer exists, so it is not stored.
-        """
-        window = self._cop_heating_window
-        if not isinstance(window, CopHeatingWindow):
-            return None
-        return {
-            "thermal_kwh": window.thermal_kwh,
-            "electrical_kwh": window.electrical_kwh,
-            "span_seconds": window.span_seconds,
-            "heating_seconds": window.heating_seconds,
-            "meets_floors": window.meets_floors,
-            "buffer_above_circuit_k": window.buffer_above_circuit_k,
-        }
-
-    def _restore_cop_window(self, data: object) -> None:
-        """Restore the window's sums, so the first poll compares like with like."""
-        if not isinstance(data, dict):
-            return
-        thermal = self._coerce_store_number(data.get("thermal_kwh"))
-        electrical = self._coerce_store_number(data.get("electrical_kwh"))
-        if thermal is None or electrical is None:
-            return
-        span = self._coerce_store_number(data.get("span_seconds"))
-        heating = self._coerce_store_number(data.get("heating_seconds"))
-        gap = self._coerce_store_number(data.get("buffer_above_circuit_k"))
-        meets_floors = self._store_flag(data.get("meets_floors"))
-        self._cop_heating_window = CopHeatingWindow(
-            start=0,
-            thermal_kwh=thermal,
-            electrical_kwh=electrical,
-            span_seconds=0.0 if span is None else span,
-            heating_seconds=0.0 if heating is None else heating,
-            meets_floors=bool(meets_floors),
-            buffer_above_circuit_k=gap,
-        )
 
     @staticmethod
     def _parse_store_timestamp(value: object) -> datetime | None:
@@ -1166,11 +1122,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             "dhw_charge_element_energy": round(self._dhw_charge_element_kwh, 3),
             "defrost_count": self._defrost_count,
             # The window behind `cop_heating`, so a restart recomputes the
-            # figure from the evidence instead of waiting for new samples, and
-            # the selected window's sums, so the first poll can tell whether
-            # the evidence actually moved.
+            # figure from the evidence instead of waiting for new samples.
             "cop_history": self._cop_history_rows(),
-            "cop_window": self._cop_window_row(),
         }
         try:
             await self._cop_store.async_save(payload)

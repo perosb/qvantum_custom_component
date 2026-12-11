@@ -174,10 +174,9 @@ recomputes the figure from that evidence on the first poll instead of waiting up
 to three hours for new samples; rows older than the window are dropped at
 restore, and the gap between the last stored sample and the first poll books its
 counter deltas as one interval with the first poll's mode but credits **no**
-heating seconds (an outage is not observed heating). The selected window's two
-sums are stored beside the history too, but the first poll's timestamp is judged
-by the **gap's own energy**, not by a sum comparison: the stored copy is
-resampled, so the recomputed window can shift its start without one kWh
+heating seconds (an outage is not observed heating). The first poll's timestamp
+is judged by the **gap's own energy**, not by a sum comparison: the stored copy
+is resampled, so the recomputed window can shift its start without one kWh
 arriving. A restart that carried no energy keeps `cop_heating_updated_at`; one
 that did moves it. The dump carries
 `heating_history_samples` and `heating_history_span_seconds`, so a post-restart

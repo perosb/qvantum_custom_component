@@ -2896,7 +2896,7 @@ class TestCopPersistence:
         ) as save:
             await coordinator._persist_cop_state()
         payload = save.await_args.args[0]
-        assert payload["cop_window"]["thermal_kwh"] > 0
+        assert payload["cop_history"]
 
         restarted = self._make_coordinator()
         with patch.object(
@@ -3200,7 +3200,6 @@ class TestCopPersistence:
                 "dhw_charge_element_energy": 0.0,
                 "defrost_count": 0,
                 "cop_history": [],
-                "cop_window": None,
             }
         )
 

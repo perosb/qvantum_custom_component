@@ -699,10 +699,10 @@ review has to catch:
   poll_interval)`**: `hp_status` stays Heating through a defrost while the
   compressor stands still, and a restart or stalled poll is not evidence time
   either. The window is **persisted with the COP store** (two-minute buckets,
-  300 s throttle) **together with its two sums**: a restart recomputes the
-  figure on the first poll, the evidence age moves only when the gap itself
-  carried energy (the resampled history can shift the window's start), and more
-  than three hours down drops it. A
+  300 s throttle): a restart recomputes the figure on the first poll, the
+  evidence age moves only when the gap itself carried energy (the resampled
+  history can shift the window's start), and more than three hours down drops
+  it. A
   `cop_heating` **below** `IMPLIED_COMPRESSOR_COP_FLOOR` is **never
   published**: a compressor cannot deliver less heat than it draws. Hold the
   last valid figure, report the window's own ratio and sums, and label a
