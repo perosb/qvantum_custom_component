@@ -866,9 +866,9 @@ class QvantumCopSensor(QvantumBaseSensorEntity):
                 attributes["window_electrical_kwh"] = round(
                     window.electrical_kwh, 3
                 )
-                # The span can hold a DHW charge, whose energy belongs to the
-                # DHW ratio: only the heating part of the window carries the
-                # evidence this figure rests on.
+                # The span can hold a DHW charge and defrost stops, whose energy
+                # belongs elsewhere or is not heating at all: only the minutes
+                # the compressor was turning carry the evidence this rests on.
                 attributes["window_heating_seconds"] = round(
                     window.heating_seconds
                 )

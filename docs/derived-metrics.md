@@ -157,12 +157,13 @@ The entity reports the window it used: `window_seconds` is the actual span
 (3600 when an hour sufficed, up to 10800) and `window_thermal_kwh` /
 `window_electrical_kwh` are the two sums, so a held figure explains itself
 ("0.8 of 1.0 kWh"). `window_heating_seconds` is how much of that span was
-actually in heating mode — a DHW charge inside the window adds span and
-freezes the sums (its energy is attributed to the DHW ratio), so a growing
-`window_seconds` during a charge says nothing about the evidence; measured
-over the night of 2026-11-30: a span of 7 156 s held 73 min of heating, the
-rest a charge. Diagnostics carries the same four values plus
-`heating_window_meets_floors`. The window is not persisted: a restart empties
+actually spent heating **with the compressor turning** — a DHW charge inside
+the window adds span and freezes the sums (its energy is attributed to the DHW
+ratio), and a defrost stop is not heating time even though `hp_status` stays
+Heating while the compressor is at 0 rpm. So a growing `window_seconds` during
+a charge says nothing about the evidence; measured over the night of
+2026-11-30: a span of 7 156 s held 73 min of heating, the rest a charge.
+Diagnostics carries the same four values plus `heating_window_meets_floors`. The window is not persisted: a restart empties
 what this process observed, and the held figure's own `age_seconds` still tells
 how old it is.
 
@@ -220,6 +221,11 @@ electrical side was checked instead: the integral of `powertotal` matched
 `compressorenergy + additionalenergy` within 0.1–0.2 kWh every hour (04:00:
 1.63 kWh measured against 1.50 kWh counted), which puts the quantisation of three
 0.1 kWh counters and an assumed tank volume on the same order as what is left.
+It does bound the figure in two ways: a defrost's heat comes out of the heating
+water (BT11 39.0 → 32.2 °C over 5 min, measured 2026-11-06), so the counter —
+which cannot run backwards — books the re-warm after it but not the loss, and
+`window_heating_seconds` counts only the intervals with the compressor turning,
+so the stop itself is never evidence time.
 
 ## The tank as a calorimeter
 
