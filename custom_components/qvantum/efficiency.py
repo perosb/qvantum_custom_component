@@ -449,8 +449,9 @@ def heating_ratio_below_floor(ratio: object) -> bool | None:
     than the electricity it draws. The comparison is strict because 1.0 is the
     boundary itself (delivered heat equals electricity), not a machine limit:
     below it is impossible, at it is possible. The 30-day flag treats 1.0 as
-    impossible for a *month* (every hour would have to be element-only), which
-    is why it uses ``<=`` where a window uses ``<``. Measured on a live QE-6 on
+    impossible for a *month* (a running compressor always pumps some heat, so a
+    month sitting exactly on equality means the counters contradict), which is
+    why it uses ``<=`` where a window uses ``<``. Measured on a live QE-6 on
     2026-12-11: ``heatingenergy`` booked 0.5–1.4 kW while the compressor drew
     1.2–1.5 kW, and an element-only window booked 0.00 kWh for 2.5 kWh
     delivered through the buffer and QN8. The counter meters the condenser path

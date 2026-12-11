@@ -50,8 +50,8 @@ figure near **0.4–0.5×** the house's heat at −5 °C. The same counter gave
 0.5–1.7 with the buffer at 61.7 °C against a 38.3 °C circuit, and 3.1–4.1 with
 the buffer at circuit temperature. The 30-day SCOP still lands at a plausible
 2.22 (2.48 over 90 days), so the error is **regime-dependent** — worse at
-−5 °C and with defrosts than over a month — and `heatingpower` must never be
-"corrected" with a fixed factor.
+−5 °C than over a month — and `heatingpower` must never be "corrected" with a
+fixed factor.
 
 A compressor cannot deliver less heat than the electricity it draws, so a
 booked heating ratio below 1.0 is never published: `cop_heating` holds its last
