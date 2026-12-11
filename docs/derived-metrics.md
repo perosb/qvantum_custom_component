@@ -161,8 +161,9 @@ actually spent heating **with the compressor turning** — a DHW charge inside
 the window adds span and freezes the sums (its energy is attributed to the DHW
 ratio), a defrost stop is not heating time even though `hp_status` stays
 Heating while the compressor is at 0 rpm, and an interval longer than five
-minutes (a restart, a stalled poll) books its counter deltas but not its
-minutes — the time was not observed. So a growing `window_seconds` during
+minutes — or twice the configured poll interval, so a slow installation keeps
+its time — books its counter deltas but not its minutes: the time was not
+observed. So a growing `window_seconds` during
 a charge says nothing about the evidence; measured over the night of
 2026-11-30: a span of 7 156 s held 73 min of heating, the rest a charge.
 Diagnostics carries the same four values plus `heating_window_meets_floors`.
@@ -174,9 +175,11 @@ to three hours for new samples; rows older than the window are dropped at
 restore, and the gap between the last stored sample and the first poll books its
 counter deltas as one interval with the first poll's mode but credits **no**
 heating seconds (an outage is not observed heating). The selected window's two
-sums are stored beside the history, so the first poll after a restart compares
-like with like: a restart that carried no energy does not refresh
-`cop_heating_updated_at`, and one that did moves it. The dump carries
+sums are stored beside the history too, but the first poll's timestamp is judged
+by the **gap's own energy**, not by a sum comparison: the stored copy is
+resampled, so the recomputed window can shift its start without one kWh
+arriving. A restart that carried no energy keeps `cop_heating_updated_at`; one
+that did moves it. The dump carries
 `heating_history_samples` and `heating_history_span_seconds`, so a post-restart
 report shows how much of the window came back. The held figure's own
 `age_seconds` still says how old its evidence is.

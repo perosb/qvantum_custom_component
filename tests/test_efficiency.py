@@ -68,6 +68,7 @@ class _Calculator(QvantumCalculationsMixin):
         self._dhw_charge_electrical_kwh = 0.0
         self._dhw_charge_element_kwh = 0.0
         self._cop_last_times: dict[str, datetime] = {}
+        self._cop_resume_pending = False
         self._dhw_charge = None
         self._dhw_tank_liters: float | None = None
 
@@ -787,6 +788,30 @@ class TestCalculateCop:
         window = calculator._cop_heating_window
         assert window is not None
         assert window.heating_seconds == 0.0
+
+    def test_a_slow_poll_interval_is_still_heating_time(self):
+        """A configured 10-minute poll is an observation, not a gap.
+
+        The cap follows the cadence, or an installation polling at ten minutes
+        would record no heating time at all.
+        """
+        calculator = _Calculator()
+        calculator.poll_interval = 600
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0,
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=t0 + timedelta(seconds=600),
+        ):
+            calculator._calculate_cop(_values(compressormeasuredspeed=3900))
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.heating_seconds == pytest.approx(600.0)
 
     def test_a_cloud_poll_interval_is_still_heating_time(self):
         """120 s is a normal cloud poll, not a gap."""

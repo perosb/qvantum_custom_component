@@ -584,10 +584,19 @@ class QvantumCalculationsMixin:
         while len(history) > 2 and history[0][0] < cutoff:
             history.popleft()
 
+        # The cap follows the configured cadence: a slower poll is still an
+        # observation, so a 10-minute installation must not lose every second.
+        poll_interval = getattr(self, "poll_interval", None)
+        max_interval = COP_MAX_HEATING_INTERVAL_SECONDS
+        if isinstance(poll_interval, (int, float)) and not isinstance(
+            poll_interval, bool
+        ):
+            max_interval = max(max_interval, 2.0 * float(poll_interval))
         interval_thermal: list[float] = []
         interval_electrical: list[float] = []
         interval_heating_seconds: list[float] = []
         interval_buffer_above: list[float | None] = []
+        gap_energy = 0.0
         for (
             before_ts,
             before,
@@ -635,8 +644,7 @@ class QvantumCalculationsMixin:
                 )
                 interval_heating_seconds.append(
                     interval_seconds
-                    if after_running
-                    and interval_seconds <= COP_MAX_HEATING_INTERVAL_SECONDS
+                    if after_running and interval_seconds <= max_interval
                     else 0.0
                 )
             else:
@@ -654,7 +662,10 @@ class QvantumCalculationsMixin:
             if after is current:
                 # The window is re-walked on every poll, so an interval inside
                 # the hour would be counted again each time; only the one this
-                # poll closed is new evidence.
+                # poll closed is new evidence. After a restore it is the
+                # down-time gap, and its energy is what says whether the held
+                # figure was computed from anything new.
+                gap_energy = interval_thermal[-1] + interval_electrical[-1]
                 self._cop_unattributed_kwh += u
                 self._accumulate_dhw_charge_energy(
                     interval_dhw, interval_dhw_compressor, values
@@ -678,6 +689,8 @@ class QvantumCalculationsMixin:
         # Captured before the slot moves: the two sums are what say whether
         # this poll brought evidence the last one did not.
         previous_window = self._cop_heating_window
+        resume = getattr(self, "_cop_resume_pending", False)
+        self._cop_resume_pending = False
         # Reported on the sensor and in the dump, so a held figure explains
         # itself: the window either cleared the floors or is short of them.
         self._cop_heating_window = window
@@ -697,13 +710,20 @@ class QvantumCalculationsMixin:
                 # while the evidence aged. Measured 2026-11-30 05:44-06:30: a
                 # charge held 2.5 kWh / 1.0 kWh frozen for 46 min and the
                 # attribute said "now".
-                if previous_window is None or (
+                moved = previous_window is None or (
                     window.thermal_kwh,
                     window.electrical_kwh,
                 ) != (
                     previous_window.thermal_kwh,
                     previous_window.electrical_kwh,
-                ):
+                )
+                if resume:
+                    # The first poll after a restart: the stored history is
+                    # resampled, so a recomputed window can differ from the
+                    # stored one without one kWh arriving. The gap's own energy
+                    # is the honest answer to "is this new evidence?".
+                    moved = gap_energy > 0.0
+                if moved:
                     self._cop_last_times["cop_heating"] = now
 
         self._update_dhw_charge(

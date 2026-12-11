@@ -695,12 +695,14 @@ review has to catch:
   counter under-reads its own path in the cold regime. The error is
   regime-dependent, so `heatingpower` must never be "corrected" with a fixed
   factor. `window_heating_seconds` counts only intervals with the compressor
-  turning **and no longer than `COP_MAX_HEATING_INTERVAL_SECONDS`**: `hp_status`
-  stays Heating through a defrost while the compressor stands still, and a
-  restart or stalled poll is not evidence time either. The window is **persisted
-  with the COP store** (two-minute buckets, 300 s throttle) **together with its
-  two sums**: a restart recomputes the figure on the first poll without
-  re-stamping the evidence age, and more than three hours down drops it. A
+  turning **and no longer than `max(COP_MAX_HEATING_INTERVAL_SECONDS, 2 ×
+  poll_interval)`**: `hp_status` stays Heating through a defrost while the
+  compressor stands still, and a restart or stalled poll is not evidence time
+  either. The window is **persisted with the COP store** (two-minute buckets,
+  300 s throttle) **together with its two sums**: a restart recomputes the
+  figure on the first poll, the evidence age moves only when the gap itself
+  carried energy (the resampled history can shift the window's start), and more
+  than three hours down drops it. A
   `cop_heating` **below** `IMPLIED_COMPRESSOR_COP_FLOOR` is **never
   published**: a compressor cannot deliver less heat than it draws. Hold the
   last valid figure, report the window's own ratio and sums, and label a
