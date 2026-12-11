@@ -78,16 +78,15 @@ COP_MIN_HEATING_ELECTRICAL_KWH = 1.0
 #: publish at all is a window below the compressor's physical floor
 #: (:data:`IMPLIED_COMPRESSOR_COP_FLOOR`): a compressor cannot deliver less
 #: heat than it draws, so a sub-1.0 booked ratio cannot be accepted as that
-#: window's COP. The cause of the shortfall is not established by the ratio
-#: itself (an element-only hour lands exactly on 1.0 and still publishes).
+#: window's COP (the floor is the boundary itself, not a machine limit).
 #: Measured on a live QE-6 on 2026-12-11: the counter booked 0.5–1.4 kW while
-#: the compressor drew 1.2–1.5 kW; QN8 stayed closed and BT10 remained below the
-#: hot buffer's BT30, so that night does not support attributing the missing
-#: booked heat to a tank path. The buffer also *lost* 2.4 K over 6 h. The
-#: window is held and reported, never published as a COP. A low-but-possible
-#: ratio (1.0–1.7 with the buffer ≥ 5 K above the circuit) publishes and carries
-#: that measured temperature regime in the sensor attributes; the label records
-#: the association, not a proven flow path. Defrost is *not* part of the
+#: the compressor drew 1.2–1.5 kW, and an element-only window booked 0.00 kWh
+#: for 2.5 kWh delivered through the buffer and QN8 — the counter meters the
+#: condenser path and under-reads it in the cold regime. The window is held and
+#: reported, never published as a COP. A low-but-possible ratio (1.0–1.7 with
+#: the buffer ≥ 5 K above the circuit) publishes and carries that measured
+#: temperature regime in the sensor attributes; the label records the
+#: association, not a proven flow path. Defrost is *not* part of the
 #: explanation — the same window ran 15 defrosts at 8 % duty, spread evenly
 #: across the hours that scored 3.1–4.1 as well.
 COP_MIN_THERMAL_KWH = 1.0
@@ -447,17 +446,17 @@ def heating_ratio_below_floor(ratio: object) -> bool | None:
 
     The floor is the same identity the 30-day flag uses: every kWh of compressor
     input becomes heat in the condenser, so a heat pump cannot deliver **less**
-    than the electricity it draws. The comparison is strict because an
-    element-only hour lands exactly on 1.0, which is a real ratio; a window
-    below it cannot be published as that window's COP. The 30-day flag treats 1.0 as impossible for a *month* (every hour would
-    have to be element-only), which is why it uses ``<=`` where a window uses
-    ``<``. Measured on a live QE-6 on 2026-12-11: ``heatingenergy`` booked
-    0.5–1.4 kW while the compressor drew 1.2–1.5 kW; QN8 stayed closed and
-    BT10 remained below BT30, while the buffer *lost* 2.4 K over 6 h. Those
-    observations rule out using that night as evidence for a tank-flow
-    explanation, but they do not identify why the counter booked so little.
-    Publishing the booked ratio as a COP would state something the machine
-    cannot be doing, so the last valid figure is held.
+    than the electricity it draws. The comparison is strict because 1.0 is the
+    boundary itself (delivered heat equals electricity), not a machine limit:
+    below it is impossible, at it is possible. The 30-day flag treats 1.0 as
+    impossible for a *month* (every hour would have to be element-only), which
+    is why it uses ``<=`` where a window uses ``<``. Measured on a live QE-6 on
+    2026-12-11: ``heatingenergy`` booked 0.5–1.4 kW while the compressor drew
+    1.2–1.5 kW, and an element-only window booked 0.00 kWh for 2.5 kWh
+    delivered through the buffer and QN8. The counter meters the condenser path
+    and under-reads it in the cold regime; a tank-fed hour is not a low COP but
+    a window it cannot see. Publishing the booked ratio as a COP would state
+    something the machine cannot be doing, so the last valid figure is held.
     """
     value = finite(ratio)
     if value is None:
