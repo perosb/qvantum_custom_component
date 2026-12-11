@@ -53,6 +53,7 @@ from .efficiency import (
     cop_heating_window,
     cop_ratio,
     energy_delta,
+    heating_ratio_below_floor,
 )
 from .numeric import finite
 from .plant_analytics import dhw_heat_meter_power_w
@@ -450,6 +451,15 @@ class QvantumCalculationsMixin:
         across mode changes (a DHW charge must not blank the heating figure)
         and only a counter reset or restart clears it.
 
+        The published heating ratio must also stay above the compressor's
+        physical floor. The space-heating counter measures the circuit, so an
+        hour that sends the compressor's work through a buffer held above the
+        supply (the DHW-charged tank) books 0.5–1.5 of the electrical input —
+        a ratio a heat pump cannot produce. Such a window is reported with its
+        sums but never published: the last valid figure is held instead. A
+        low-but-possible ratio (1.0–1.7 with the buffer ≥ 5 K above the circuit)
+        publishes and carries the regime in its attributes.
+
         Space heating: only the electrical energy consumed while ``hp_status``
         is heating is divided into ``heatingenergy`` — the compressor/auxiliary
         counter is shared with DHW charging. The split per interval comes from
@@ -487,6 +497,17 @@ class QvantumCalculationsMixin:
         else:
             tank_temp = float(tank_temp)
 
+        # The buffer-to-circuit gap explains a low heating ratio without
+        # suppressing it; a transport that carries neither temperature keeps
+        # the previous behaviour (absence is not evidence).
+        supply_temp = values.get("bt11")
+        if isinstance(supply_temp, bool) or not isinstance(
+            supply_temp, (int, float)
+        ):
+            supply_temp = None
+        else:
+            supply_temp = float(supply_temp)
+
         now = dt_util.utcnow()
         previous = self._last_cop_energies
         self._last_cop_energies = current
@@ -505,6 +526,7 @@ class QvantumCalculationsMixin:
             dhw_demand,
             aux_demand,
             aux_dhw_demand,
+            supply_temp,
         )
 
         if previous is None:
@@ -553,9 +575,11 @@ class QvantumCalculationsMixin:
         interval_thermal: list[float] = []
         interval_electrical: list[float] = []
         interval_heating_seconds: list[float] = []
+        interval_buffer_above: list[float | None] = []
         for (
             before_ts,
             before,
+            _,
             _,
             _,
             _,
@@ -565,10 +589,11 @@ class QvantumCalculationsMixin:
             after_ts,
             after,
             mode,
-            _,
+            interval_tank,
             interval_dhw_demand,
             interval_aux_demand,
             interval_aux_dhw_demand,
+            interval_supply,
         ) in pairwise(history):
             interval_heating, interval_dhw, interval_dhw_compressor, u = (
                 _split_electrical_input(
@@ -593,6 +618,14 @@ class QvantumCalculationsMixin:
                 interval_thermal.append(0.0)
                 interval_heating_seconds.append(0.0)
             interval_electrical.append(interval_heating)
+            # The gap is read at the interval's end, like the mode and the
+            # demand flags; ``cop_heating_window`` weights it by heating
+            # seconds, so a charge interval cannot pull the mean.
+            interval_buffer_above.append(
+                None
+                if interval_tank is None or interval_supply is None
+                else interval_tank - interval_supply
+            )
             if after is current:
                 # The window is re-walked on every poll, so an interval inside
                 # the hour would be counted again each time; only the one this
@@ -615,6 +648,7 @@ class QvantumCalculationsMixin:
             interval_thermal,
             interval_electrical,
             interval_heating_seconds,
+            interval_buffer_above_circuit=interval_buffer_above,
         )
         # Captured before the slot moves: the two sums are what say whether
         # this poll brought evidence the last one did not.
@@ -624,7 +658,12 @@ class QvantumCalculationsMixin:
         self._cop_heating_window = window
         if window is not None and window.meets_floors:
             heating_ratio = cop_ratio(window.thermal_kwh, window.electrical_kwh)
-            if heating_ratio is not None:
+            # A ratio below the compressor's physical floor states something
+            # the machine cannot be doing — the counter missed part of the
+            # output — so the window is reported above and the last valid
+            # figure held.
+            below_floor = heating_ratio_below_floor(heating_ratio)
+            if heating_ratio is not None and below_floor is not True:
                 self._cop_last["cop_heating"] = heating_ratio
                 # The timestamp says when this figure was computed *from new
                 # evidence*, so a window whose sums did not move must not move
