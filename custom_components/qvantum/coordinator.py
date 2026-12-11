@@ -76,7 +76,7 @@ from .const import (
     default_metric_creates_entity,
     nearest_tap_water_capacity_level,
 )
-from .efficiency import CopHeatingWindow
+from .efficiency import CopHeatingWindow, heating_ratio_below_floor
 from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 
@@ -628,6 +628,12 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         legacy shared ``updated_at`` is used as a fallback. The sensor exposes
         the age so a held value can be told apart from a fresh one. Errors are
         swallowed so a bad store file never blocks setup.
+
+        One exception: a ``cop_heating`` below the compressor's physical floor
+        is dropped rather than restored. A store written by a build that still
+        published sub-floor ratios would otherwise carry an impossible figure
+        across the upgrade and keep showing it, because the floor gate only
+        guards windows computed after it was added.
         """
         try:
             data = await self._cop_store.async_load()
@@ -644,6 +650,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         for key in _COP_KEYS:
             value = self._coerce_store_number(data.get(key), positive=True)
             if value is None:
+                continue
+            if key == "cop_heating" and heating_ratio_below_floor(value) is True:
                 continue
             self._cop_last[key] = value
             updated_at = (

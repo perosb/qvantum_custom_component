@@ -57,9 +57,12 @@ fixed factor.
 
 A compressor cannot deliver less heat than the electricity it draws, so a
 booked heating ratio below 1.0 is never published: `cop_heating` holds its last
-valid figure and the window reports its own sums beside it (`ratio`,
-`window_thermal_kwh`, `window_electrical_kwh`, `heating_window_ratio` in the
-dump). Exactly 1.0 is the boundary itself and does publish. A low-but-possible
+valid figure and the window reports its own sums beside it — `ratio`,
+`window_thermal_kwh`, `window_electrical_kwh` and `heating_window_ratio` in the
+dump. The held figure is persisted, and a stored `cop_heating` below the floor
+is **discarded at restore** rather than republished — otherwise an upgrade from
+a build that still published sub-1.0 ratios would carry the old figure
+forward. Exactly 1.0 is the boundary itself and does publish. A low-but-possible
 figure — 1.0–1.7 with the buffer ≥ 5 K above the circuit — publishes and carries
 `low_ratio_note: buffer_above_circuit` and the measured
 `buffer_above_circuit_k`. That note records the measured temperature regime

@@ -2590,6 +2590,37 @@ class TestCopPersistence:
         assert coordinator.cop_last_updated("cop_heating") == old
 
     @pytest.mark.asyncio
+    async def test_restore_drops_a_sub_floor_heating_snapshot(self):
+        """A snapshot an older build published below the floor must not return.
+
+        Measured on the live install 2026-12-11: after upgrading to a build
+        with the floor gate, the sensor still showed 0.556, because the value
+        was restored from storage where the older build had written it and the
+        gate only guards windows computed after the upgrade.
+        """
+        coordinator = self._make_coordinator()
+        stored = {
+            "cop_heating": 0.5556,
+            "cop_heating_updated_at": dt_util.utcnow().isoformat(),
+            "cop_dhw": 1.7,
+        }
+        with patch.object(coordinator._cop_store, "async_load", return_value=stored):
+            await coordinator.async_restore_cop_state()
+
+        assert coordinator._cop_last == {"cop_dhw": 1.7}
+        assert "cop_heating" not in coordinator._cop_last_times
+
+    @pytest.mark.asyncio
+    async def test_restore_keeps_a_boundary_heating_snapshot(self):
+        """Exactly 1.0 is the boundary, not below it, so it is restored."""
+        coordinator = self._make_coordinator()
+        stored = {"cop_heating": 1.0}
+        with patch.object(coordinator._cop_store, "async_load", return_value=stored):
+            await coordinator.async_restore_cop_state()
+
+        assert coordinator._cop_last == {"cop_heating": 1.0}
+
+    @pytest.mark.asyncio
     async def test_restore_legacy_shared_timestamp(self):
         """A pre-per-figure snapshot uses its shared timestamp for both."""
         coordinator = self._make_coordinator()
