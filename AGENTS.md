@@ -689,9 +689,10 @@ review has to catch:
   interval that clears the demand is not booked (closing publish uses
   `charge.last_tank`), and element-only evidence checks the **compressor**
   counter delta, or a defrost reads as element heat.
-- `heatingenergy` meters the **condenser path**, not the house: element heat
-  that enters the buffer and leaves through QN8 books nothing, and the counter
-  under-reads its own path in the cold regime. The error is
+- `heatingenergy` meters the **condenser-to-circuit path**, not the house: a
+  tank charge books nothing by design (the condenser heats the buffer), element
+  heat that enters the buffer and leaves through QN8 books nothing, and the
+  counter under-reads its own path in the cold regime. The error is
   regime-dependent, so `heatingpower` must never be "corrected" with a fixed
   factor. A `cop_heating` **below** `IMPLIED_COMPRESSOR_COP_FLOOR` is **never
   published**: a compressor cannot deliver less heat than it draws. Hold the

@@ -28,9 +28,11 @@ draw); the heating circuit carries temperatures (BT10/BT11/BT12) but no water
 flow, so there is no `flow × ΔT` for space heating and `heatingenergy`
 (input 99/100) is the only thermal measurement the hardware offers.
 
-**And it meters the condenser path, not the house.** The counter is the pump's
-own accounting of the heat crossing the condenser (`bt10 − bt13`); heat that
-enters the heating circuit *after* the condenser is invisible to it. The
+**And it meters the condenser-to-circuit path, not the house.** The counter is
+the pump's own accounting of the heat the condenser delivers **to the heating
+circuit**; a tank charge, where the condenser heats the buffer instead, stays
+near zero by design, and heat that enters the circuit *after* that point is
+invisible to it. The
 element-only test on 2026-12-11 measured that directly: with the pump in
 Addition only and the compressor stopped for the whole window, the element put
 0.5 kWh into the buffer and the buffer released 2.03 kWh through QN8 while BT11
@@ -268,7 +270,7 @@ what would make it two points rather than one.
 the tank at circuit temperature. In the cold regime the same counter books
 0.4–0.5× the house's heat (2026-12-11 overnight), and a window whose heat comes
 from the element through the buffer books nothing at all — the counter meters
-the condenser path (see *Power*). Read the table as the best case, not the
+the condenser-to-circuit path (see *Power*). Read the table as the best case, not the
 scale factor.
 
 **How a window has to be cut** if this is repeated. It opens when the tank
