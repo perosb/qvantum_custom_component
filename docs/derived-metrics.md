@@ -28,34 +28,44 @@ draw); the heating circuit carries temperatures (BT10/BT11/BT12) but no water
 flow, so there is no `flow × ΔT` for space heating and `heatingenergy`
 (input 99/100) is the only thermal measurement the hardware offers.
 
-**And it meters only the space-heating counter, in heating-labelled intervals.**
-During DHW-labelled charging intervals, the energy used to lift the buffer does
-not enter this ratio: both that electrical input and any heat booked outside
-`heatingenergy` are excluded by attribution. The measured consequence in a
-hot-buffer regime is a booked under-read relative to the compressor, not a
-machine at COP 1.0: on a live QE-6 the hours the buffer sat at 61.7 °C with the
-circuit at 38.3 °C gave booked ratios of 0.5–1.7, while the hours at circuit
-temperature gave 3.1–4.1. Repeated 2026-12-11, when the buffer held 56–58 °C
-against a 34–41 °C supply: `heatingenergy` advanced 7.8 kWh over eight heating
-hours (22:00–06:00) while `compressorenergy` advanced 10.0 kWh — a booked
-ratio of 0.78 — and the buffer **lost** 2.4 K between 22:00 and 04:00. That
-night QN8 stayed closed and BT10 remained well below BT30, so it does not
-establish that the missing booked heat took a tank path; the cause of the
-counter shortfall remains unresolved. The air side over the same hours
-(BT14 − BT15 ≈ 32 K, median, ~190 m³/h) is about 2 kW, which puts the physical
-output near 3.3 kW.
+**And it meters the condenser-to-circuit path, not the house.** The counter is
+the pump's own accounting of the heat the condenser delivers **to the heating
+circuit**; a tank charge, where the condenser heats the buffer instead, stays
+near zero by design, and heat that enters the circuit *after* that point is
+invisible to it. The
+element-only test on 2026-12-11 measured that directly: with the pump in
+Addition only and the compressor stopped for the whole window, the element put
+0.5 kWh into the buffer and the buffer released 2.03 kWh through QN8 while BT11
+held 38.7 °C against a 38.9 °C target — roughly 2.5 kWh reached the house over
+47 minutes — and `heatingenergy` advanced **0.00 kWh**. The condenser pair read
+0.5 K across the window while the circuit read 8.2 K (`bt11 − bt13`): the heat
+entered after the meter. A tank-fed or element-only hour is therefore not a low
+COP — it is a window the counter cannot see at all.
+
+The same pair also under-reads the heat it *does* see, in the cold regime.
+Overnight 2026-12-11, with the compressor heating the house and QN8 closed, the
+counter advanced 7.8 kWh over eight hours (22:00–06:00) while `compressorenergy`
+advanced 10.0 kWh — a booked ratio of 0.78 — and the buffer **lost** 2.4 K, so
+the shortfall was not stored. The house's own load from the fitted envelope
+(`heat_loss_w_per_k` 86.9 W/K × 26 K) is about 2.3 kW, which puts the booked
+figure near **0.4–0.5×** the house's heat at −5 °C. The same counter gave
+0.5–1.7 with the buffer at 61.7 °C against a 38.3 °C circuit, and 3.1–4.1 with
+the buffer at circuit temperature. The 30-day SCOP still lands at a plausible
+2.22 (2.48 over 90 days), so the error is **regime-dependent** — worse at
+−5 °C than over a month — and `heatingpower` must never be "corrected" with a
+fixed factor.
 
 A compressor cannot deliver less heat than the electricity it draws, so a
 booked heating ratio below 1.0 is never published: `cop_heating` holds its last
 valid figure and the window reports its own sums beside it (`ratio`,
 `window_thermal_kwh`, `window_electrical_kwh`, `heating_window_ratio` in the
-dump). Exactly 1.0 is an element-only hour and does publish. A low-but-possible
+dump). Exactly 1.0 is the boundary itself and does publish. A low-but-possible
 figure — 1.0–1.7 with the buffer ≥ 5 K above the circuit — publishes and carries
 `low_ratio_note: buffer_above_circuit` and the measured
 `buffer_above_circuit_k`. That note records the measured temperature regime
 associated with low booked ratios; it does not prove a flow path. Read
 `cop_heating` as the space-heating counter's booked heat per kWh drawn in
-heating-labelled intervals, never as the heat pump's COP.
+heating-labelled intervals, never as the house's heat or the heat pump's COP.
 
 That counter advances in 0.1 kWh steps, so `heatingpower` is the **average since
 the previous step, held until the next one**: measured on a live installation
@@ -255,6 +265,13 @@ counter steps 0.1 kWh at a time, so the derived power swings between 0.4 and
 end: a 62 °C charge forces condensing near 65 °C, whereas space heating runs at
 35–40 °C supply and scores higher (2.27–2.75 measured). A cold-weather repeat is
 what would make it two points rather than one.
+
+**The 81–88 % does not generalise.** Those windows were compressor heating with
+the tank at circuit temperature. In the cold regime the same counter books
+0.4–0.5× the house's heat (2026-12-11 overnight), and a window whose heat comes
+from the element through the buffer books nothing at all — the counter meters
+the condenser-to-circuit path (see *Power*). Read the table as the best case, not the
+scale factor.
 
 **How a window has to be cut** if this is repeated. It opens when the tank
 bottoms out, not when the draw counter's last step arrives — the tank keeps

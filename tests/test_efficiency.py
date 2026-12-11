@@ -290,8 +290,8 @@ class TestHeatingRatioBelowFloor:
         assert heating_ratio_below_floor(0.4667) is True
         assert heating_ratio_below_floor(IMPLIED_COMPRESSOR_COP_FLOOR - 1e-6) is True
 
-    def test_an_element_only_hour_lands_on_the_floor_and_publishes(self):
-        """Strict comparison: exactly 1.0 is a resistive hour, not an artefact."""
+    def test_exactly_one_is_the_boundary_not_below_it(self):
+        """1.0 is heat equal to electricity: the edge, so it publishes."""
         assert heating_ratio_below_floor(1.0) is False
 
     def test_a_possible_ratio_is_not_flagged(self):
@@ -306,7 +306,7 @@ class TestHeatingRatioBelowFloor:
         """One physical floor; only the comparison differs, and the test says why."""
         assert implied_compressor_cop_flag(IMPLIED_COMPRESSOR_COP_FLOOR) == "low"
         # The flag calls exactly 1.0 impossible for a *month*; a one-to-three
-        # hour window can be element-only, so the window gate is strict.
+        # hour window can land exactly on the boundary, so its gate is strict.
         assert heating_ratio_below_floor(IMPLIED_COMPRESSOR_COP_FLOOR) is False
 
 
