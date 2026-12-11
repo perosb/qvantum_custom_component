@@ -342,7 +342,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # measurement, the mode and the demand flags decide which electrical
         # energy is heating, the tank temperature recovers DHW production, and
         # the supply temperature is the circuit side of the buffer/circuit gap
-        # that explains a low heating ratio.
+        # recorded beside a low heating ratio.
         self._cop_history: deque[
             tuple[
                 datetime,

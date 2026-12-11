@@ -242,7 +242,7 @@ class TestCopHeatingWindow:
         assert window.span_seconds == pytest.approx(COP_WINDOW_MAX_SECONDS * 3)
 
     def test_the_buffer_gap_is_a_heating_second_mean(self):
-        """The gap explains a low ratio only over the time the pump heated."""
+        """The recorded gap is weighted by heating time, not charge time."""
         window = cop_heating_window(
             [7200.0, 3600.0, 0.0],
             [2.0, 1.0],
@@ -311,9 +311,9 @@ class TestHeatingRatioBelowFloor:
 
 
 class TestCopHeatingLowNote:
-    """A low-but-possible ratio names its regime, without excusing itself."""
+    """A low-but-possible ratio records the measured hot-buffer regime."""
 
-    def test_a_hot_buffer_explains_a_low_ratio(self):
+    def test_a_hot_buffer_regime_is_labelled(self):
         assert (
             cop_heating_low_note(1.4, 18.0, True) == "buffer_above_circuit"
         )
@@ -735,9 +735,9 @@ class TestCalculateCop:
     def test_no_delivered_heat_holds_the_last_ratio(self):
         """Electrical input without a heat step must not publish a 0.
 
-        Measured on a live QE-6: an hour at a 61.7 °C buffer spent the
-        compressor's work on the tank while the delivered-heat counter stood
-        still, so the window held 0.3 kWh of electricity and 0.0 kWh of heat.
+        Measured on a live QE-6: an hour with a hot 61.7 °C buffer while the
+        delivered-heat counter stood still, so the window held 0.3 kWh of
+        electricity and 0.0 kWh of booked heat.
         The ratio is not a measurement there — the last good figure holds.
         """
         calculator = _Calculator()
@@ -757,16 +757,15 @@ class TestCalculateCop:
         assert window.thermal_kwh == pytest.approx(0.0)
 
     def test_a_low_measured_window_is_held_not_published(self):
-        """A ratio at the compressor's physical floor is a counter artefact.
+        """A booked ratio below the physical floor must not be published.
 
         Measured on the live QE-6 on 2026-12-11: the space-heating counter
-        booked 0.5–1.4 kW while the compressor drew 1.2–1.5 kW, because the
-        175 L buffer sat 15–23 K above the circuit and the heat reached the
-        house through it. The buffer *lost* 2.4 K over 6 h, so the energy was
-        delivered, not stored — a sub-1.0 ratio is the counter missing a path,
-        not a machine that destroys heat. The window is still reported with its
-        sums; the last valid figure is held instead of publishing an
-        impossible one.
+        booked 0.5–1.4 kW while the compressor drew 1.2–1.5 kW, with the buffer
+        15–23 K above the circuit. QN8 stayed closed and BT10 remained below
+        BT30, and the buffer *lost* 2.4 K over 6 h. Those facts do not identify
+        the counter shortfall's cause or support a tank-path explanation. The
+        window is still reported with its sums; the last valid figure is held
+        instead of publishing an impossible COP.
         """
         calculator = _Calculator()
         calculator._cop_last = {"cop_heating": 3.2}
