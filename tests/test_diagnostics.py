@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import deque
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -442,6 +442,42 @@ async def test_cop_diagnostics_names_the_low_buffer_regime(hass):
     cop = result["coordinator"]["cop"]
     assert cop["heating_below_physical_floor"] is False
     assert cop["heating_low_ratio_note"] == "buffer_above_circuit"
+    json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_cop_diagnostics_reports_the_restored_history(hass):
+    """A post-restart report has to show whether the window came back."""
+    coordinator = _coordinator()
+    base = datetime(2026, 10, 18, 8, 0, tzinfo=UTC)
+    counters = {
+        "heatingenergy": 100.0,
+        "dhwenergy": 50.0,
+        "compressorenergy": 40.0,
+        "additionalenergy": 10.0,
+    }
+    coordinator._cop_history = deque(
+        [
+            (base, counters, 3, 50.0, False, False, False, 40.0, True),
+            (
+                base + timedelta(seconds=120),
+                counters,
+                3,
+                50.0,
+                False,
+                False,
+                False,
+                40.0,
+                True,
+            ),
+        ]
+    )
+    runtime = _runtime(coordinator, maintenance=_maintenance())
+    result = await async_get_config_entry_diagnostics(hass, _entry(runtime))
+
+    cop = result["coordinator"]["cop"]
+    assert cop["heating_history_samples"] == 2
+    assert cop["heating_history_span_seconds"] == 120.0
     json.dumps(result)
 
 

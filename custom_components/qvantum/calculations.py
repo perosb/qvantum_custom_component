@@ -449,7 +449,8 @@ class QvantumCalculationsMixin:
         hour cannot clear that bound, because a lightly loaded pump would
         otherwise hold the last figure indefinitely. The last value is held
         across mode changes (a DHW charge must not blank the heating figure)
-        and only a counter reset or restart clears it.
+        and only a counter reset clears the window; a restart restores it from
+        the store, so the first poll recomputes the same figure.
 
         The published heating ratio must also stay above the compressor's
         physical floor. Ratios below 1 have been observed in a hot-buffer
