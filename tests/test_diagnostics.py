@@ -397,6 +397,55 @@ async def test_cop_diagnostics_reports_held_figures_and_the_open_charge(hass):
 
 
 @pytest.mark.asyncio
+async def test_cop_diagnostics_reports_the_floor_and_the_regime(hass):
+    """A dump without the window's own ratio cannot explain a held figure."""
+    coordinator = _coordinator()
+    coordinator._cop_last = {"cop_heating": 2.5}
+    coordinator._cop_heating_window = CopHeatingWindow(
+        start=0,
+        thermal_kwh=1.0,
+        electrical_kwh=1.5,
+        span_seconds=3600.0,
+        heating_seconds=3600.0,
+        meets_floors=True,
+        buffer_above_circuit_k=18.0,
+    )
+    runtime = _runtime(coordinator, maintenance=_maintenance())
+    result = await async_get_config_entry_diagnostics(hass, _entry(runtime))
+
+    cop = result["coordinator"]["cop"]
+    assert cop["heating"] == 2.5
+    assert cop["heating_window_ratio"] == pytest.approx(0.667, abs=1e-3)
+    assert cop["heating_below_physical_floor"] is True
+    assert cop["heating_low_ratio_note"] is None
+    assert cop["heating_window_buffer_above_circuit_k"] == 18.0
+    json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_cop_diagnostics_names_the_low_buffer_regime(hass):
+    """1.4 at an 18 K gap is published, and the dump names why it is low."""
+    coordinator = _coordinator()
+    coordinator._cop_last = {"cop_heating": 1.4}
+    coordinator._cop_heating_window = CopHeatingWindow(
+        start=0,
+        thermal_kwh=1.4,
+        electrical_kwh=1.0,
+        span_seconds=3600.0,
+        heating_seconds=3600.0,
+        meets_floors=True,
+        buffer_above_circuit_k=18.0,
+    )
+    runtime = _runtime(coordinator, maintenance=_maintenance())
+    result = await async_get_config_entry_diagnostics(hass, _entry(runtime))
+
+    cop = result["coordinator"]["cop"]
+    assert cop["heating_below_physical_floor"] is False
+    assert cop["heating_low_ratio_note"] == "buffer_above_circuit"
+    json.dumps(result)
+
+
+@pytest.mark.asyncio
 async def test_cop_diagnostics_reports_the_dhw_meter_window(hass):
     """The meter warning is only checkable if its two totals travel with it."""
     coordinator = _coordinator()

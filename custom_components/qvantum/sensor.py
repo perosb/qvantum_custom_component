@@ -48,7 +48,13 @@ from .curve_coordinator import (
     QvantumCurveCoordinator,
 )
 from .dhw_loss import REFERENCE_DELTA_K
-from .efficiency import COP_WINDOW_SECONDS, CopHeatingWindow
+from .efficiency import (
+    COP_WINDOW_SECONDS,
+    CopHeatingWindow,
+    cop_heating_low_note,
+    cop_ratio,
+    heating_ratio_below_floor,
+)
 from .efficiency_coordinator import (
     CYCLING_WINDOW_DAYS,
     SCOP_WINDOW_DAYS,
@@ -866,6 +872,32 @@ class QvantumCopSensor(QvantumBaseSensorEntity):
                 attributes["window_heating_seconds"] = round(
                     window.heating_seconds
                 )
+                # The window's own ratio, so a held figure can be checked
+                # against the evidence that just failed to replace it.
+                window_ratio = cop_ratio(
+                    window.thermal_kwh, window.electrical_kwh
+                )
+                if window_ratio is not None:
+                    attributes["ratio"] = round(window_ratio, 3)
+                    # Only a window that cleared the floors is evidence about
+                    # the machine: below them the ratio is quantisation noise.
+                    if window.meets_floors and heating_ratio_below_floor(
+                        window_ratio
+                    ):
+                        attributes["below_physical_floor"] = True
+                if window.buffer_above_circuit_k is not None:
+                    attributes["buffer_above_circuit_k"] = (
+                        window.buffer_above_circuit_k
+                    )
+                # A low-but-possible figure names its regime; the floor band
+                # does not publish, so it is never labelled.
+                note = cop_heating_low_note(
+                    window_ratio,
+                    window.buffer_above_circuit_k,
+                    window.meets_floors,
+                )
+                if note is not None:
+                    attributes["low_ratio_note"] = note
         attributes["hp_status"] = self._values.get("hp_status")
         # The value is held across idle periods and restarts, so expose when it
         # was last computed; a held value is not a current measurement.

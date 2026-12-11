@@ -74,16 +74,32 @@ COP_MIN_HEATING_ELECTRICAL_KWH = 1.0
 #: a night hour at a 61.7 °C buffer, where the compressor's work went into the
 #: tank and the delivered-heat counter stood still.
 #:
-#: The floor is a quantisation bound, not a quality judgement: a genuinely poor
-#: hour is a measurement. The same night produced 1.4 kWh of heat from 3.0 kWh
-#: of electricity — a measured 0.47 — and that publishes, because a 70 K lift
-#: into a 61.7 °C buffer with the evaporator at −7.5 °C is exactly the regime
-#: the sensor exists to show. What does not publish is the thinnest form of it
-#: (0.7 kWh from 1.5 kWh): at a 0.7 kWh denominator the heat counter's own step
-#: is 14 % of the figure. Defrost is *not* part of the explanation — the same
-#: window ran 15 defrosts at 8 % duty, spread evenly across the hours that
-#: scored 3.1–4.1 as well.
+#: The floor is a quantisation bound, not a quality judgement. What does not
+#: publish at all is a window below the compressor's physical floor
+#: (:data:`IMPLIED_COMPRESSOR_COP_FLOOR`): a heat pump cannot deliver less heat
+#: than it draws, so a sub-1.0 hour is the space-heating counter missing the
+#: path through a hot buffer, not a poor machine (an element-only hour lands
+#: exactly on 1.0 and still publishes). Measured on a live QE-6 2026-12-11: the
+#: counter booked 0.5–1.4 kW while the compressor drew 1.2–1.5 kW, and the
+#: buffer *lost* 2.4 K over 6 h — the energy was delivered, not stored. The
+#: window is held and reported, never published as a COP. A low-but-possible
+#: ratio (1.0–1.7 with the buffer ≥ 5 K above the circuit) publishes and carries
+#: its regime in the sensor attributes. Defrost is *not* part of the
+#: explanation — the same window ran 15 defrosts at 8 % duty, spread evenly
+#: across the hours that scored 3.1–4.1 as well.
 COP_MIN_THERMAL_KWH = 1.0
+
+#: The band a low-but-possible heating ratio is explained in, and the
+#: buffer-to-circuit gap that explains it. ``cop_heating`` divides the
+#: space-heating counter by the heating-mode electrical input, so it meters the
+#: circuit: when the buffer sits above the supply, part of the compressor's work
+#: reaches the house through the tank and the counter books only the direct
+#: path. Measured on a live QE-6: 0.5–1.7 while the buffer sat 15–23 K above the
+#: circuit, 3.1–4.1 when it sat at circuit temperature. Below the gap bound a
+#: low ratio is the machine's own performance, not an attribution artefact, and
+#: must not be labelled as one.
+COP_HEATING_LOW_NOTE_MAX = 1.7
+COP_HEATING_LOW_NOTE_MIN_GAP_K = 5.0
 
 
 def energy_delta(previous: object, current: object) -> float | None:
@@ -146,6 +162,12 @@ class CopHeatingWindow:
     span_seconds: float
     heating_seconds: float
     meets_floors: bool
+    #: Heating-second-weighted mean of ``bt30 − bt11`` over the window's
+    #: heating intervals, in kelvin. ``None`` when the payload carried neither
+    #: temperature in a heating interval, or the window held no heating time.
+    #: A buffer above the circuit is the regime the space-heating counter cannot
+    #: see: it explains a low-but-possible ratio without suppressing it.
+    buffer_above_circuit_k: float | None = None
 
 
 def cop_heating_window(
@@ -154,6 +176,7 @@ def cop_heating_window(
     interval_electrical: Sequence[float],
     interval_heating: Sequence[float] | None = None,
     *,
+    interval_buffer_above_circuit: Sequence[float | None] | None = None,
     window_seconds: float = COP_WINDOW_SECONDS,
     max_window_seconds: float = COP_WINDOW_MAX_SECONDS,
     min_electrical_kwh: float = COP_MIN_HEATING_ELECTRICAL_KWH,
@@ -165,9 +188,14 @@ def cop_heating_window(
     ``interval_thermal[i]`` and ``interval_electrical[i]`` are the delivered
     and consumed kWh between sample ``i`` and ``i + 1``;
     ``interval_heating[i]`` is the seconds that interval spent in heating mode
-    (every interval, when the caller does not split it). The result is the
-    **shortest** window that clears both floors: one hour when an hour can, and
-    longer — up to ``max_window_seconds`` — when the compressor ran so lightly
+    (every interval, when the caller does not split it);
+    ``interval_buffer_above_circuit[i]`` is the buffer-to-circuit gap
+    (``bt30 − bt11``) in kelvin over the same interval, or ``None`` where a
+    transport does not carry both temperatures. The window reports that gap's
+    heating-second-weighted mean so a low ratio can name its regime.
+
+    The result is the **shortest** window that clears both floors: one hour when
+    an hour can, and longer — up to ``max_window_seconds`` — when the compressor ran so lightly
     that an hour held less than ``min_electrical_kwh``. A healthy hour is
     therefore priced exactly as before, and the window never grows further than
     the floors require.
@@ -190,6 +218,10 @@ def cop_heating_window(
         return None
     if len(interval_electrical) != len(ages) - 1:
         return None
+    if interval_buffer_above_circuit is not None and (
+        len(interval_buffer_above_circuit) != len(ages) - 1
+    ):
+        return None
     if len(ages) < 2:
         return None
 
@@ -206,10 +238,24 @@ def cop_heating_window(
     thermal = [0.0] * len(ages)
     electrical = [0.0] * len(ages)
     heating = [0.0] * len(ages)
+    gap_weighted = [0.0] * len(ages)
+    gap_seconds = [0.0] * len(ages)
     for index in range(len(ages) - 2, -1, -1):
         thermal[index] = thermal[index + 1] + interval_thermal[index]
         electrical[index] = electrical[index + 1] + interval_electrical[index]
         heating[index] = heating[index + 1] + interval_heating[index]
+        gap_weighted[index] = gap_weighted[index + 1]
+        gap_seconds[index] = gap_seconds[index + 1]
+        gap = (
+            None
+            if interval_buffer_above_circuit is None
+            else finite(interval_buffer_above_circuit[index])
+        )
+        # Weighted by heating seconds only: the gap of an interval the pump
+        # spent charging the tank says nothing about the heat the circuit got.
+        if gap is not None and interval_heating[index] > 0:
+            gap_weighted[index] += gap * interval_heating[index]
+            gap_seconds[index] += interval_heating[index]
 
     def window_at(start: int, *, meets_floors: bool) -> CopHeatingWindow:
         return CopHeatingWindow(
@@ -222,6 +268,11 @@ def cop_heating_window(
             span_seconds=round(ages[start], 3),
             heating_seconds=round(heating[start], 3),
             meets_floors=meets_floors,
+            buffer_above_circuit_k=(
+                round(gap_weighted[start] / gap_seconds[start], 1)
+                if gap_seconds[start] > 0
+                else None
+            ),
         )
 
     for start in range(hour_start, oldest_start - 1, -1):
@@ -387,6 +438,60 @@ def implied_compressor_cop_flag(value: object) -> str | None:
     if implied >= IMPLIED_COMPRESSOR_COP_CEILING:
         return "high"
     return None
+
+
+def heating_ratio_below_floor(ratio: object) -> bool | None:
+    """True when a heating ratio is at the compressor's physical floor.
+
+    The floor is the same identity the 30-day flag uses: every kWh of compressor
+    input becomes heat in the condenser, so a heat pump cannot deliver **less**
+    than the electricity it draws. The comparison is strict because an
+    element-only hour lands exactly on 1.0, which is a real ratio; a window
+    below it is not a poor machine but a window the counter did not measure.
+    The 30-day flag treats 1.0 as impossible for a *month* (every hour would
+    have to be element-only), which is why it uses ``<=`` where a window uses
+    ``<``. Measured on a live QE-6 on 2026-12-11: ``heatingenergy`` booked
+    0.5–1.4 kW while the compressor drew 1.2–1.5 kW, because the 175 L buffer
+    sat 15–23 K above the circuit and the heat reached the house through it;
+    the buffer *lost* 2.4 K over 6 h, so the energy was delivered, not stored.
+    Publishing that ratio as a COP states something the machine cannot be
+    doing, so the last valid figure is held.
+    """
+    value = finite(ratio)
+    if value is None:
+        return None
+    return value < IMPLIED_COMPRESSOR_COP_FLOOR
+
+
+def cop_heating_low_note(
+    ratio: object,
+    buffer_above_circuit_k: object,
+    meets_floors: bool,
+) -> str | None:
+    """Why a published heating ratio is low although it is possible.
+
+    ``cop_heating`` divides the space-heating counter by the heating-mode
+    electrical input, so it meters the circuit: when the buffer sits above the
+    supply, part of the compressor's work reaches the house through the tank and
+    the counter books only the direct path. The ratio is then a **lower bound**,
+    not a fault — measured 0.5–1.7 at a 15–23 K gap, against 3.1–4.1 with the
+    buffer at circuit temperature. The note names that regime only when the gap
+    explains it: under the bound a low ratio is the machine's own performance,
+    and mislabelling it would be worse than saying nothing. A window short of
+    its quantisation floors is not evidence about the machine at all, so it
+    carries no note either.
+    """
+    if not meets_floors:
+        return None
+    value = finite(ratio)
+    gap = finite(buffer_above_circuit_k)
+    if value is None or gap is None:
+        return None
+    if value <= IMPLIED_COMPRESSOR_COP_FLOOR or value > COP_HEATING_LOW_NOTE_MAX:
+        return None
+    if gap < COP_HEATING_LOW_NOTE_MIN_GAP_K:
+        return None
+    return "buffer_above_circuit"
 
 
 def scop_for_grade(scop_total: object, implied_flag: object) -> float | None:

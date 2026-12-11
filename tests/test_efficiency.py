@@ -24,15 +24,20 @@ from custom_components.qvantum.const import (
     HP_STATUS_IDLE,
 )
 from custom_components.qvantum.efficiency import (
+    COP_HEATING_LOW_NOTE_MAX,
+    COP_HEATING_LOW_NOTE_MIN_GAP_K,
     COP_WINDOW_MAX_SECONDS,
     COP_WINDOW_SECONDS,
     IMPLIED_COMPRESSOR_COP_CEILING,
+    IMPLIED_COMPRESSOR_COP_FLOOR,
     aux_heat_share,
     cap_dhw_ratio,
+    cop_heating_low_note,
     cop_heating_window,
     cop_ratio,
     counter_stalled_while_running,
     energy_delta,
+    heating_ratio_below_floor,
     implied_compressor_cop,
     implied_compressor_cop_flag,
     scop_for_grade,
@@ -54,6 +59,7 @@ class _Calculator(QvantumCalculationsMixin):
                 bool,
                 bool,
                 bool,
+                float | None,
             ]
         ] = deque()
         self._cop_last: dict[str, float | None] = {}
@@ -214,6 +220,15 @@ class TestCopHeatingWindow:
         assert cop_heating_window([10.0, 0.0], [1.0], []) is None
         assert cop_heating_window([10.0, 0.0], [], [1.0]) is None
         assert cop_heating_window([10.0, 0.0], [1.0], [1.0], [1.0, 0.0]) is None
+        assert (
+            cop_heating_window(
+                [10.0, 0.0],
+                [1.0],
+                [1.0],
+                interval_buffer_above_circuit=[5.0, 4.0],
+            )
+            is None
+        )
 
     def test_a_long_poll_keeps_its_baseline(self):
         """A gap longer than the maximum is still one measured interval."""
@@ -225,6 +240,104 @@ class TestCopHeatingWindow:
         assert window.start == 0
         assert window.meets_floors is True
         assert window.span_seconds == pytest.approx(COP_WINDOW_MAX_SECONDS * 3)
+
+    def test_the_buffer_gap_is_a_heating_second_mean(self):
+        """The gap explains a low ratio only over the time the pump heated."""
+        window = cop_heating_window(
+            [7200.0, 3600.0, 0.0],
+            [2.0, 1.0],
+            [0.5, 0.5],
+            [3600.0, 1800.0],
+            interval_buffer_above_circuit=[20.0, 4.0],
+        )
+
+        assert window is not None
+        assert window.buffer_above_circuit_k == pytest.approx(
+            (20.0 * 3600.0 + 4.0 * 1800.0) / 5400.0, abs=0.1
+        )
+
+    def test_a_charge_interval_does_not_pull_the_buffer_gap(self):
+        """A hot tank during a charge is not the gap the heating figure saw."""
+        window = cop_heating_window(
+            [7200.0, 3600.0, 0.0],
+            [2.5, 0.0],
+            [1.0, 0.0],
+            [3600.0, 0.0],
+            interval_buffer_above_circuit=[20.0, 40.0],
+        )
+
+        assert window is not None
+        assert window.buffer_above_circuit_k == pytest.approx(20.0)
+
+    def test_a_missing_gap_is_not_invented(self):
+        """A transport without bt30/bt11 keeps today's behaviour."""
+        window = cop_heating_window(
+            [3600.0, 1800.0, 0.0],
+            [2.0, 1.0],
+            [0.5, 0.5],
+            interval_buffer_above_circuit=[None, None],
+        )
+        no_list = cop_heating_window([3600.0, 1800.0, 0.0], [2.0, 1.0], [0.5, 0.5])
+
+        assert window is not None and window.buffer_above_circuit_k is None
+        assert no_list is not None and no_list.buffer_above_circuit_k is None
+
+
+class TestHeatingRatioBelowFloor:
+    """One physical bound, shared with the 30-day flag."""
+
+    def test_below_the_floor_is_not_a_cop(self):
+        assert heating_ratio_below_floor(0.4667) is True
+        assert heating_ratio_below_floor(IMPLIED_COMPRESSOR_COP_FLOOR - 1e-6) is True
+
+    def test_an_element_only_hour_lands_on_the_floor_and_publishes(self):
+        """Strict comparison: exactly 1.0 is a resistive hour, not an artefact."""
+        assert heating_ratio_below_floor(1.0) is False
+
+    def test_a_possible_ratio_is_not_flagged(self):
+        assert heating_ratio_below_floor(1.08) is False
+        assert heating_ratio_below_floor(3.2) is False
+
+    def test_missing_input_is_none(self):
+        assert heating_ratio_below_floor(None) is None
+        assert heating_ratio_below_floor("x") is None
+
+    def test_the_bound_is_the_same_one_the_30_day_flag_uses(self):
+        """One physical floor; only the comparison differs, and the test says why."""
+        assert implied_compressor_cop_flag(IMPLIED_COMPRESSOR_COP_FLOOR) == "low"
+        # The flag calls exactly 1.0 impossible for a *month*; a one-to-three
+        # hour window can be element-only, so the window gate is strict.
+        assert heating_ratio_below_floor(IMPLIED_COMPRESSOR_COP_FLOOR) is False
+
+
+class TestCopHeatingLowNote:
+    """A low-but-possible ratio names its regime, without excusing itself."""
+
+    def test_a_hot_buffer_explains_a_low_ratio(self):
+        assert (
+            cop_heating_low_note(1.4, 18.0, True) == "buffer_above_circuit"
+        )
+        assert cop_heating_low_note(1.7, 5.0, True) == "buffer_above_circuit"
+
+    def test_a_normal_ratio_needs_no_note(self):
+        assert cop_heating_low_note(2.0, 18.0, True) is None
+        assert cop_heating_low_note(1.71, 18.0, True) is None
+
+    def test_a_small_gap_is_the_machine_not_the_attribution(self):
+        """Under the bound a low ratio is real and must not be mislabelled."""
+        assert cop_heating_low_note(1.4, 3.0, True) is None
+        assert cop_heating_low_note(1.4, None, True) is None
+
+    def test_a_below_floor_ratio_is_never_labelled(self):
+        assert cop_heating_low_note(0.6, 18.0, True) is None
+
+    def test_a_thin_window_is_not_evidence_about_the_machine(self):
+        assert cop_heating_low_note(1.4, 18.0, False) is None
+
+    def test_the_constants_keep_the_measured_band(self):
+        """The band is the measured one: 0.5–1.7 at a 15–23 K gap."""
+        assert COP_HEATING_LOW_NOTE_MAX == 1.7
+        assert COP_HEATING_LOW_NOTE_MIN_GAP_K == 5.0
 
 
 class TestAuxHeatShare:
@@ -643,24 +756,77 @@ class TestCalculateCop:
         assert window.electrical_kwh == pytest.approx(0.3)
         assert window.thermal_kwh == pytest.approx(0.0)
 
-    def test_low_but_real_heat_still_publishes(self):
-        """A genuinely poor hour is a measurement and must not be hidden.
+    def test_a_low_measured_window_is_held_not_published(self):
+        """A ratio at the compressor's physical floor is a counter artefact.
 
-        The same night gave 0.7 kWh of delivered heat from 1.5 kWh of
-        electricity: a 70 K lift into a 61.7 °C buffer with the evaporator at
-        -7.5 °C. Suppressing that would hide the one figure the sensor exists to
-        show. Defrost does not explain it - the same 8 % duty ran through the
-        hours that scored 3.1-4.1.
+        Measured on the live QE-6 on 2026-12-11: the space-heating counter
+        booked 0.5–1.4 kW while the compressor drew 1.2–1.5 kW, because the
+        175 L buffer sat 15–23 K above the circuit and the heat reached the
+        house through it. The buffer *lost* 2.4 K over 6 h, so the energy was
+        delivered, not stored — a sub-1.0 ratio is the counter missing a path,
+        not a machine that destroys heat. The window is still reported with its
+        sums; the last valid figure is held instead of publishing an
+        impossible one.
         """
         calculator = _Calculator()
+        calculator._cop_last = {"cop_heating": 3.2}
         calculator._calculate_cop(_values())
-        # The same ratio over a window that clears both length floors: 1.4 kWh
-        # of heat from 3.0 kWh of electricity.
+        # 1.4 kWh of heat from 3.0 kWh of electricity: 0.4667, the same shape
+        # the old code published, over a window that clears both floors.
         values = _values(heatingenergy=101.4, compressorenergy=43.0)
 
         calculator._calculate_cop(values)
 
-        assert values["cop_heating"] == pytest.approx(0.4667, abs=1e-3)
+        assert values["cop_heating"] == 3.2
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.meets_floors is True
+        assert window.thermal_kwh == pytest.approx(1.4)
+        assert window.electrical_kwh == pytest.approx(3.0)
+
+    def test_the_physical_floor_gates_only_the_heating_ratio(self):
+        """A DHW charge with no compressor work is capped, not withheld."""
+        calculator = _Calculator()
+        calculator._cop_last = {"cop_heating": 2.5}
+        calculator._calculate_cop(_values())
+
+        # The element alone charges the tank: cop_dhw is capped at 1.0 by its
+        # own rule, and the heating figure is untouched by this gate.
+        values = _values(
+            hp_status=HP_STATUS_IDLE,
+            dhwdemand=1,
+            additionalenergy=10.4,
+            bt30=62.0,
+        )
+
+        calculator._calculate_cop(values)
+
+        assert values["cop_dhw"] == 1.0
+        assert values["cop_heating"] == 2.5
+
+    def test_a_dhw_charge_does_not_blank_the_held_figure(self):
+        """A counter reset or a charge reports the window, it does not hide it."""
+        calculator = _Calculator()
+        calculator._cop_last = {"cop_heating": 3.2}
+        calculator._calculate_cop(_values())
+        below = _values(
+            hp_status=HP_STATUS_HOT_WATER,
+            heatingenergy=101.0,
+            compressorenergy=43.0,
+            bt30=56.0,
+        )
+        calculator._calculate_cop(below)
+        assert below["cop_heating"] == 3.2
+
+        idle = _values(
+            hp_status=HP_STATUS_IDLE,
+            heatingenergy=101.0,
+            compressorenergy=43.0,
+            bt30=56.0,
+        )
+        calculator._calculate_cop(idle)
+
+        assert idle["cop_heating"] == 3.2
 
     def test_heating_window_publishes_heating_cop(self):
         calculator = _Calculator()

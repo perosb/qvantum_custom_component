@@ -17,7 +17,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .efficiency import SCOP_DELTA_KEYS, CopHeatingWindow
+from .efficiency import (
+    SCOP_DELTA_KEYS,
+    CopHeatingWindow,
+    cop_heating_low_note,
+    cop_ratio,
+    heating_ratio_below_floor,
+)
 from .heating_curve import measured_age_hours
 from .open_meteo import hour_ts as weather_hour_ts
 from .plant_analytics import HEALTH_COMPONENT_KEYS, HeatingPowerWindow, eu_label
@@ -189,6 +195,21 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
     meter = getattr(coordinator, "_dhw_meter", None)
     window = getattr(coordinator, "_cop_heating_window", None)
     window = window if isinstance(window, CopHeatingWindow) else None
+    # The current window's own ratio, not the held figure: the two diverge
+    # exactly when the window could not replace it, which is what a report has
+    # to explain. A window short of its floors is quantisation, not evidence
+    # about the machine, so only a floors-clearing window is placed at the
+    # physical floor.
+    window_ratio = (
+        None
+        if window is None
+        else cop_ratio(window.thermal_kwh, window.electrical_kwh)
+    )
+    below_floor = (
+        heating_ratio_below_floor(window_ratio)
+        if window is not None and window.meets_floors
+        else None
+    )
     return {
         "dhw_meter": None if meter is None else _dhw_meter_diagnostics(meter),
         "heating": figures.get("cop_heating"),
@@ -214,6 +235,22 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
         ),
         "heating_window_meets_floors": (
             None if window is None else window.meets_floors
+        ),
+        "heating_window_ratio": (
+            None if window_ratio is None else round(window_ratio, 3)
+        ),
+        "heating_below_physical_floor": below_floor,
+        "heating_low_ratio_note": (
+            None
+            if window is None
+            else cop_heating_low_note(
+                window_ratio,
+                window.buffer_above_circuit_k,
+                window.meets_floors,
+            )
+        ),
+        "heating_window_buffer_above_circuit_k": (
+            None if window is None else window.buffer_above_circuit_k
         ),
         "dhw_updated_at": _iso(times.get("cop_dhw")),
         "dhw_tank_liters": getattr(coordinator, "_dhw_tank_liters", None),

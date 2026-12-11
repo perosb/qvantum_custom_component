@@ -1462,6 +1462,89 @@ class TestQvantumEfficiencySensors:
         # 30 min of the span was a DHW charge, not heating time.
         assert attributes["window_heating_seconds"] == 3600
 
+    def test_cop_sensor_flags_a_below_floor_window(
+        self, mock_coordinator, mock_device
+    ):
+        """A held figure says the window it just refused could not be true."""
+        mock_coordinator.cop_heating_window.return_value = CopHeatingWindow(
+            start=0,
+            thermal_kwh=1.0,
+            electrical_kwh=1.5,
+            span_seconds=3600.0,
+            heating_seconds=3600.0,
+            meets_floors=True,
+        )
+        mock_coordinator.data["values"].update({"cop_heating": 2.5})
+        entity = QvantumCopSensor(mock_coordinator, "cop_heating", mock_device)
+
+        attributes = entity.extra_state_attributes
+        assert attributes["ratio"] == pytest.approx(0.667, abs=1e-3)
+        assert attributes["below_physical_floor"] is True
+        assert "low_ratio_note" not in attributes
+        assert "buffer_above_circuit_k" not in attributes
+
+    def test_cop_sensor_notes_a_low_but_possible_regime(
+        self, mock_coordinator, mock_device
+    ):
+        """1.4 with a hot buffer is a circuit figure, and the attribute says so."""
+        mock_coordinator.cop_heating_window.return_value = CopHeatingWindow(
+            start=0,
+            thermal_kwh=1.4,
+            electrical_kwh=1.0,
+            span_seconds=3600.0,
+            heating_seconds=3600.0,
+            meets_floors=True,
+            buffer_above_circuit_k=18.0,
+        )
+        mock_coordinator.data["values"].update({"cop_heating": 1.4})
+        entity = QvantumCopSensor(mock_coordinator, "cop_heating", mock_device)
+
+        attributes = entity.extra_state_attributes
+        assert attributes["buffer_above_circuit_k"] == 18.0
+        assert attributes["low_ratio_note"] == "buffer_above_circuit"
+        assert "below_physical_floor" not in attributes
+
+    def test_cop_sensor_has_no_note_without_the_gap(
+        self, mock_coordinator, mock_device
+    ):
+        """A transport without bt30/bt11 keeps the figure and invents no regime."""
+        mock_coordinator.cop_heating_window.return_value = CopHeatingWindow(
+            start=0,
+            thermal_kwh=1.4,
+            electrical_kwh=1.0,
+            span_seconds=3600.0,
+            heating_seconds=3600.0,
+            meets_floors=True,
+        )
+        mock_coordinator.data["values"].update({"cop_heating": 1.4})
+        entity = QvantumCopSensor(mock_coordinator, "cop_heating", mock_device)
+
+        attributes = entity.extra_state_attributes
+        assert attributes["ratio"] == pytest.approx(1.4)
+        assert "low_ratio_note" not in attributes
+        assert "buffer_above_circuit_k" not in attributes
+
+    def test_cop_sensor_does_not_label_a_thin_window(
+        self, mock_coordinator, mock_device
+    ):
+        """Below the floors the ratio is quantisation, not evidence."""
+        mock_coordinator.cop_heating_window.return_value = CopHeatingWindow(
+            start=0,
+            thermal_kwh=0.3,
+            electrical_kwh=0.2,
+            span_seconds=3600.0,
+            heating_seconds=3600.0,
+            meets_floors=False,
+            buffer_above_circuit_k=18.0,
+        )
+        mock_coordinator.data["values"].update({"cop_heating": 3.2})
+        entity = QvantumCopSensor(mock_coordinator, "cop_heating", mock_device)
+
+        attributes = entity.extra_state_attributes
+        assert "below_physical_floor" not in attributes
+        assert "low_ratio_note" not in attributes
+        assert attributes["buffer_above_circuit_k"] == 18.0
+
     def test_dhw_cop_sensor_attributes(self, mock_coordinator, mock_device):
         mock_coordinator.data["values"].update({"cop_dhw": 2.4, "hp_status": 2})
         entity = QvantumCopSensor(mock_coordinator, "cop_dhw", mock_device)

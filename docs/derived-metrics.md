@@ -30,12 +30,26 @@ flow, so there is no `flow × ΔT` for space heating and `heatingenergy`
 
 **And it meters the circuit, not the heat pump.** The 175 L buffer is charged by
 the same compressor, so an hour spent lifting the buffer towards its DHW setpoint
-spends electrical energy that never appears in `heatingenergy`. A ratio below 1
-is therefore possible **by construction** and is not evidence of a measurement
-error: measured on a live QE-6, the hours the buffer sat at 61.7 °C with the
-circuit at 38.3 °C gave 0.5–1.7, while the hours at circuit temperature gave
-3.1–4.1. Read `cop_heating` as *delivered to the circuit per kWh drawn*, never as
-the heat pump's COP.
+spends electrical energy that never appears in `heatingenergy`. The measured
+consequence is an under-read, not a machine at COP 1.0: on a live QE-6 the hours
+the buffer sat at 61.7 °C with the circuit at 38.3 °C gave 0.5–1.7, while the
+hours at circuit temperature gave 3.1–4.1. Repeated 2026-12-11, when the buffer
+held 56–58 °C against a 34–41 °C supply: `heatingenergy` advanced 7.8 kWh over
+eight heating hours (22:00–06:00) while `compressorenergy` advanced 10.0 kWh — a
+ratio of 0.78 — and the buffer **lost** 2.4 K between 22:00 and 04:00, so the
+missing heat was delivered to the house through the tank rather than stored in
+it. The air side over the same hours (BT14 − BT15 ≈ 33 K, ~190 m³/h) is about
+2.1 kW, which puts the physical output near 3.3 kW.
+
+A compressor cannot deliver less heat than the electricity it draws, so a
+heating ratio below 1.0 is never published: `cop_heating` holds its last valid
+figure and the window reports its own sums beside it (`ratio`,
+`window_thermal_kwh`, `window_electrical_kwh`, `heating_window_ratio` in the
+dump). Exactly 1.0 is an element-only hour and does publish. A low-but-possible
+figure — 1.0–1.7 with the buffer ≥ 5 K above the circuit — publishes and carries
+`low_ratio_note: buffer_above_circuit` and the measured
+`buffer_above_circuit_k`. Read `cop_heating` as *delivered to the circuit per
+kWh drawn*: a lower bound when the buffer is hot, never the heat pump's COP.
 
 That counter advances in 0.1 kWh steps, so `heatingpower` is the **average since
 the previous step, held until the next one**: measured on a live installation
@@ -162,12 +176,15 @@ below for the measurements.
 
 The thermal half was added after a night hour on a live QE-6 spent the
 compressor's work on a 61.7 °C buffer while the delivered-heat counter stood
-still: an hour that would otherwise publish a ratio of 0. The same night
-produced an hour of 1.4 kWh of heat from 3.0 kWh of electricity — COP 0.47 — which
-is a **real** figure for the regime described above: a 70 K lift into a 61.7 °C
-buffer with the evaporator at −7.5 °C. Suppressing that would hide the one thing
-the sensor exists to show, which is why the floor is a quantisation bound and
-not a quality judgement.
+still: an hour that would otherwise publish a ratio of 0. That night also
+produced 1.4 kWh of heat from 3.0 kWh of electricity — 0.47 — which was read as
+a real figure for the regime. It is not: the 2026-12-11 repeat showed the same
+shape while the buffer **lost** heat, which a real 0.47 could not do, so the
+0.47 was the counter missing the path through the tank. Such a window is still
+reported — its sums, its own ratio and the buffer gap are on the sensor and in
+the dump — but it is not published as a COP, because no compressor delivers less
+heat than it draws. The floors stay quantisation bounds; the physical bound is
+`IMPLIED_COMPRESSOR_COP_FLOOR`, and it gates publication, not evidence.
 
 The **DHW charge** keeps its own, lower floor (`DHW_CHARGE_MIN_ELECTRICAL_KWH`
 0.2): a charge accumulates over its whole segment, so a short element top-up is
@@ -591,6 +608,8 @@ a naive `heatingenergy / compressorenergy` ratio collapses below 1 for exactly
 those hours. Measured 2026-11-24 03:00–06:00: BT30 rose 53.7 → 63.5 °C while the
 two counters reported 0.8 / 0.5 / 0.8 kWh of heat against 1.4 / 1.2 / 1.4 kWh of
 compressor work, and the ratio returned to 2.4–2.7 the moment the charge ended.
+Such a window is not published as a heating COP (see *Power* above); the two
+counters below are what make the work those hours spent visible.
 
 Two sensors make that electricity visible:
 
