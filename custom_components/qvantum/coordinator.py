@@ -76,7 +76,11 @@ from .const import (
     default_metric_creates_entity,
     nearest_tap_water_capacity_level,
 )
-from .efficiency import CopHeatingWindow, heating_ratio_below_floor
+from .efficiency import (
+    COP_WINDOW_MAX_SECONDS,
+    CopHeatingWindow,
+    heating_ratio_below_floor,
+)
 from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 
@@ -85,6 +89,13 @@ _LOGGER = logging.getLogger(__name__)
 #: Minimum seconds between COP snapshot writes. The figures change every poll,
 #: so the store is throttled directly instead of waiting for a quiet period.
 COP_PERSIST_INTERVAL_SECONDS = 300.0
+
+#: The COP window is persisted with the snapshot so a restart does not empty
+#: it. The stored copy is resampled to this interval to keep the payload small:
+#: the sums are exact at any resolution (counter deltas telescope), and only the
+#: mode/compressor attribution at a bucket boundary moves, by at most this much.
+#: The oldest and newest samples are always kept, so the span is preserved.
+COP_HISTORY_PERSIST_SECONDS = 120.0
 
 #: Held COP figures, keyed by the canonical metric name.
 _COP_KEYS = ("cop_heating", "cop_dhw")
@@ -680,8 +691,150 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         defrosts = self._coerce_store_number(data.get("defrost_count"))
         if defrosts is not None and defrosts >= 0.0:
             self._defrost_count = int(defrosts)
+        # The window, so the first poll recomputes the figure instead of
+        # starting from nothing: the held value is restored above, and this is
+        # the evidence behind it.
+        self._restore_cop_history(data.get("cop_history"))
         if self._cop_last:
             _LOGGER.debug("Restored COP snapshot: %s", self._cop_last)
+        if self._cop_history:
+            _LOGGER.debug(
+                "Restored COP window: %d samples, %.0f s span",
+                len(self._cop_history),
+                (self._cop_history[-1][0] - self._cop_history[0][0]).total_seconds(),
+            )
+
+    def _restore_cop_history(self, rows: object) -> None:
+        """Rebuild the COP window from the stored, resampled history.
+
+        Rows older than the window are dropped (they cannot evidence a current
+        ratio), malformed rows are skipped one by one, and the counter baseline
+        is taken from the newest row so the first poll after the restart closes
+        the gap as one interval. Anything unusable leaves the deque empty and
+        the coordinator seeds fresh, exactly as before this feature.
+        """
+        if not isinstance(rows, list):
+            return
+        now = dt_util.utcnow()
+        restored: list[tuple] = []
+        previous: datetime | None = None
+        for row in rows:
+            sample = self._cop_row_sample(row)
+            if sample is None:
+                continue
+            ts = sample[0]
+            if (now - ts).total_seconds() > COP_WINDOW_MAX_SECONDS:
+                continue
+            if previous is not None and ts <= previous:
+                continue
+            restored.append(sample)
+            previous = ts
+        if not restored:
+            return
+        self._cop_history.extend(restored)
+        self._last_cop_energies = restored[-1][1]
+
+    @staticmethod
+    def _store_flag(value: object) -> bool | None:
+        """A stored 0/1 flag, or None when the row is malformed."""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        return None
+
+    def _cop_row_sample(self, row: object) -> tuple | None:
+        """One stored history row as a COP sample, or None when malformed."""
+        if not isinstance(row, (list, tuple)) or len(row) != 12:
+            return None
+        ts = self._parse_store_timestamp(row[0])
+        if ts is None:
+            return None
+        counters: dict[str, float] = {}
+        for key, value in zip(
+            (
+                "heatingenergy",
+                "dhwenergy",
+                "compressorenergy",
+                "additionalenergy",
+            ),
+            row[1:5],
+            strict=True,
+        ):
+            number = self._coerce_store_number(value)
+            if number is None or number < 0.0:
+                return None
+            counters[key] = number
+        hp_status = self._coerce_store_number(row[5])
+        tank = self._coerce_store_number(row[6])
+        supply = self._coerce_store_number(row[10])
+        flags = tuple(self._store_flag(value) for value in row[7:10])
+        running = self._store_flag(row[11])
+        if running is None or any(flag is None for flag in flags):
+            return None
+        return (
+            dt_util.as_utc(ts),
+            counters,
+            None if hp_status is None else int(hp_status),
+            tank,
+            flags[0],
+            flags[1],
+            flags[2],
+            supply,
+            running,
+        )
+
+    @staticmethod
+    def _cop_sample_row(sample: tuple) -> list:
+        """One COP window sample in its compact stored form."""
+        (
+            ts,
+            counters,
+            hp_status,
+            tank,
+            dhw_demand,
+            aux_demand,
+            aux_dhw_demand,
+            supply,
+            running,
+        ) = sample
+        return [
+            ts.isoformat(),
+            counters["heatingenergy"],
+            counters["dhwenergy"],
+            counters["compressorenergy"],
+            counters["additionalenergy"],
+            hp_status,
+            tank,
+            dhw_demand,
+            aux_demand,
+            aux_dhw_demand,
+            supply,
+            running,
+        ]
+
+    def _cop_history_rows(self) -> list[list]:
+        """The COP window in stored form, resampled to the persist interval.
+
+        The oldest and newest samples are always kept: without them the stored
+        span (and therefore the counter delta over it) would shrink. Every
+        other sample is kept only when it is at least
+        :data:`COP_HISTORY_PERSIST_SECONDS` newer than the last one kept.
+        """
+        if not self._cop_history:
+            return []
+        rows: list[list] = []
+        last_kept: datetime | None = None
+        for sample in self._cop_history:
+            if last_kept is None or (
+                sample[0] - last_kept
+            ).total_seconds() >= COP_HISTORY_PERSIST_SECONDS:
+                rows.append(self._cop_sample_row(sample))
+                last_kept = sample[0]
+        newest = self._cop_history[-1]
+        if last_kept != newest[0]:
+            rows.append(self._cop_sample_row(newest))
+        return rows
 
     @staticmethod
     def _parse_store_timestamp(value: object) -> datetime | None:
@@ -962,6 +1115,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             ),
             "dhw_charge_element_energy": round(self._dhw_charge_element_kwh, 3),
             "defrost_count": self._defrost_count,
+            # The window behind `cop_heating`, so a restart recomputes the
+            # figure from the evidence instead of waiting for new samples.
+            "cop_history": self._cop_history_rows(),
         }
         try:
             await self._cop_store.async_save(payload)
@@ -971,11 +1127,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             _LOGGER.warning("Failed to persist COP state", exc_info=True)
 
     def _cop_state(self) -> tuple:
-        """Change-detection tuple: the figures, their times, the volume, the meter.
+        """Change-detection tuple: the figures, their times, the meter, the window.
 
-        The DHW-meter window moves on every draw, so its bucket signature is
-        part of the tuple; the write throttle still keeps the snapshot to at
-        most one save per persist interval.
+        The DHW-meter window moves on every draw and the COP window on every
+        poll, so both signatures are part of the tuple; the write throttle still
+        keeps the snapshot to at most one save per persist interval.
         """
         return (
             self._rounded_cop("cop_heating"),
@@ -987,6 +1143,14 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             round(self._dhw_charge_electrical_kwh, 3),
             round(self._dhw_charge_element_kwh, 3),
             self._defrost_count,
+            # The window moves on every poll, so its newest sample is part of
+            # the signature: without it a restart could persist a stale window
+            # while the figures themselves were unchanged.
+            (
+                None
+                if not self._cop_history
+                else self._cop_history[-1][0].isoformat()
+            ),
         )
 
     def _cop_time_iso(self, key: str) -> str | None:

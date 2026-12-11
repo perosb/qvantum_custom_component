@@ -2803,6 +2803,260 @@ class TestCopPersistence:
 
         assert mock_save.await_count == 2
 
+    def _seed_heating_window(self, coordinator, *, minutes=90, step=5):
+        """Feed a heating window: +0.2 kWh heat and +0.1 kWh electricity a poll."""
+        start = dt_util.utcnow() - timedelta(minutes=minutes)
+        heat, comp = 100.0, 40.0
+        values = None
+        for index in range(minutes // step + 1):
+            values = {
+                "heatingenergy": heat,
+                "dhwenergy": 50.0,
+                "compressorenergy": comp,
+                "additionalenergy": 10.0,
+                "hp_status": 3,
+                "bt30": 50.0,
+                "bt11": 40.0,
+                "dhwdemand": 0,
+                "additiondemand": 0,
+                "additiondhwdemand": 0,
+                "compressormeasuredspeed": 3900,
+            }
+            with patch(
+                "custom_components.qvantum.calculations.dt_util.utcnow",
+                return_value=start + timedelta(minutes=index * step),
+            ):
+                coordinator._calculate_cop(values)
+            heat += 0.2
+            comp += 0.1
+        return values
+
+    @pytest.mark.asyncio
+    async def test_restore_history_recomputes_the_pre_restart_window(self):
+        """A restart must not cost the user hours of their COP.
+
+        Live 2026-12-11: HA restarted while the pump had been heating for two
+        hours; the window came back empty, the stored figure had been dropped
+        as sub-floor, and the sensor stayed unavailable although the counter
+        evidence was sitting in the store.
+        """
+        coordinator = self._make_coordinator()
+        values = self._seed_heating_window(coordinator)
+        assert values["cop_heating"] == pytest.approx(2.0)
+        with patch.object(
+            coordinator._cop_store, "async_save", new=AsyncMock()
+        ) as save:
+            await coordinator._persist_cop_state()
+        payload = save.await_args.args[0]
+        assert len(payload["cop_history"]) > 1
+
+        restarted = self._make_coordinator()
+        with patch.object(
+            restarted._cop_store, "async_load", return_value=payload
+        ):
+            await restarted.async_restore_cop_state()
+        assert len(restarted._cop_history) > 1
+
+        # The first poll after the restart, with the counters unchanged.
+        polled = dict(values)
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=dt_util.utcnow(),
+        ):
+            restarted._calculate_cop(polled)
+
+        assert polled["cop_heating"] == pytest.approx(2.0)
+        window = restarted._cop_heating_window
+        assert window is not None
+        assert window.meets_floors is True
+        # The shortest window that clears the floors, out of the restored
+        # history: 11 five-minute intervals (2.2 kWh heat / 1.1 kWh electricity).
+        assert window.span_seconds == pytest.approx(3300, abs=300)
+
+    @pytest.mark.asyncio
+    async def test_restore_drops_history_older_than_the_window(self):
+        coordinator = self._make_coordinator()
+        rows = [
+            [
+                (dt_util.utcnow() - timedelta(hours=4)).isoformat(),
+                100.0,
+                50.0,
+                40.0,
+                10.0,
+                3,
+                50.0,
+                0,
+                0,
+                0,
+                40.0,
+                True,
+            ]
+        ]
+        with patch.object(
+            coordinator._cop_store, "async_load", return_value={"cop_history": rows}
+        ):
+            await coordinator.async_restore_cop_state()
+
+        assert not coordinator._cop_history
+        assert coordinator._last_cop_energies is None
+
+    @pytest.mark.asyncio
+    async def test_restored_history_detects_a_counter_reset(self):
+        """A counter that went backwards across the restart drops the window."""
+        coordinator = self._make_coordinator()
+        now = dt_util.utcnow()
+        rows = [
+            [
+                (now - timedelta(minutes=30)).isoformat(),
+                100.0,
+                50.0,
+                40.0,
+                10.0,
+                3,
+                50.0,
+                0,
+                0,
+                0,
+                40.0,
+                True,
+            ],
+            [
+                (now - timedelta(minutes=5)).isoformat(),
+                101.0,
+                50.0,
+                40.5,
+                10.0,
+                3,
+                50.0,
+                0,
+                0,
+                0,
+                40.0,
+                True,
+            ],
+        ]
+        with patch.object(
+            coordinator._cop_store, "async_load", return_value={"cop_history": rows}
+        ):
+            await coordinator.async_restore_cop_state()
+        coordinator._cop_last = {"cop_heating": 3.2}
+
+        values = {
+            "heatingenergy": 101.0,
+            "dhwenergy": 50.0,
+            "compressorenergy": 1.0,
+            "additionalenergy": 10.0,
+            "hp_status": 3,
+            "bt30": 50.0,
+            "bt11": 40.0,
+        }
+        with patch(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            return_value=now,
+        ):
+            coordinator._calculate_cop(values)
+
+        assert len(coordinator._cop_history) == 1
+        assert values["cop_heating"] == 3.2
+
+    @pytest.mark.asyncio
+    async def test_malformed_history_rows_are_skipped(self):
+        """A hand-edited store must never break setup or the first poll."""
+        coordinator = self._make_coordinator()
+        now = dt_util.utcnow()
+        rows = [
+            "not a row",
+            [1, 2, 3],
+            [
+                now.replace(tzinfo=None).isoformat(),
+                100.0,
+                50.0,
+                40.0,
+                10.0,
+                3,
+                50.0,
+                0,
+                0,
+                0,
+                40.0,
+                True,
+            ],
+            [
+                (now - timedelta(minutes=2)).isoformat(),
+                "x",
+                50.0,
+                40.0,
+                10.0,
+                3,
+                50.0,
+                0,
+                0,
+                0,
+                40.0,
+                True,
+            ],
+            [
+                (now - timedelta(minutes=1)).isoformat(),
+                100.0,
+                50.0,
+                40.0,
+                10.0,
+                3,
+                50.0,
+                0,
+                0,
+                0,
+                40.0,
+                True,
+            ],
+        ]
+        with patch.object(
+            coordinator._cop_store, "async_load", return_value={"cop_history": rows}
+        ):
+            await coordinator.async_restore_cop_state()
+
+        assert len(coordinator._cop_history) == 1
+        assert coordinator._last_cop_energies is not None
+
+    def test_the_stored_history_is_resampled_and_keeps_the_ends(self):
+        """2-minute buckets, but the first and last samples always survive."""
+        coordinator = self._make_coordinator()
+        base = dt_util.utcnow() - timedelta(minutes=9)
+        counters = {
+            "heatingenergy": 100.0,
+            "dhwenergy": 50.0,
+            "compressorenergy": 40.0,
+            "additionalenergy": 10.0,
+        }
+        for index in range(37):  # 15 s apart, 0..540 s
+            coordinator._cop_history.append(
+                (
+                    base + timedelta(seconds=15 * index),
+                    counters,
+                    3,
+                    50.0,
+                    False,
+                    False,
+                    False,
+                    40.0,
+                    True,
+                )
+            )
+
+        rows = coordinator._cop_history_rows()
+        times = [datetime.fromisoformat(row[0]) for row in rows]
+
+        assert times[0] == base
+        assert times[-1] == base + timedelta(seconds=540)
+        assert len(rows) == 6  # 0, 120, 240, 360, 480, plus the 540 newest
+        gaps = [
+            (later - earlier).total_seconds()
+            for earlier, later in zip(times, times[1:], strict=False)
+        ]
+        assert gaps[:-1] == [120, 120, 120, 120]
+        # The newest sample is appended even when it breaks the cadence.
+        assert gaps[-1] == 60
+
     @pytest.mark.asyncio
     async def test_persist_cop_state_payload(self):
         """The payload carries per-figure timestamps, the legacy shared one, the
@@ -2834,6 +3088,7 @@ class TestCopPersistence:
                 "dhw_charge_electrical_energy": 0.0,
                 "dhw_charge_element_energy": 0.0,
                 "defrost_count": 0,
+                "cop_history": [],
             }
         )
 

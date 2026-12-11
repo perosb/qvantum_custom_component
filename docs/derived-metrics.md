@@ -163,9 +163,15 @@ ratio), and a defrost stop is not heating time even though `hp_status` stays
 Heating while the compressor is at 0 rpm. So a growing `window_seconds` during
 a charge says nothing about the evidence; measured over the night of
 2026-11-30: a span of 7 156 s held 73 min of heating, the rest a charge.
-Diagnostics carries the same four values plus `heating_window_meets_floors`. The window is not persisted: a restart empties
-what this process observed, and the held figure's own `age_seconds` still tells
-how old it is.
+Diagnostics carries the same four values plus `heating_window_meets_floors`.
+The window is **persisted with the COP snapshot** — resampled to two-minute
+buckets (the oldest and newest samples always kept, so the stored span and its
+counter delta stay exact) and written at most every five minutes. A restart
+recomputes the figure from that evidence on the first poll instead of waiting up
+to three hours for new samples; rows older than the window are dropped at
+restore, and the gap between the last stored sample and the first poll is booked
+as one interval with the first poll's mode, bounded by the down time. The held
+figure's own `age_seconds` still says how old its evidence is.
 
 **`age_seconds` dates the evidence, not the arithmetic.** The timestamp behind
 it moves only when the window's two sums move — when new energy entered it.
