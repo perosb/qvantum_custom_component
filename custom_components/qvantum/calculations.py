@@ -452,13 +452,14 @@ class QvantumCalculationsMixin:
         and only a counter reset or restart clears it.
 
         The published heating ratio must also stay above the compressor's
-        physical floor. The space-heating counter measures the circuit, so an
-        hour that sends the compressor's work through a buffer held above the
-        supply (the DHW-charged tank) books 0.5–1.5 of the electrical input —
-        a ratio a heat pump cannot produce. Such a window is reported with its
-        sums but never published: the last valid figure is held instead. A
+        physical floor. Ratios below 1 have been observed in a hot-buffer
+        regime, including while QN8 was closed and BT10 was below BT30, so the
+        temperature gap is a regime marker rather than evidence for a tank
+        flow path. Such a window cannot be published as a COP: it is reported
+        with its sums and the last valid figure is held instead. A
         low-but-possible ratio (1.0–1.7 with the buffer ≥ 5 K above the circuit)
-        publishes and carries the regime in its attributes.
+        publishes and carries that measured temperature regime in its
+        attributes.
 
         Space heating: only the electrical energy consumed while ``hp_status``
         is heating is divided into ``heatingenergy`` — the compressor/auxiliary
@@ -497,9 +498,10 @@ class QvantumCalculationsMixin:
         else:
             tank_temp = float(tank_temp)
 
-        # The buffer-to-circuit gap explains a low heating ratio without
-        # suppressing it; a transport that carries neither temperature keeps
-        # the previous behaviour (absence is not evidence).
+        # The buffer-to-circuit gap records the measured temperature regime
+        # associated with low booked ratios; it does not prove a heat-flow path.
+        # A transport that carries neither temperature keeps the previous
+        # behaviour (absence is not evidence).
         supply_temp = values.get("bt11")
         if isinstance(supply_temp, bool) or not isinstance(
             supply_temp, (int, float)
@@ -658,10 +660,9 @@ class QvantumCalculationsMixin:
         self._cop_heating_window = window
         if window is not None and window.meets_floors:
             heating_ratio = cop_ratio(window.thermal_kwh, window.electrical_kwh)
-            # A ratio below the compressor's physical floor states something
-            # the machine cannot be doing — the counter missed part of the
-            # output — so the window is reported above and the last valid
-            # figure held.
+            # A ratio below the compressor's physical floor cannot be that
+            # window's COP — the booked heat is less than the electrical input
+            # — so the window is reported above and the last valid figure held.
             below_floor = heating_ratio_below_floor(heating_ratio)
             if heating_ratio is not None and below_floor is not True:
                 self._cop_last["cop_heating"] = heating_ratio

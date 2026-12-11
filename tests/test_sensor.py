@@ -1486,7 +1486,7 @@ class TestQvantumEfficiencySensors:
     def test_cop_sensor_notes_a_low_but_possible_regime(
         self, mock_coordinator, mock_device
     ):
-        """1.4 with a hot buffer is a circuit figure, and the attribute says so."""
+        """A 1.4 booked ratio with a hot buffer carries the regime marker."""
         mock_coordinator.cop_heating_window.return_value = CopHeatingWindow(
             start=0,
             thermal_kwh=1.4,

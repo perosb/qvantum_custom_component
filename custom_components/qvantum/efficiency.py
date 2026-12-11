@@ -71,33 +71,35 @@ COP_MIN_HEATING_ELECTRICAL_KWH = 1.0
 #: Minimum *delivered* heat in the window, the symmetric half of the floor
 #: above. Without it a window whose electrical input is real but whose
 #: ``heatingenergy`` counter never stepped publishes a ratio of 0 — measured as
-#: a night hour at a 61.7 °C buffer, where the compressor's work went into the
-#: tank and the delivered-heat counter stood still.
+#: a night hour with a hot buffer (61.7 °C) and a stationary delivered-heat
+#: counter.
 #:
 #: The floor is a quantisation bound, not a quality judgement. What does not
 #: publish at all is a window below the compressor's physical floor
-#: (:data:`IMPLIED_COMPRESSOR_COP_FLOOR`): a heat pump cannot deliver less heat
-#: than it draws, so a sub-1.0 hour is the space-heating counter missing the
-#: path through a hot buffer, not a poor machine (an element-only hour lands
-#: exactly on 1.0 and still publishes). Measured on a live QE-6 2026-12-11: the
-#: counter booked 0.5–1.4 kW while the compressor drew 1.2–1.5 kW, and the
-#: buffer *lost* 2.4 K over 6 h — the energy was delivered, not stored. The
+#: (:data:`IMPLIED_COMPRESSOR_COP_FLOOR`): a compressor cannot deliver less
+#: heat than it draws, so a sub-1.0 booked ratio cannot be accepted as that
+#: window's COP. The cause of the shortfall is not established by the ratio
+#: itself (an element-only hour lands exactly on 1.0 and still publishes).
+#: Measured on a live QE-6 on 2026-12-11: the counter booked 0.5–1.4 kW while
+#: the compressor drew 1.2–1.5 kW; QN8 stayed closed and BT10 remained below the
+#: hot buffer's BT30, so that night does not support attributing the missing
+#: booked heat to a tank path. The buffer also *lost* 2.4 K over 6 h. The
 #: window is held and reported, never published as a COP. A low-but-possible
 #: ratio (1.0–1.7 with the buffer ≥ 5 K above the circuit) publishes and carries
-#: its regime in the sensor attributes. Defrost is *not* part of the
+#: that measured temperature regime in the sensor attributes; the label records
+#: the association, not a proven flow path. Defrost is *not* part of the
 #: explanation — the same window ran 15 defrosts at 8 % duty, spread evenly
 #: across the hours that scored 3.1–4.1 as well.
 COP_MIN_THERMAL_KWH = 1.0
 
-#: The band a low-but-possible heating ratio is explained in, and the
-#: buffer-to-circuit gap that explains it. ``cop_heating`` divides the
-#: space-heating counter by the heating-mode electrical input, so it meters the
-#: circuit: when the buffer sits above the supply, part of the compressor's work
-#: reaches the house through the tank and the counter books only the direct
-#: path. Measured on a live QE-6: 0.5–1.7 while the buffer sat 15–23 K above the
-#: circuit, 3.1–4.1 when it sat at circuit temperature. Below the gap bound a
-#: low ratio is the machine's own performance, not an attribution artefact, and
-#: must not be labelled as one.
+#: The band in which a low-but-possible heating ratio is labelled, and the
+#: buffer-to-circuit gap used as the label's condition. ``cop_heating`` divides
+#: the space-heating counter by the heating-mode electrical input. Measured on
+#: a live QE-6, ratios of 0.5–1.7 occurred while the buffer sat 15–23 K above
+#: the circuit, against 3.1–4.1 when it sat at circuit temperature. That is an
+#: observed association, not proof that heat took a tank path: on 2026-12-11
+#: QN8 remained closed and BT10 stayed below BT30. Below the gap bound, no
+#: regime label is attached.
 COP_HEATING_LOW_NOTE_MAX = 1.7
 COP_HEATING_LOW_NOTE_MIN_GAP_K = 5.0
 
@@ -165,8 +167,8 @@ class CopHeatingWindow:
     #: Heating-second-weighted mean of ``bt30 − bt11`` over the window's
     #: heating intervals, in kelvin. ``None`` when the payload carried neither
     #: temperature in a heating interval, or the window held no heating time.
-    #: A buffer above the circuit is the regime the space-heating counter cannot
-    #: see: it explains a low-but-possible ratio without suppressing it.
+    #: This records the measured buffer-to-circuit temperature regime; it does
+    #: not by itself establish where the compressor's heat flowed.
     buffer_above_circuit_k: float | None = None
 
 
@@ -447,15 +449,15 @@ def heating_ratio_below_floor(ratio: object) -> bool | None:
     input becomes heat in the condenser, so a heat pump cannot deliver **less**
     than the electricity it draws. The comparison is strict because an
     element-only hour lands exactly on 1.0, which is a real ratio; a window
-    below it is not a poor machine but a window the counter did not measure.
-    The 30-day flag treats 1.0 as impossible for a *month* (every hour would
+    below it cannot be published as that window's COP. The 30-day flag treats 1.0 as impossible for a *month* (every hour would
     have to be element-only), which is why it uses ``<=`` where a window uses
     ``<``. Measured on a live QE-6 on 2026-12-11: ``heatingenergy`` booked
-    0.5–1.4 kW while the compressor drew 1.2–1.5 kW, because the 175 L buffer
-    sat 15–23 K above the circuit and the heat reached the house through it;
-    the buffer *lost* 2.4 K over 6 h, so the energy was delivered, not stored.
-    Publishing that ratio as a COP states something the machine cannot be
-    doing, so the last valid figure is held.
+    0.5–1.4 kW while the compressor drew 1.2–1.5 kW; QN8 stayed closed and
+    BT10 remained below BT30, while the buffer *lost* 2.4 K over 6 h. Those
+    observations rule out using that night as evidence for a tank-flow
+    explanation, but they do not identify why the counter booked so little.
+    Publishing the booked ratio as a COP would state something the machine
+    cannot be doing, so the last valid figure is held.
     """
     value = finite(ratio)
     if value is None:
@@ -468,18 +470,17 @@ def cop_heating_low_note(
     buffer_above_circuit_k: object,
     meets_floors: bool,
 ) -> str | None:
-    """Why a published heating ratio is low although it is possible.
+    """Regime marker for a published heating ratio that is low but possible.
 
     ``cop_heating`` divides the space-heating counter by the heating-mode
-    electrical input, so it meters the circuit: when the buffer sits above the
-    supply, part of the compressor's work reaches the house through the tank and
-    the counter books only the direct path. The ratio is then a **lower bound**,
-    not a fault — measured 0.5–1.7 at a 15–23 K gap, against 3.1–4.1 with the
-    buffer at circuit temperature. The note names that regime only when the gap
-    explains it: under the bound a low ratio is the machine's own performance,
-    and mislabelling it would be worse than saying nothing. A window short of
-    its quantisation floors is not evidence about the machine at all, so it
-    carries no note either.
+    electrical input. Low booked ratios have been observed while the buffer sat
+    above the supply — measured 0.5–1.7 at a 15–23 K gap, against 3.1–4.1 with
+    the buffer at circuit temperature — but that association does not prove a
+    flow path. On 2026-12-11 QN8 remained closed and BT10 stayed below BT30.
+    The marker therefore records the measured temperature regime only; it does
+    not claim that the tank carried the missing heat. A window short of its
+    quantisation floors is not evidence about the machine at all, so it carries
+    no marker either.
     """
     if not meets_floors:
         return None

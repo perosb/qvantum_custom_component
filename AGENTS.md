@@ -690,13 +690,13 @@ review has to catch:
   `charge.last_tank`), and element-only evidence checks the **compressor**
   counter delta, or a defrost reads as element heat.
 - A `cop_heating` **below** `IMPLIED_COMPRESSOR_COP_FLOOR` is **never
-  published**: the space-heating counter meters the circuit, so an hour that
-  sends the compressor's work through a buffer held above the supply books
-  0.5–1.5 of the input (measured 2026-12-11), and a heat pump cannot deliver
-  less than it draws. Hold the last valid figure, report the window's own ratio
-  and sums, and label a low-but-possible 1.0–1.7 figure with `low_ratio_note`
-  when the buffer sat ≥ 5 K above the circuit. Exactly 1.0 (element-only) still
-  publishes; do not "fix" any of this by lowering the floors.
+  published**: a compressor cannot deliver less heat than it draws. A hot
+  buffer is a regime marker, not evidence of a tank flow path — the owning doc
+  carries the measurement. Hold the last valid figure, report the window's own
+  ratio and sums, and label a low-but-possible 1.0–1.7 figure with
+  `low_ratio_note` when the buffer sat ≥ 5 K above the circuit. Exactly 1.0
+  (element-only) still publishes; do not "fix" any of this by lowering the
+  floors.
 - `dhw_standing_loss` is a **coefficient quoted at 40 K** tank-to-ambient, not a
   raw daily figure; the store key is `dhw_standing_loss_per_k` and an older
   snapshot is ignored, never reinterpreted. The open free-cooling window is
