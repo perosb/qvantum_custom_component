@@ -9,6 +9,7 @@ before the payload leaves the instance.
 
 from __future__ import annotations
 
+from collections import deque
 from typing import Any
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
@@ -210,6 +211,16 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
         if window is not None and window.meets_floors
         else None
     )
+    # The window is persisted across restarts; a report has to say how much of
+    # it came back and over what span. The rows themselves would bloat the dump.
+    history = getattr(coordinator, "_cop_history", None)
+    history = history if isinstance(history, deque) else None
+    history_samples = 0 if history is None else len(history)
+    history_span = (
+        None
+        if history is None or len(history) < 2
+        else round((history[-1][0] - history[0][0]).total_seconds(), 1)
+    )
     return {
         "dhw_meter": None if meter is None else _dhw_meter_diagnostics(meter),
         "heating": figures.get("cop_heating"),
@@ -252,6 +263,9 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
         "heating_window_buffer_above_circuit_k": (
             None if window is None else window.buffer_above_circuit_k
         ),
+        # How much of the persisted window the first poll had to work with.
+        "heating_history_samples": history_samples,
+        "heating_history_span_seconds": history_span,
         "dhw_updated_at": _iso(times.get("cop_dhw")),
         "dhw_tank_liters": getattr(coordinator, "_dhw_tank_liters", None),
         # Electrical energy the mode split could not attribute to either ratio

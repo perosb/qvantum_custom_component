@@ -170,8 +170,10 @@ counter delta stay exact) and written at most every five minutes. A restart
 recomputes the figure from that evidence on the first poll instead of waiting up
 to three hours for new samples; rows older than the window are dropped at
 restore, and the gap between the last stored sample and the first poll is booked
-as one interval with the first poll's mode, bounded by the down time. The held
-figure's own `age_seconds` still says how old its evidence is.
+as one interval with the first poll's mode, bounded by the down time. The dump
+carries `heating_history_samples` and `heating_history_span_seconds`, so a
+post-restart report shows how much of the window came back. The held figure's
+own `age_seconds` still says how old its evidence is.
 
 **`age_seconds` dates the evidence, not the arithmetic.** The timestamp behind
 it moves only when the window's two sums move — when new energy entered it.
