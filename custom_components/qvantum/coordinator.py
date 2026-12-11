@@ -337,12 +337,14 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # Cumulative energy counters from the previous poll, for instantaneous COP.
         self._last_cop_energies: dict[str, float] | None = None
         # Rolling window of (timestamp, counters, hp_status, bt30, dhwdemand,
-        # additiondemand, additiondhwdemand, bt11) samples for the COP ratios;
-        # the kWh counters advance in 0.1 kWh steps, so one poll is not a
-        # measurement, the mode and the demand flags decide which electrical
-        # energy is heating, the tank temperature recovers DHW production, and
-        # the supply temperature is the circuit side of the buffer/circuit gap
-        # recorded beside a low heating ratio.
+        # additiondemand, additiondhwdemand, bt11, compressor_running) samples
+        # for the COP ratios; the kWh counters advance in 0.1 kWh steps, so one
+        # poll is not a measurement, the mode and the demand flags decide which
+        # electrical energy is heating, the tank temperature recovers DHW
+        # production, the supply temperature is the circuit side of the
+        # buffer/circuit gap recorded beside a low heating ratio, and the
+        # running flag keeps a defrost stop out of the heating-time evidence
+        # (the mode stays Heating while the compressor is at 0 rpm).
         self._cop_history: deque[
             tuple[
                 datetime,
@@ -353,6 +355,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 bool,
                 bool,
                 float | None,
+                bool,
             ]
         ] = deque()
         # Electrical energy the split could not attribute to either mode since

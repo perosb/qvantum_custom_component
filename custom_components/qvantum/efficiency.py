@@ -149,13 +149,16 @@ class CopHeatingWindow:
     quantisation floors. A window that did not is still reported, so the sensor
     can show how far short of them an hour fell instead of only that it did.
 
-    ``heating_seconds`` is how much of that span was actually spent in heating
-    mode. A window that straddles a DHW charge keeps its electrical and thermal
-    sums frozen while the clock runs — the charge's energy is attributed to the
-    DHW ratio, not to this one — so a growing span there says nothing about the
-    heating the figure rests on. Measured over the night of 2026-11-30: a
-    span of 7 156 s held 73 min of heating, the rest a charge; only the 73
-    minutes answer "how old is the evidence".
+    ``heating_seconds`` is how much of that span was actually spent heating with
+    the compressor turning. A window that straddles a DHW charge keeps its
+    electrical and thermal sums frozen while the clock runs — the charge's
+    energy is attributed to the DHW ratio, not to this one — so a growing span
+    there says nothing about the heating the figure rests on. Measured over the
+    night of 2026-11-30: a span of 7 156 s held 73 min of heating, the rest a
+    charge; only the 73 minutes answer "how old is the evidence". A defrost stop
+    is not heating time either: the mode stays Heating while the compressor is
+    at 0 rpm, so the caller reports 0 s for those intervals even though the
+    counter's step still belongs to them.
     """
 
     start: int

@@ -60,6 +60,7 @@ class _Calculator(QvantumCalculationsMixin):
                 bool,
                 bool,
                 float | None,
+                bool,
             ]
         ] = deque()
         self._cop_last: dict[str, float | None] = {}
@@ -664,6 +665,73 @@ class TestCalculateCop:
         assert window.electrical_kwh == pytest.approx(1.2)
         assert window.heating_seconds == pytest.approx(5400)
         assert window.meets_floors is True
+
+    def test_a_defrost_stop_is_not_heating_time(self):
+        """The mode stays Heating while the compressor stands still.
+
+        Measured on a live QE-6 2026-11-06: during a defrost the compressor
+        wound down to 0 rpm for 4.5 min while ``hp_status`` stayed heating, and
+        the water lost 6.8 K to the evaporator. Those minutes are not evidence
+        that the house was heated, so they must not count as heating seconds.
+        """
+        calculator = _Calculator()
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        polls = (
+            (0, _values(compressormeasuredspeed=3900)),
+            (5, _values(compressormeasuredspeed=0, compressor_power=0)),
+            (10, _values(compressormeasuredspeed=3900)),
+        )
+
+        for offset, values in polls:
+            with patch(
+                "custom_components.qvantum.calculations.dt_util.utcnow",
+                return_value=t0 + timedelta(minutes=offset),
+            ):
+                calculator._calculate_cop(values)
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        # Ten minutes of span, five of them with the compressor at 0 rpm.
+        assert window.span_seconds == pytest.approx(600)
+        assert window.heating_seconds == pytest.approx(300)
+
+    def test_a_turning_compressor_counts_as_heating_time(self):
+        """The ordinary case: every heating interval with the compressor on."""
+        calculator = _Calculator()
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        polls = (
+            (0, _values(compressormeasuredspeed=3900)),
+            (5, _values(compressormeasuredspeed=3900)),
+            (10, _values(compressormeasuredspeed=3900)),
+        )
+
+        for offset, values in polls:
+            with patch(
+                "custom_components.qvantum.calculations.dt_util.utcnow",
+                return_value=t0 + timedelta(minutes=offset),
+            ):
+                calculator._calculate_cop(values)
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.heating_seconds == pytest.approx(600)
+
+    def test_a_transport_without_speed_keeps_the_previous_heating_time(self):
+        """Absence is not evidence: no speed and no power counts the mode."""
+        calculator = _Calculator()
+        t0 = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)
+        polls = ((0, _values()), (5, _values()), (10, _values()))
+
+        for offset, values in polls:
+            with patch(
+                "custom_components.qvantum.calculations.dt_util.utcnow",
+                return_value=t0 + timedelta(minutes=offset),
+            ):
+                calculator._calculate_cop(values)
+
+        window = calculator._cop_heating_window
+        assert window is not None
+        assert window.heating_seconds == pytest.approx(600)
 
     def test_a_dhw_charge_inside_the_window_keeps_the_heating_evidence(self):
         """The charge's interval is booked to the DHW ratio, not to this one.

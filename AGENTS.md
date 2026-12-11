@@ -694,7 +694,9 @@ review has to catch:
   heat that enters the buffer and leaves through QN8 books nothing, and the
   counter under-reads its own path in the cold regime. The error is
   regime-dependent, so `heatingpower` must never be "corrected" with a fixed
-  factor. A `cop_heating` **below** `IMPLIED_COMPRESSOR_COP_FLOOR` is **never
+  factor. `window_heating_seconds` counts only intervals with the compressor
+  turning: `hp_status` stays Heating through a defrost while the compressor
+  stands still, and a stop is not evidence time. A `cop_heating` **below** `IMPLIED_COMPRESSOR_COP_FLOOR` is **never
   published**: a compressor cannot deliver less heat than it draws. Hold the
   last valid figure, report the window's own ratio and sums, and label a
   low-but-possible 1.0–1.7 figure with `low_ratio_note` when the buffer sat

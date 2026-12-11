@@ -466,7 +466,10 @@ class QvantumCalculationsMixin:
         counter is shared with DHW charging. The split per interval comes from
         ``_split_electrical_input``: auxiliary heat that charges the tank is not
         heating input, even when the pump reports heating (parallel run) or idle
-        (compressor stopped, element running).
+        (compressor stopped, element running). The window's heating seconds
+        count only intervals with the compressor turning: ``hp_status`` stays
+        heating through a defrost while the compressor stands still, so those
+        minutes are not evidence time (the counter's step, if any, still books).
 
         DHW: ``dhwenergy`` meters the draw (secondary side), not the
         compressor's output, so it is combined with the tank energy balance
@@ -519,6 +522,10 @@ class QvantumCalculationsMixin:
         dhw_demand = _flag(values.get("dhwdemand"))
         aux_demand = _flag(values.get("additiondemand"))
         aux_dhw_demand = _flag(values.get("additiondhwdemand"))
+        # ``hp_status`` stays "heating" through a defrost while the compressor
+        # stands still, so the mode alone is not heating evidence; the sample
+        # records whether the compressor was actually turning.
+        compressor_running = _compressor_running(values)
         history = self._cop_history
         sample = (
             now,
@@ -529,6 +536,7 @@ class QvantumCalculationsMixin:
             aux_demand,
             aux_dhw_demand,
             supply_temp,
+            compressor_running,
         )
 
         if previous is None:
@@ -587,6 +595,7 @@ class QvantumCalculationsMixin:
             _,
             _,
             _,
+            _,
         ), (
             after_ts,
             after,
@@ -596,6 +605,7 @@ class QvantumCalculationsMixin:
             interval_aux_demand,
             interval_aux_dhw_demand,
             interval_supply,
+            after_running,
         ) in pairwise(history):
             interval_heating, interval_dhw, interval_dhw_compressor, u = (
                 _split_electrical_input(
@@ -610,11 +620,17 @@ class QvantumCalculationsMixin:
                 )
             )
             if mode == HP_STATUS_HEATING:
+                # The counter's step belongs to the interval whatever the
+                # compressor did; the *time* only counts when it was turning.
+                # A defrost keeps the mode at Heating while the compressor is
+                # at 0 rpm, and those minutes are not heating evidence.
                 interval_thermal.append(
                     after["heatingenergy"] - before["heatingenergy"]
                 )
                 interval_heating_seconds.append(
                     (after_ts - before_ts).total_seconds()
+                    if after_running
+                    else 0.0
                 )
             else:
                 interval_thermal.append(0.0)
