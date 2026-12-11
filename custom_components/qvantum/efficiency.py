@@ -342,11 +342,11 @@ SCOP_DELTA_KEYS: tuple[str, ...] = tuple(field for field, _ in SCOP_DELTA_FIELDS
 
 
 #: The band a **30-day** implied compressor COP must lie inside to be
-#: physically possible. Not a health band: a heat pump that beats resistive
-#: heating cannot average at or below 1.0 over a month (every hour would have to
-#: be element-only), and above the ceiling the delivered heat exceeds what the
-#: compressor could make at the top of the band — which is the same statement as
-#: ``heating + DHW > 6 × compressor + auxiliary``, the identity
+#: physically possible. Not a health band: a running compressor always pumps
+#: some heat, so a month sitting at or below 1.0 on the implied figure means
+#: the counters contradict each other, and above the ceiling the delivered heat
+#: exceeds what the compressor could make at the top of the band — which is the
+#: same statement as ``heating + DHW > 6 × compressor + auxiliary``, the identity
 #: :func:`implied_compressor_cop` exists to check.
 #:
 #: The ceiling is therefore the **identity bound**, not a machine limit: 6.0 is
