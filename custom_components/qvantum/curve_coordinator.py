@@ -2710,7 +2710,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         rows = await self._async_statistics(statistic_ids, start)
 
         def _series(entity_id: str) -> dict[int, float]:
-            return dict(stat_series(rows.get(entity_id, []), "mean"))
+            return _hourly_series(rows, entity_id)
 
         outdoor = _series(outdoor_id)
         supply = _series(supply_id)
@@ -3504,17 +3504,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         fallback = self._bt2_fallback_value(values)
         return (None if fallback is None else "bt2"), fallback
 
-    def _cap_indoor_value(self, values: Mapping[str, Any]) -> float | None:
-        """Indoor reading the cap may act on: configured, else a gated BT2."""
-        return self._indoor_reading(values)[1]
-
     def _effective_indoor_key(self, values: Mapping[str, Any]) -> str | None:
         """Which sensor the applied room gain belongs to, or ``None``."""
         return self._indoor_reading(values)[0]
-
-    def _indoor_value(self, values: Mapping[str, Any]) -> float | None:
-        """Indoor temperature from the configured sensor, else a usable BT2."""
-        return self._cap_indoor_value(values)
 
     def _bt2_detected(self, values: Mapping[str, Any]) -> float | None:
         """The datasheet's ``BT2 Detected`` bit (input 86), when reported.
@@ -3548,23 +3540,19 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             bt2_detected=self._bt2_detected(values),
         )
 
-    def _pump_room_value(self, values: Mapping[str, Any]) -> float | None:
-        """The pump room value alone; see ``_pump_room_reading``."""
-        return self._pump_room_reading(values).value_c
-
-    def _pump_room_source(self, values: Mapping[str, Any]) -> str:
-        """Which input the removed room term used (``configured``/``bt2``/…)."""
-        return self._pump_room_reading(values).source
-
-    def _pump_room_error(self, values: Mapping[str, Any]) -> float | None:
+    def _pump_room_error(
+        self,
+        values: Mapping[str, Any],
+        room: PumpRoomReading | None = None,
+    ) -> float | None:
         """``pump room − target``, the error the pump's room term scales."""
-        room = self._pump_room_value(values)
+        reading = self._pump_room_reading(values) if room is None else room
         target = values.get("indoor_temperature_target")
-        if room is None or not isinstance(target, (int, float)) or isinstance(
-            target, bool
-        ):
+        if reading.value_c is None or not isinstance(
+            target, (int, float)
+        ) or isinstance(target, bool):
             return None
-        return room - float(target)
+        return reading.value_c - float(target)
 
     def _gain_for(self, indoor_key: str | None) -> float | None:
         """The room gain, but only for the sensor it was learned from.
@@ -3600,7 +3588,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
     def _room_error(self, values: Mapping[str, Any]) -> float | None:
         """Indoor temperature minus the target, or ``None`` when unknown."""
-        indoor = self._indoor_value(values)
+        indoor = self._indoor_reading(values)[1]
         target = values.get("indoor_temperature_target")
         if indoor is None or not isinstance(target, (int, float)) or isinstance(
             target, bool
@@ -3655,7 +3643,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
         error = self._room_error(values)
         if (
-            self._indoor_value(values) is None
+            self._indoor_reading(values)[1] is None
             and self._raw_indoor_value(values) is not None
         ):
             # A reading exists but none is usable (a placeholder BT2, a probe
@@ -3854,6 +3842,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             if isinstance(target, (int, float)) and not isinstance(target, bool)
             else None
         )
+        # One resolution for the whole cycle: the emitter conversion, the room
+        # correction and the snapshot all describe the same reading, and three
+        # separate calls could describe three.
+        pump_room = self._pump_room_reading(values)
 
         result = None
         low, high = self._supply_bounds(values)
@@ -3880,7 +3872,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 # aiming at and the room it is serving; both are readings, and
                 # either missing sends the term down its fitted-loss fallback.
                 supply_temperature_c=self._numeric(values.get("cal_heat_temp")),
-                room_temperature_c=self._pump_room_value(values),
+                room_temperature_c=pump_room.value_c,
                 point_trims=self._trims if self.active else None,
                 min_supply_c=low,
                 max_supply_c=high,
@@ -3960,7 +3952,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 self._gain_for(self._effective_indoor_key(values))
                 if self._in_active_segment(now_ts)
                 else None,
-                self._pump_room_error(values),
+                self._pump_room_error(values, pump_room),
             )
 
         signal = signal_blocker(
@@ -4058,8 +4050,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             indoor_cap_ceiling_c=(
                 None if result is None else result.cap_ceiling_c
             ),
-            pump_room_c=self._pump_room_value(values),
-            pump_room_source=self._pump_room_source(values),
+            pump_room_c=pump_room.value_c,
+            pump_room_source=pump_room.source,
             model=self._model,
             daily_model=self._daily_model,
             calibrated_at=self._calibrated_at,

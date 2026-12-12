@@ -551,10 +551,6 @@ class SolarDay:
     #: K·h·(m/s): the wind interaction column of a day balance, since wind
     #: multiplies the envelope loss rather than shifting it by a constant.
     sum_wind_delta_t_k_m_s: float = 0.0
-    #: ``Σv`` over those hours, in (m/s)·h — the plain wind column, kept for
-    #: the comparison fit that has no physical meaning but shows whether the
-    #: interaction is doing the work.
-    sum_wind_ms_h: float = 0.0
     #: Hours with a wind reading. Zero means the payload carried no wind, which
     #: is "not measured", not "calm".
     wind_hours: int = 0
@@ -714,7 +710,6 @@ def aggregate_days(
                 "sum_ghi": 0.0,
                 "q_heat": 0.0,
                 "sum_wind_dt": 0.0,
-                "sum_wind": 0.0,
                 "hours": 0,
                 "heat": 0,
                 "wind_hours": 0,
@@ -738,7 +733,6 @@ def aggregate_days(
             wind = float(wind_ms)
             if math.isfinite(wind):
                 bucket["sum_wind_dt"] += max(0.0, wind) * delta_t
-                bucket["sum_wind"] += max(0.0, wind)
                 bucket["wind_hours"] += 1
                 if (
                     delta_t >= WIND_EVIDENCE_MIN_DELTA_T_K
@@ -758,7 +752,6 @@ def aggregate_days(
             hours=int(bucket["hours"]),
             heating_hours=int(bucket["heat"]),
             sum_wind_delta_t_k_m_s=bucket["sum_wind_dt"],
-            sum_wind_ms_h=bucket["sum_wind"],
             wind_hours=int(bucket["wind_hours"]),
             cold_wind_hours=int(bucket["cold_wind"]),
             compressor_energy_kwh=bucket["energy_kwh"],
@@ -898,7 +891,7 @@ def _four_column_pair(days: Sequence[SolarDay]) -> dict[str, float | None]:
 
 def _variance_inflation(
     days: Sequence[SolarDay], *, with_ghi: bool = True
-) -> tuple[float | None, list[float]]:
+) -> float | None:
     """VIF of the interaction column against {ΣΔT, ΣGHI, hours}.
 
     Reported, not gated: on real windows it measured 1.6–2.2, so collinearity
@@ -918,10 +911,10 @@ def _variance_inflation(
             [day.sum_wind_delta_t_k_m_s for day in days],
         )
     except ValueError:
-        return None, [0.0]
+        return None
     if partial_r2 >= 0.999:
-        return float("inf"), [1.0]
-    return 1.0 / (1.0 - partial_r2), [partial_r2]
+        return float("inf")
+    return 1.0 / (1.0 - partial_r2)
 
 
 def _fit_wind_coefficient(
@@ -982,7 +975,7 @@ def _fit_wind_coefficient(
         wind["wind_notes"] = f"wind fit failed: {err}"
         return solar, wind
 
-    vif, _ = _variance_inflation(days)
+    vif = _variance_inflation(days)
     wind.update({"w_per_ms": w, "w_std_err": se_w, "w_t_stat": t_w, "wind_vif": vif})
     solar["a_w_per_k_4col"] = a4
     solar["b_m2_4col"] = b4
@@ -1167,7 +1160,7 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
         fields["wind_winter_notes"] = f"winter fit failed: {err}"
         return fields
 
-    vif, _ = _variance_inflation(days, with_ghi=False)
+    vif = _variance_inflation(days, with_ghi=False)
     fields.update(
         {
             "w_per_ms_winter": w,
