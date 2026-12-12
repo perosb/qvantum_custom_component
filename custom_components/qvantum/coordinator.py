@@ -1914,10 +1914,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # energy over that hour, which is what the fits consume.
             self._calculate_heating_power(values)
 
-            # The load term reads a 30-minute rolling mean, not the instantaneous
-            # figure, so the staircase aliases it no more than it aliases the
-            # hourly means: a mean over the window *is* the energy over the
-            # window. Measured 2026-11-20 on a cloud entry: `heatingpower`
+            # The load term reads the two-hour rolling mean (published once
+            # 30 minutes of evidence exists), not the instantaneous figure, so
+            # the staircase aliases it no more than it aliases the hourly means:
+            # a mean over the window *is* the energy over the window. Measured 2026-11-20 on a cloud entry: `heatingpower`
             # derived 1465.7 W and 2368.2 W from 0.1 kWh steps at a 120 s poll.
             self._calculate_heating_power_mean(values)
 

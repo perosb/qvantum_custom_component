@@ -2187,9 +2187,9 @@ class TestCalculateHeatingPower:
         )
 
         # Both live in the poll body (12 spaces), not inside the Modbus-only
-        # gate (16). The load term reads a 30-minute rolling mean, so the
-        # cloud's counter staircase aliases it no more than it aliases the
-        # hourly means the fits consume.
+        # gate (16). The load term reads the two-hour rolling mean (30-minute
+        # coverage gate), so the cloud's counter staircase aliases it no more
+        # than it aliases the hourly means the fits consume.
         assert len(call) - len(call.lstrip()) == 12
         assert len(load_term) - len(load_term.lstrip()) == 12
 

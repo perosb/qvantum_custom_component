@@ -64,6 +64,7 @@ from .entity import QvantumEntity, finalize_platform_setup, resolve_device_id
 from .heating_curve import WIND_RELATIVE_PRIOR_PER_MS
 from .maintenance_coordinator import QvantumMaintenanceCoordinator
 from .plant_analytics import (
+    HEATING_POWER_WINDOW_SECONDS,
     eu_label,
 )
 from .solar_gain import (
@@ -986,7 +987,8 @@ class QvantumPowerEntity(QvantumBaseSensorEntity):
             attributes = {
                 "quality": "counter_rate_mean",
                 "counter": "heatingenergy",
-                "window_hours": 2,
+                # The window is owned by the mean itself, not by this string.
+                "window_hours": HEATING_POWER_WINDOW_SECONDS / 3600.0,
                 "note": (
                     "A two-hour mean over the intervals the compressor served "
                     "the house: heating output, and idle coasting booked as 0 W "
