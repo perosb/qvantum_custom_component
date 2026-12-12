@@ -82,7 +82,7 @@ COP_MIN_HEATING_ELECTRICAL_KWH = 1.0
 #: Measured on a live QE-6 on 2026-12-11: the counter booked 0.5–1.4 kW while
 #: the compressor drew 1.2–1.5 kW, and an element-only window booked 0.00 kWh
 #: for 2.5 kWh delivered through the buffer and QN8 — the counter meters the
-#: condenser-to-circuit path and under-reads it in the cold regime. The window
+#: condenser-to-circuit path and under-reads it on at least one night. The window
 #: is held and
 #: reported, never published as a COP. A low-but-possible ratio (1.0–1.7 with
 #: the buffer ≥ 5 K above the circuit) publishes and carries that measured
@@ -469,7 +469,7 @@ def heating_ratio_below_floor(ratio: object) -> bool | None:
     2026-12-11: ``heatingenergy`` booked 0.5–1.4 kW while the compressor drew
     1.2–1.5 kW, and an element-only window booked 0.00 kWh for 2.5 kWh
     delivered through the buffer and QN8. The counter meters the
-    condenser-to-circuit path and under-reads it in the cold regime; a tank-fed
+    condenser-to-circuit path and under-reads it on at least one night; a tank-fed
     hour is not a low COP but
     a window it cannot see. Publishing the booked ratio as a COP would state
     something the machine cannot be doing, so the last valid figure is held.

@@ -42,21 +42,29 @@ held 38.7 °C against a 38.9 °C target — roughly 2.5 kWh reached the house ov
 entered after the meter. A tank-fed or element-only hour is therefore not a low
 COP — it is a window the counter cannot see at all.
 
-The same pair also under-reads the heat it *does* see, in the cold regime.
-Overnight 2026-12-11, with the compressor heating the house and QN8 closed, the
-counter advanced 7.8 kWh over eight hours (22:00–06:00) while `compressorenergy`
-advanced 10.0 kWh — a booked ratio of 0.78 — and the buffer **lost** 2.4 K, so
-the shortfall was not stored. The house's own load from the fitted envelope
-(`heat_loss_w_per_k` 86.9 W/K × 26 K) is about 2.3 kW, which puts the booked
-figure near **0.4–0.5×** the house's heat at −5 °C. That is the **house**
+The same pair also under-reads the heat it *does* see, on at least one night,
+and the cause is not identified. Two consecutive nights, both 100 % heating
+mode with QN8 closed and a similar buffer-to-circuit gap (median 17.5 K and
+18.9 K):
+
+| Night 22:00–06:00 | `heatingenergy` | `compressorenergy` | Booked ratio | Outdoors (median) |
+|---|---:|---:|---:|---:|
+| 10 → 11 Dec | 7.8 kWh | 10.0 kWh | **0.78** | −6.2 °C |
+| 11 → 12 Dec | 15.2 kWh | 8.1 kWh | **1.88** | −2.6 °C |
+
+The same counter, the same house and the same gap band give 0.78 and 1.88, and
+the colder night reads *lower* — so the shortfall is neither a cold-regime
+property nor explained by the buffer gap, and a single night must not be
+generalised into one. On the 10 → 11 night the house's own load from the fitted
+envelope (`heat_loss_w_per_k` 86.9 W/K × 26 K) was about 2.3 kW, which puts the
+booked figure near 0.4–0.5× the house's heat. That is the **house**
 denominator, net of the defrost loss. The calorimeter table below divides by the
 **gross** output (electricity + air) instead, and the night's data cannot be
 converted to that denominator without a measured airflow — so the two figures
 must not be compared with each other. The same counter gave
 0.5–1.7 with the buffer at 61.7 °C against a 38.3 °C circuit, and 3.1–4.1 with
 the buffer at circuit temperature. The 30-day SCOP still lands at a plausible
-2.22 (2.48 over 90 days), so the error is **regime-dependent** — worse at
-−5 °C than over a month — and `heatingpower` must never be "corrected" with a
+2.22 (2.48 over 90 days), and `heatingpower` must never be "corrected" with a
 fixed factor.
 
 A compressor cannot deliver less heat than the electricity it draws, so a
@@ -304,11 +312,12 @@ end: a 62 °C charge forces condensing near 65 °C, whereas space heating runs a
 what would make it two points rather than one.
 
 **The 81–88 % does not generalise.** Those windows were compressor heating with
-the tank at circuit temperature. In the cold regime the same counter books
-0.4–0.5× the house's heat (2026-12-11 overnight), and a window whose heat comes
-from the element through the buffer books nothing at all — the counter meters
-the condenser-to-circuit path (see *Power*). Read the table as the best case, not the
-scale factor.
+the tank at circuit temperature. Another night booked 0.4–0.5× the house's heat
+(10 → 11 Dec), while the next one booked 1.88 of the compressor's electricity
+(11 → 12 Dec) at a similar gap — so no single figure is the scale factor. A
+window whose heat comes from the element through the buffer books nothing at
+all: the counter meters the condenser-to-circuit path (see *Power*). Read the
+table as the best case.
 
 **How a window has to be cut** if this is repeated. It opens when the tank
 bottoms out, not when the draw counter's last step arrives — the tank keeps
