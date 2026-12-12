@@ -880,7 +880,10 @@ The rules that must not drift:
   with a 30-minute coverage gate — never by one sample per curve cycle, which
   aliases the compressor's cycling. Below the gate nothing is published. It runs
   on **both** transports: a mean over the window is the energy over the window,
-  so the cloud's 120 s counter staircase does not alias it.
+  so the cloud's 120 s counter staircase does not alias it. The window is
+  **persisted with the COP snapshot** (buckets are evidence, `last_ts` is not
+  restored, so the outage is never booked): a restart resumes it instead of
+  blanking the sensor for the gate's length.
 - A cadence that guards work **applied** to the curve is **persisted with the
   state it gates** (`last_trim_ts`, `last_baseline_learn_ts`, the efficiency
   coordinator's solar-fit stamp): in memory it turns "once a day" into "once per

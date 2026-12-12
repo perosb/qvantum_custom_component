@@ -404,9 +404,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # rather than from hourly means (see DhwMeterWindow). Persisted with
         # the COP snapshot so a restart does not blank a week-long window.
         self._dhw_meter = DhwMeterWindow()
-        # Rolling space-heating output for the adaptive curve's load term. Not
-        # persisted: the coverage gate then waits out a restart instead of
-        # booking hours no poll observed.
+        # Rolling space-heating output for the adaptive curve's load term.
+        # Persisted with the COP snapshot: a restart resumes the evidence it
+        # already has instead of waiting the coverage gate out, and the gap
+        # across the outage is never booked as an observed interval.
         self._heating_power_mean = HeatingPowerWindow()
         # The same window, for the compressor's electrical input. The load term's
         # guard compares a mean with a mean: against an instantaneous reading a
@@ -696,6 +697,21 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # starting from nothing: the held value is restored above, and this is
         # the evidence behind it.
         self._restore_cop_history(data.get("cop_history"))
+        # The load term's windows. Restored as evidence only: the buckets keep
+        # their observed seconds, the gap since the last poll is not booked
+        # (``last_ts`` starts fresh), and anything older than the window is
+        # pruned -- so a restart resumes instead of waiting the gate out, and
+        # a long outage restores nothing.
+        now_ts = dt_util.utcnow().timestamp()
+        self._heating_power_mean = HeatingPowerWindow.from_state(
+            data.get("heating_power_window"), now_ts=now_ts
+        )
+        self._compressor_power_mean = HeatingPowerWindow.from_state(
+            data.get("compressor_power_window"), now_ts=now_ts
+        )
+        self._air_delta_mean = HeatingPowerWindow.from_state(
+            data.get("air_delta_window"), now_ts=now_ts
+        )
         if self._cop_last:
             _LOGGER.debug("Restored COP snapshot: %s", self._cop_last)
         if self._cop_history:
@@ -1101,6 +1117,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             or self._dhw_charge_electrical_kwh > 0.0
             or any(self._cop_last.get(key) is not None for key in _COP_KEYS)
             or len(self._cop_history) > 1
+            or self._heating_power_mean.buckets
         ):
             # Nothing has been computed yet; do not write an empty snapshot on
             # every boot.
@@ -1124,6 +1141,12 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # The window behind `cop_heating`, so a restart recomputes the
             # figure from the evidence instead of waiting for new samples.
             "cop_history": self._cop_history_rows(),
+            # The load term's windows: same rule, so a restart does not blank
+            # the 2 h mean (the buckets carry only observed seconds; the
+            # outage is never one of them).
+            "heating_power_window": self._heating_power_mean.as_state(),
+            "compressor_power_window": self._compressor_power_mean.as_state(),
+            "air_delta_window": self._air_delta_mean.as_state(),
         }
         try:
             await self._cop_store.async_save(payload)
@@ -1157,6 +1180,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 if not self._cop_history
                 else self._cop_history[-1][0].isoformat()
             ),
+            # The load term's windows move on every poll too; without them in
+            # the signature a poll that only extended them would not be saved.
+            self._heating_power_mean.signature(),
+            self._compressor_power_mean.signature(),
+            self._air_delta_mean.signature(),
         )
 
     def _cop_time_iso(self, key: str) -> str | None:
@@ -1905,7 +1933,6 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._async_sync_tap_water_capacity_issue()
             self._calculate_cop(values)
             self._calculate_dhw_meter(values)
-            await self._persist_cop_state()
 
             # Derived on both transports: the efficiency coordinator's heat-loss
             # and thermal fits read this sensor's hourly means, and they are
@@ -1920,6 +1947,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # a mean over the window *is* the energy over the window. Measured 2026-11-20 on a cloud entry: `heatingpower`
             # derived 1465.7 W and 2368.2 W from 0.1 kWh steps at a 120 s poll.
             self._calculate_heating_power_mean(values)
+            # After the windows have moved: the persisted snapshot is what a
+            # restart resumes from, and saving it one poll behind would always
+            # lose the newest booked interval (the one that can sit on the gate).
+            await self._persist_cop_state()
 
             if self.modbus_enabled:
                 self._calculate_dhw_power(values)

@@ -323,12 +323,66 @@ class HeatingPowerWindow:
     so the interval says nothing about the house either way.
 
     State is bounded (one small bucket per hour, pruned to the window) and
-    deliberately not persisted: after a restart the coverage gate has to be
-    waited out rather than booking hours nobody observed.
+    persisted with the COP snapshot: a restart resumes the evidence it already
+    has instead of waiting the coverage gate out, while the interval across the
+    outage is never booked (``last_ts`` is not restored).
     """
 
     buckets: dict[int, list[float]] = field(default_factory=dict)
     last_ts: float | None = None
+
+    def signature(self) -> tuple:
+        """Cheap change detector for the persisted snapshot."""
+        return (
+            len(self.buckets),
+            max(self.buckets) if self.buckets else None,
+            round(sum(slot[1] for slot in self.buckets.values())),
+            round(sum(slot[0] for slot in self.buckets.values())),
+        )
+
+    def as_state(self) -> list[list[float]]:
+        """Buckets as ``[[bucket_start, weighted_w_s, seconds], ...]``.
+
+        ``last_ts`` is deliberately not part of it: after a restart the gap
+        since the last poll must not be booked as one observed interval.
+        """
+        return [
+            [float(bucket), round(slot[0], 3), round(slot[1], 3)]
+            for bucket, slot in sorted(self.buckets.items())
+        ]
+
+    @classmethod
+    def from_state(
+        cls, state: object, *, now_ts: float | None = None
+    ) -> HeatingPowerWindow:
+        """Rebuild a window from :meth:`as_state`, keeping only evidence.
+
+        Rows are validated one by one (a corrupt store must not break the
+        poll), a bucket stamped in the future is dropped (a clock jump is not
+        observed seconds) and buckets older than the window are pruned. The
+        window starts with no ``last_ts``, so the first interval after the
+        restore is not credited either.
+        """
+        window = cls()
+        if not isinstance(state, (list, tuple)):
+            return window
+        now = finite(now_ts)
+        for row in state:
+            if not isinstance(row, (list, tuple)) or len(row) != 3:
+                continue
+            bucket = finite(row[0])
+            weighted = finite(row[1])
+            seconds = finite(row[2])
+            if bucket is None or weighted is None or seconds is None:
+                continue
+            if weighted < 0.0 or seconds <= 0.0:
+                continue
+            if now is not None and bucket > now:
+                continue
+            window.buckets[int(bucket)] = [weighted, seconds]
+        if now is not None:
+            window._prune(now)
+        return window
 
     def add(
         self,

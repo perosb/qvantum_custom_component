@@ -472,12 +472,30 @@ async def test_cop_diagnostics_reports_the_restored_history(hass):
             ),
         ]
     )
+    # The load term's window is persisted beside it, so its restored state has
+    # to be readable too (coverage and mean, not the rows).
+    coordinator._heating_power_mean = SimpleNamespace(
+        buckets={0: [2000.0 * 600.0, 600.0]}
+    )
+    coordinator._compressor_power_mean = SimpleNamespace(buckets={})
     runtime = _runtime(coordinator, maintenance=_maintenance())
     result = await async_get_config_entry_diagnostics(hass, _entry(runtime))
 
     cop = result["coordinator"]["cop"]
     assert cop["heating_history_samples"] == 2
     assert cop["heating_history_span_seconds"] == 120.0
+    assert cop["heating_power_window"] == {
+        "buckets": 1,
+        "seconds": 600.0,
+        "mean_w": 2000.0,
+    }
+    # An empty window is reported as such, not omitted: "restored nothing" is
+    # an answer a report needs after a long outage.
+    assert cop["compressor_power_window"] == {
+        "buckets": 0,
+        "seconds": 0.0,
+        "mean_w": None,
+    }
     json.dumps(result)
 
 
