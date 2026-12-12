@@ -1032,6 +1032,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: a restart cannot replay days of integration: the catch-up is bounded.
         self._room_integral = 0.0
         self._room_integral_ts: float | None = None
+        #: Set when a stored integral is restored: the first observing cycle
+        #: then only stamps the clock. An outage is not evidence of a house that
+        #: stayed warm, and the 6 h catch-up is for gaps inside a running
+        #: session, not across a restart.
+        self._room_integral_restore_pending = False
         #: Knots of the last active write cycle, for the diagnostics dump: it
         #: explains why a knot the dump shows can be older than the computed one.
         self._write_scope: tuple[str, ...] = ()
@@ -1609,6 +1614,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         integral = data.get("room_integral")
         if isinstance(integral, (int, float)) and not isinstance(integral, bool):
             self._room_integral = max(-ROOM_INTEGRAL_MAX_C, min(0.0, float(integral)))
+            # A restored value may not act on time nobody observed: the first
+            # cycle stamps the clock, then the bounded catch-up applies to gaps
+            # inside the running session.
+            self._room_integral_restore_pending = True
         integral_ts = data.get("room_integral_ts")
         if isinstance(integral_ts, (int, float)) and not isinstance(integral_ts, bool):
             self._room_integral_ts = float(integral_ts)
@@ -3219,6 +3228,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """
         self._room_integral = 0.0
         self._room_integral_ts = None
+        self._room_integral_restore_pending = False
 
     async def _async_update_room_integral(self, result: Any, now_ts: float) -> None:
         """Advance the room-error integral one bounded step.
@@ -3231,9 +3241,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
         Every gate here is a way the step could be wrong rather than slow: a
         mean over too few samples, a target that is missing (an error without a
-        reference is undefined), the room gain unknown (no conversion), the
-        cold floor acting this cycle (heat protection wins), and the total
-        adjustment already saturated (there is no headroom to steer).
+        reference is undefined), the room gain unknown (no conversion), and the
+        cold floor or a saturated total, both of which may hold a step but only
+        one that **deepens** the correction: an unwind moves toward zero and can
+        only relieve them.
         """
         if (
             self._baseline is None
@@ -3241,10 +3252,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             or result is None
             or not self._terms.get("room_integral", True)
         ):
-            return
-        if result.cap_floor_c is not None:
-            return
-        if abs(result.adjustment_c) >= TOTAL_MAX_C - 1e-9:
             return
         mean = self._indoor_margin_mean
         if (
@@ -3262,10 +3269,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         ):
             return
         previous_ts = self._room_integral_ts
-        if previous_ts is None:
-            # First observation of this regime: stamp it and take no step. A
-            # restored integral is also limited to the catch-up window below,
-            # because an outage is not evidence of a house that stayed warm.
+        if previous_ts is None or getattr(
+            self, "_room_integral_restore_pending", False
+        ):
+            # First observation of this regime, or the first cycle after a
+            # restore: stamp it and take no step. The catch-up below is for a gap
+            # inside a running session, because an outage is not evidence.
+            self._room_integral_restore_pending = False
             self._room_integral_ts = now_ts
             await self._async_persist()
             return
@@ -3279,12 +3289,23 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             gain_c_per_c=gain,
             elapsed_hours=elapsed_hours,
         )
+        previous = self._room_integral
+        if updated < previous - 1e-9 and (
+            result.cap_floor_c is not None
+            or abs(result.adjustment_c) >= TOTAL_MAX_C - 1e-9
+        ):
+            # A deepening step behind the cold floor or a saturated total is a
+            # hidden debt: clamped now, acting later. The unwind is the other
+            # direction and is always allowed -- holding it made the integral a
+            # ratchet that could never return to zero once the house was cold.
+            updated = previous
         self._room_integral_ts = now_ts
-        if abs(updated - self._room_integral) <= 1e-9:
+        if abs(updated - previous) <= 1e-9:
+            await self._async_persist()
             return
         _LOGGER.debug(
             "Room-error integral %.3f -> %.3f K (mean error %.2f K over %d samples)",
-            self._room_integral,
+            previous,
             updated,
             mean,
             getattr(self, "_indoor_margin_samples", 0),

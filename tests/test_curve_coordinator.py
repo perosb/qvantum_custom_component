@@ -2610,6 +2610,61 @@ async def test_room_integral_returns_to_zero_when_the_house_is_cold() -> None:
     assert coordinator._room_integral == pytest.approx(0.0, abs=0.01)
 
 
+async def test_room_integral_unwinds_while_the_cold_floor_applies() -> None:
+    """A cold house walks the correction back, not deeper.
+
+    The floor edge exists on every cold cycle even when it does not bind, and
+    the guard used to return before the step -- so the documented symmetric
+    unwind (``heating_curve.room_integral_step``) could never run in
+    production. The old test passed only because it fed a warm CurveResult
+    with a cold mean.
+    """
+    coordinator, _warm = _warm_house_coordinator()
+    now = 1_760_000_000.0
+    cycle = 900.0
+    result = compute_curve(
+        baseline=BASELINE,
+        now_ts=int(now),
+        forecast_temperature={},
+        ghi_by_hour={},
+        indoor_margin_c=-0.8,
+    )
+    assert result.cap_floor_c is not None
+    assert result.capped_by_indoor is False
+
+    coordinator._room_integral = -0.6
+    coordinator._room_integral_ts = now
+    coordinator._indoor_margin_mean = -0.8
+    coordinator._indoor_margin_samples = 96
+    for quarter in range(2 * 96):
+        await coordinator._async_update_room_integral(
+            result, now + (quarter + 1) * cycle
+        )
+
+    assert coordinator._room_integral == pytest.approx(0.0, abs=0.01)
+
+
+async def test_room_integral_first_cycle_after_a_restore_only_stamps() -> None:
+    """An outage is not evidence: a restored value may not act on it."""
+    now = 1_760_000_000.0
+    coordinator, result = _warm_house_coordinator()
+    coordinator._store = FakeStore(
+        {"room_integral": -1.4, "room_integral_ts": now - 2 * 86400.0}
+    )
+
+    await coordinator.async_restore()
+    assert coordinator._room_integral == pytest.approx(-1.4)
+
+    await coordinator._async_update_room_integral(result, now)
+
+    assert coordinator._room_integral == pytest.approx(-1.4)
+    assert coordinator._room_integral_ts == now
+
+    # The next cycle does use the elapsed time, bounded by the catch-up cap.
+    await coordinator._async_update_room_integral(result, now + 900.0)
+    assert coordinator._room_integral < -1.4
+
+
 async def test_room_integral_freezes_when_the_cold_floor_or_bound_bites() -> None:
     """Heat protection and a saturated total both win over the integrator."""
     coordinator, _result = _warm_house_coordinator()
@@ -2627,10 +2682,22 @@ async def test_room_integral_freezes_when_the_cold_floor_or_bound_bites() -> Non
 
     await coordinator._async_update_room_integral(cold, now + 86400.0)
     assert coordinator._room_integral == pytest.approx(-0.5)
+    # A held step still advances the clock: a cold period must not bank a
+    # catch-up for later.
+    assert coordinator._room_integral_ts == now + 86400.0
 
     saturated = replace(_result, adjustment_c=TOTAL_MAX_C)
-    await coordinator._async_update_room_integral(saturated, now + 86400.0)
+    await coordinator._async_update_room_integral(saturated, now + 2 * 86400.0)
     assert coordinator._room_integral == pytest.approx(-0.5)
+
+    # The other direction is always allowed: at a saturated *negative* total a
+    # cold house unwinds the integral toward zero instead of being held.
+    saturated_down = replace(_result, adjustment_c=-TOTAL_MAX_C)
+    coordinator._indoor_margin_mean = -0.8
+    await coordinator._async_update_room_integral(
+        saturated_down, now + 3 * 86400.0
+    )
+    assert coordinator._room_integral > -0.5
 
 
 async def test_room_integral_resets_on_setpoint_change_and_revert() -> None:

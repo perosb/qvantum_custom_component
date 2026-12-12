@@ -816,8 +816,10 @@ The rules that must not drift:
   authority, added **before** `TOTAL_MAX_C` and
   the indoor cap so the floor can lift it and the ceiling cannot veto it, reset
   (never seeded) on reversion, on the pump leaving User defined and on a setpoint
-  change, and silent in shadow. Its catch-up after a restore is capped, because
-  an outage is not evidence.
+  change, and silent in shadow. After a restore the first cycle takes no step
+  (it only stamps the clock); a gap in a running session may catch up at most
+  6 h, because an outage is not evidence. The cold floor and a saturated total
+  hold only a step that deepens it: the unwind toward zero always runs.
 - `ready` compares the **learned baseline** to `cal_heat_temp` on heating hours,
   with the pump's room term removed: median ≤ 1.5 °C, p95 ≤ 3.0 °C, ≥ 3 days and
   ≥ 24 heating hours. A tighter median gate is unreachable by a ten-degree
