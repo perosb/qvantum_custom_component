@@ -988,8 +988,10 @@ class QvantumPowerEntity(QvantumBaseSensorEntity):
                 "counter": "heatingenergy",
                 "window_hours": 2,
                 "note": (
-                    "A two-hour mean over the intervals the compressor heated; "
-                    "still the pump's computed energy, so a lower bound."
+                    "A two-hour mean over the intervals the compressor served "
+                    "the house: heating output, and idle coasting booked as 0 W "
+                    "because coasting is the shortfall being measured. Still "
+                    "the pump's computed energy, so a lower bound."
                 ),
             }
             coverage = self._values.get("heating_power_mean_coverage_seconds")
