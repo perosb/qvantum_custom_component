@@ -317,9 +317,10 @@ class HeatingPowerWindow:
 
     ``counted`` says whether an interval is evidence at all: a poll while the
     pump heats or stands idle counts (idle as 0 W, because coasting *is* the
-    shortfall being measured), while DHW, defrost and cooling polls do not —
-    the compressor was working on something else, so the interval says nothing
-    about the house either way.
+    shortfall being measured), and so does a defrost — the mode stays Heating
+    with the compressor standing still, so it books 0 W as well. DHW and
+    cooling polls do not count: the compressor was working on something else,
+    so the interval says nothing about the house either way.
 
     State is bounded (one small bucket per hour, pruned to the window) and
     deliberately not persisted: after a restart the coverage gate has to be

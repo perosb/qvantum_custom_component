@@ -330,9 +330,11 @@ class QvantumCalculationsMixin:
         the house, which is a property of a whole compressor cycle. Reading
         ``heatingpower`` once per curve cycle aliased the cycling, so the mean
         is accumulated here at poll resolution instead: heating polls
-        contribute their output, idle polls contribute 0 W (coasting is the
-        shortfall being measured) and DHW/defrost/cooling polls contribute
-        nothing at all, because the compressor was working on something else.
+        contribute their output, idle polls and defrost stops contribute 0 W
+        (coasting is the shortfall being measured, and a defrost keeps the mode
+        at Heating while the compressor stands still), and DHW/cooling polls
+        contribute nothing at all, because the compressor was working on
+        something else.
 
         The running mean travels in ``values`` so it also shows up in the
         diagnostics dump; the curve coordinator reads it instead of the
@@ -353,6 +355,11 @@ class QvantumCalculationsMixin:
         mean = self._heating_power_mean.mean_w(now_ts)
         if mean is not None:
             values["heating_power_mean_w"] = round(mean, 1)
+            # The sensor reports how much evidence the mean rests on: the gate
+            # is 30 min inside a 2 h window, so the coverage is not a constant.
+            values["heating_power_mean_coverage_seconds"] = round(
+                self._heating_power_mean.coverage_seconds(now_ts), 1
+            )
         # The same intervals, the same weighting, for the electrical side. The
         # guard against an implausible thermal reading compares like with like:
         # a mean against an instantaneous value would read a cycling pump as one
