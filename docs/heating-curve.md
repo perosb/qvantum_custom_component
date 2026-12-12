@@ -667,9 +667,13 @@ curve when the house is warm, and the trims read the pump's supply.
 It is added to the shared total **before** `TOTAL_MAX_C` and the indoor cap, for
 two reasons: the protective floor must be able to lift it (the floor raises the
 whole total, integral included), and the warm ceiling must never be able to
-block the one term that pushes down. A restored value may catch up at most
-`ROOM_INTEGRAL_MAX_CATCHUP_HOURS` (6 h), because an outage is not evidence of a
-house that stayed warm; the first cycle after a restore only stamps the clock.
+block the one term that pushes down. A restored value takes no step in its
+first cycle: that cycle only stamps the clock (the restored value is still part
+of the total). Afterwards it may catch up at most
+`ROOM_INTEGRAL_MAX_CATCHUP_HOURS` (6 h) for a gap in a running session, because
+an outage is not evidence of a house that stayed warm. The cold floor and a
+saturated total hold only a step that **deepens** the correction; an unwind
+toward zero always runs, which is what keeps the term from becoming a ratchet.
 It resets — with no seed — on reversion, on the pump leaving User defined, and
 on a setpoint change: a value learnt against a target that has since been raised
 would keep pulling supply down right when more heat was asked for.
