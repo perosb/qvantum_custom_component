@@ -446,17 +446,24 @@ def points_in_reach(
     forecast_temperature: Mapping[int, float],
     *,
     outdoor_c: float | None = None,
+    now_ts: int | None = None,
     margin_knots: int = REACH_MARGIN_KNOTS,
 ) -> tuple[str, ...]:
     """Curve knots the pump can interpolate before the weather changes.
 
     The table is interpolated, so only the knot pair bracketing an outdoor
     temperature can affect the supply the pump asks for. A knot below the
-    coldest hour in the forecast cannot be reached before the next forecast
-    arrives (the coordinator refetches hourly), so rewriting it only moves a
-    number nothing reads. That matters because the shared adjustment moves all
-    knots together: on a mild day the cold end used to be rewritten several
-    times a day for weather that was not coming.
+    coldest hour ahead cannot be reached before the next forecast arrives (the
+    coordinator refetches every cycle, 15 min), so rewriting it only moves a
+    number nothing reads. That matters because the shared adjustment moves all knots together:
+    on a mild day the cold end used to be rewritten several times a day for
+    weather that was not coming.
+
+    ``now_ts`` drops the forecast hours that already happened: the payload
+    Open-Meteo answers with covers a few hours back as well, and a cold hour
+    behind us says nothing about what the pump will interpolate next. Without
+    it every value counts, which is what a caller holding only a forecast
+    (and no clock) gets.
 
     ``margin_knots`` keeps that many knots beyond the coldest forecast hour, so
     a forecast that is too warm still leaves the reachable segments covered.
@@ -467,7 +474,14 @@ def points_in_reach(
     returned — nothing is known then, so nothing may be skipped.
     """
     reachable: list[float] = []
-    candidates: list[object] = [outdoor_c, *forecast_temperature.values()]
+    now_hour = None if now_ts is None else int(now_ts) - (int(now_ts) % 3600)
+    candidates: list[object] = [outdoor_c]
+    for hour_ts, value in forecast_temperature.items():
+        if now_hour is not None and isinstance(hour_ts, (int, float)) and not isinstance(
+            hour_ts, bool
+        ) and hour_ts < now_hour:
+            continue
+        candidates.append(value)
     for candidate in candidates:
         if isinstance(candidate, bool) or not isinstance(candidate, (int, float)):
             continue
