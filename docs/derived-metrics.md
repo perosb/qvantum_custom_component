@@ -94,6 +94,12 @@ tracks the load a counter-derived draw figure could not: only 2 % of the polls
 inside a heating phase read 0 W and 1.5 % exceed twice the median, where the
 old counter-derived `dhwpower` sat at 0 W on 24 % of its draw polls.
 
+The sensor says what it is: **`quality: counter_rate`** with **`counter:
+heatingenergy`**, so a card can present it as a rate rather than a wattmeter —
+a measured power (`powertotal`) carries no such attribute. `cop_heating` carries
+**`quality: lower_bound`** for the same reason: the counter's under-read makes
+the ratio a floor on the machine's COP, never a measurement of it.
+
 It is derived on **both** transports, and so is the curve's load term: that term
 reads a 30-minute rolling mean, not the instantaneous figure, so the cloud's
 counter staircase aliases it no more than it aliases the hourly means the

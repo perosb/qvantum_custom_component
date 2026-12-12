@@ -561,6 +561,30 @@ class TestQvantumPowerEntity:
         assert not hasattr(entity, "_attr_suggested_display_precision")
         assert entity.native_value == expected_state
 
+    def test_heating_power_is_marked_as_a_counter_rate(
+        self, mock_coordinator, mock_device
+    ):
+        """The card must be able to say the figure is a counter rate.
+
+        ``heatingpower`` is ``heatingenergy`` held between 0.1 kWh steps, and
+        that counter under-reads in some regimes — the instantaneous value can
+        be one step, not one power.
+        """
+        entity = QvantumPowerEntity(
+            mock_coordinator, "heatingpower", mock_device, True
+        )
+
+        attributes = entity.extra_state_attributes
+        assert attributes["quality"] == "counter_rate"
+        assert attributes["counter"] == "heatingenergy"
+        assert "lower bound" in attributes["note"]
+
+    def test_a_measured_power_carries_no_quality(self, mock_coordinator, mock_device):
+        """``powertotal`` is the pump's own reading, not a counter rate."""
+        entity = QvantumPowerEntity(mock_coordinator, "powertotal", mock_device, True)
+
+        assert entity.extra_state_attributes is None
+
 
 class TestQvantumPressureEntity:
     """Test the QvantumPressureEntity class."""
@@ -1493,6 +1517,8 @@ class TestQvantumEfficiencySensors:
         assert entity.extra_state_attributes["attribution"].startswith(
             "heating-mode"
         )
+        # The counter's booked heat is a lower bound on the machine's COP.
+        assert entity.extra_state_attributes["quality"] == "lower_bound"
         # No window observed yet (a restart): the constant is the answer, and
         # the sums are left out rather than reported as a zero measurement.
         assert entity.extra_state_attributes["window_seconds"] == 3600
