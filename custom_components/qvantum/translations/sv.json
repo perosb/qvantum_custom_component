@@ -268,6 +268,9 @@
       "heatingpower": {
         "name": "Värmeeffekt"
       },
+      "heating_power_mean_w": {
+        "name": "Värmeeffekt (2 h medel)"
+      },
       "dhwpower": {
         "name": "Effekt vid varmvattenuttag"
       },

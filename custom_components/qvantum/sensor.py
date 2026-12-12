@@ -261,6 +261,9 @@ _COP_SENSOR_KEYS = frozenset({"cop_heating", "cop_dhw"})
 #: so the cloud side gets an entity (and therefore statistics) without putting a
 #: derived key into the fetch lists.
 _HEATING_POWER_KEY = "heatingpower"
+#: The 2 h rolling mean of `heatingpower` (the figure the curve's load term
+#: reads). Stable where the instantaneous counter rate is a held step.
+_HEATING_POWER_MEAN_KEY = "heating_power_mean_w"
 _COP_ICONS: dict[str, str] = {
     "cop_heating": "mdi:heat-pump",
     "cop_dhw": "mdi:water-boiler",
@@ -514,6 +517,12 @@ async def async_setup_entry(
             coordinator, _HEATING_POWER_KEY, device, True
         )
     )
+    # The stable figure: a 2 h mean over the intervals the compressor actually
+    # heated, published only once 30 min of evidence exists. The instantaneous
+    # rate above is a held counter step; this is what a user should read.
+    sensors.append(
+        QvantumPowerEntity(coordinator, _HEATING_POWER_MEAN_KEY, device, True)
+    )
     for charge_key in sorted(_DHW_CHARGE_KEYS):
         sensors.append(
             _get_sensor_type(charge_key)(coordinator, charge_key, device, True)
@@ -638,6 +647,7 @@ async def async_setup_entry(
         "hpid",
         "tap_stop",
         _HEATING_POWER_KEY,
+        _HEATING_POWER_MEAN_KEY,
         *_COP_SENSOR_KEYS,
         *_DHW_CHARGE_KEYS,
         _DEFROST_COUNT_KEY,
@@ -972,6 +982,20 @@ class QvantumPowerEntity(QvantumBaseSensorEntity):
         instantaneous value can be one step rather than one power. The
         attributes let a card show the quality instead of implying a wattmeter.
         """
+        if self._metric_key == _HEATING_POWER_MEAN_KEY:
+            attributes = {
+                "quality": "counter_rate_mean",
+                "counter": "heatingenergy",
+                "window_hours": 2,
+                "note": (
+                    "A two-hour mean over the intervals the compressor heated; "
+                    "still the pump's computed energy, so a lower bound."
+                ),
+            }
+            coverage = self._values.get("heating_power_mean_coverage_seconds")
+            if isinstance(coverage, (int, float)) and not isinstance(coverage, bool):
+                attributes["coverage_seconds"] = round(float(coverage))
+            return attributes
         if self._metric_key not in _COUNTER_RATE_POWER_KEYS:
             return None
         return {

@@ -100,6 +100,15 @@ a measured power (`powertotal`) carries no such attribute. `cop_heating` carries
 **`quality: lower_bound`** for the same reason: the counter's under-read makes
 the ratio a floor on the machine's COP, never a measurement of it.
 
+**Read the mean, not the step.** `heating_power_mean_w` is the same counter's
+**two-hour rolling mean over the intervals the compressor actually heated** (DHW,
+defrost and element-demanded polls contribute nothing), published only once
+30 minutes of evidence exists and carrying its `coverage_seconds`. It is the
+figure the curve's load term already reads, and it is the one a card should
+show: the instantaneous value is a held 0.1 kWh step, so a 15 s poll makes one
+step look like 24 kW and a stalled counter look like a fault. The mean is still
+the pump's computed energy — a lower bound — but it no longer jumps.
+
 It is derived on **both** transports, and so is the curve's load term: that term
 reads a 30-minute rolling mean, not the instantaneous figure, so the cloud's
 counter staircase aliases it no more than it aliases the hourly means the
