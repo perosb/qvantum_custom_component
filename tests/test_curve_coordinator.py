@@ -5762,7 +5762,7 @@ def test_the_reach_is_one_definition_for_the_writes_and_the_counters() -> None:
     """
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
 
-    reach = coordinator._points_in_reach(VALUES, {1_760_000_000: 10.0})
+    reach = coordinator._points_in_reach(VALUES, {int(time.time()) + 3600: 10.0})
 
     assert "curve_10" in reach
     assert "curve_0" in reach

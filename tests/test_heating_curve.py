@@ -2182,6 +2182,26 @@ class TestPointsInReach:
         assert points_in_reach({}) == CURVE_KEYS
         assert points_in_reach({0: None, 3600: "x"}, outdoor_c=None) == CURVE_KEYS
 
+    def test_a_cold_hour_that_already_happened_is_not_reachable(self):
+        # The payload carries the last hours too; a cold one behind us cannot
+        # be interpolated before the next refetch, so it must not widen the
+        # scope (the counters would mark a day the weather left).
+        now = 1_800_000_000
+        assert points_in_reach(
+            {now - 6 * 3600: -20.0, now: 10.0, now + 3600: 11.0}, now_ts=now + 60
+        ) == ("curve_20", "curve_10", "curve_0", "curve_minus_10")
+
+    def test_the_measured_reading_stays_in_reach_when_the_forecast_is_behind(self):
+        # A reading is current, whichever hour the forecast started on.
+        now = 1_800_000_000
+        assert "curve_minus_30" in points_in_reach(
+            {now - 3600: 15.0}, outdoor_c=-20.0, now_ts=now + 60
+        )
+
+    def test_a_forecast_entirely_behind_is_the_same_as_no_forecast(self):
+        now = 1_800_000_000
+        assert points_in_reach({now - 3600: -20.0}, now_ts=now + 60) == CURVE_KEYS
+
     def test_a_mild_forecast_leaves_the_cold_end_alone(self):
         # 3.4 … 14.1 °C uses the 10→20, 10→0 and 0→−10 segments; −20 and −30
         # cannot be reached before the next refetch.

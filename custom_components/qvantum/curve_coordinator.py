@@ -2119,7 +2119,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             )
         return frozenset(
             points_in_reach(
-                forecast_temperature, outdoor_c=self._numeric(values.get("bt1"))
+                forecast_temperature,
+                outdoor_c=self._numeric(values.get("bt1")),
+                # The payload carries the last hours as well; only what lies
+                # ahead can be interpolated before the next refetch.
+                now_ts=int(dt_util.utcnow().timestamp()),
             )
         )
 

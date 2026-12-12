@@ -1036,9 +1036,10 @@ the registers hold whole degrees:
 - **Only knots the forecast can reach** (`points_in_reach()` in
   `heating_curve.py`). The pump interpolates the table, so
   only the knot pair bracketing the outdoor temperature affects the supply it
-  asks for. Knots below the coldest hour of the forecast cannot be used before
+  asks for. Knots below the coldest hour ahead in the forecast cannot be used before
   the next forecast arrives (the payload is refetched every cycle, 15
-  minutes), so they keep the value already on the pump. One knot of margin (`REACH_MARGIN_KNOTS`) is kept
+  minutes), so they keep the value already on the pump. Hours that already
+  happened are ignored even though the payload carries them. One knot of margin (`REACH_MARGIN_KNOTS`) is kept
   below the coldest forecast hour — a forecast 10 K too warm still leaves every reachable segment
   with both endpoints written. There is no margin on the warm side: a warm
   overshoot only moves the pump onto a flatter, lower part of the curve that the
