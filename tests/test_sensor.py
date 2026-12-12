@@ -684,7 +684,7 @@ CURVE_BASELINE = {
 
 def _curve_snapshot(**overrides) -> CurveSnapshot:
     values = dict(
-        shadow=True,
+        pump_auto=True,
         points={key: value + 1.0 for key, value in CURVE_BASELINE.items()},
         baseline=dict(CURVE_BASELINE),
         adjustment_c=1.0,
@@ -748,6 +748,8 @@ class _WindowStub:
 def _curve_coordinator(snapshot: CurveSnapshot, *, daily=None) -> QvantumCurveCoordinator:
     coordinator = QvantumCurveCoordinator.__new__(QvantumCurveCoordinator)
     coordinator.data = snapshot if daily is None else replace(snapshot, daily_model=daily)
+    # The real object has it from __init__; `active` reads it.
+    coordinator._mode = "shadow"
     return coordinator
 
 
@@ -1359,12 +1361,12 @@ class TestQvantumCurveSensors:
 
     def test_advice_sensor_name_whose_curve_it_describes(self, mock_device):
         shadow = QvantumCurveAdviceSensor(
-            _curve_coordinator(_curve_snapshot(shadow=True)),
+            _curve_coordinator(_curve_snapshot(pump_auto=True)),
             "adaptive_curve_advice",
             mock_device,
         )
         active = QvantumCurveAdviceSensor(
-            _curve_coordinator(_curve_snapshot(shadow=False)),
+            _curve_coordinator(_curve_snapshot(pump_auto=False)),
             "adaptive_curve_advice",
             mock_device,
         )

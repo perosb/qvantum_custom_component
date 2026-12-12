@@ -803,8 +803,13 @@ Entities:
   curve signal that works **before readiness**: the trims say nothing in shadow
   because they only run while active, and readiness compares our baseline with
   the pump rather than the house with the target. The `applies_to` attribute
-  says whose curve the verdict describes — `pump` while in shadow (the pump runs
-  its own table, so that is the curve the rooms feel) and `table` once active.
+  says what the verdict describes: `pump` while the pump runs its own Auto
+  curve, `table` when it runs a user-defined table (ours while the curve is
+  active, otherwise whatever is configured there). It follows the pump's state,
+  not our control mode: a reversion that could not be written leaves our table
+  running while the mode is shadow. The deviation sensor's `shadow` attribute
+  is the *pump's* state (`true` = holding 22 is Auto), kept under that name for
+  the cached card; it is not "the module is in shadow mode".
   Main-UI entity, enabled by default. The state is deliberately untranslated:
   it is something to automate on, and a translated state would move with the UI
   language.

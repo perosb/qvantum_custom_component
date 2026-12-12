@@ -755,7 +755,7 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "forecast_now_c": forecast_now,
         "writable": bool(getattr(coordinator, "writable", False)),
         "mode": getattr(coordinator, "_mode", None),
-        "shadow": None if snapshot is None else getattr(snapshot, "shadow", None),
+        "pump_auto": None if snapshot is None else getattr(snapshot, "pump_auto", None),
         "revert_pending": bool(getattr(coordinator, "_revert_pending", False)),
         "forecast_ok": bool(getattr(coordinator, "_forecast_ok", False)),
         "forecast_reused": bool(getattr(coordinator, "_forecast_reused", False)),

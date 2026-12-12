@@ -270,7 +270,11 @@ class RoomTracking:
 class CurveSnapshot:
     """Curve coordinator data consumed by the curve sensors."""
 
-    shadow: bool
+    #: The pump runs its own **Auto** curve (holding 22 = 0). Not the same as
+    #: "the module is in shadow mode": with the curve off and the pump on a
+    #: user-defined table we did not author, both are true of ``active`` but
+    #: this is false. It was named ``shadow``, which is the other meaning.
+    pump_auto: bool
     points: Mapping[str, float]
     baseline: Mapping[str, float]
     adjustment_c: float
@@ -2164,7 +2168,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
     def _empty_snapshot(self) -> CurveSnapshot:
         return CurveSnapshot(
-            shadow=True,
+            pump_auto=True,
             points=dict(self._baseline) if self._baseline else {},
             baseline=dict(self._baseline) if self._baseline else {},
             adjustment_c=0.0,
@@ -3923,7 +3927,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         pump_user_defined = (
             values.get("curve_type_heating") == HeatingCurveType.USER_DEFINED
         )
-        shadow = not pump_user_defined
+        pump_auto = not pump_user_defined
         deviation = None
         if result is not None:
             measured_outdoor = values.get("bt1")
@@ -4018,7 +4022,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             else measured_age_hours(measured.measured_at, now_ts)
         )
         snapshot = CurveSnapshot(
-            shadow=shadow,
+            pump_auto=pump_auto,
             points=points,
             baseline=baseline,
             adjustment_c=0.0 if result is None else result.adjustment_c,
