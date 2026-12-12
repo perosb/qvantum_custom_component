@@ -61,6 +61,7 @@ from custom_components.qvantum.heating_curve import (
     solar_adjustment_c,
     solar_raw_adjustment_c,
     trim_evidence_hours,
+    trim_evidence_span,
     trim_extrapolated_points,
     trim_residuals,
     wind_adjustment_c,
@@ -1110,6 +1111,38 @@ def test_trim_residuals_filters_corrupt_input() -> None:
 
     assert trims is not None
     assert trims["curve_10"] == pytest.approx(0.2)
+
+
+def test_a_bucket_of_corrupt_errors_is_not_evidence() -> None:
+    """Span, evidence hours and the taper read one cleaned data set.
+
+    ``trim_residuals`` discards a row whose room error is not finite; the
+    counters that decide how far a knot's indication is trusted used to keep
+    it. Six such rows at -20 C widened the span to -20..10 and handed the
+    -10 and -20 knots a full extrapolated indication with no evidence behind
+    them.
+    """
+    valid = [
+        (BASE_HOUR - index * 3600, outdoor, -1.0)
+        for outdoor in (0.0, 10.0)
+        for index in range(8)
+    ]
+    corrupt = [
+        (BASE_HOUR - index * 3600, -20.0, float("nan")) for index in range(6)
+    ]
+    observations = valid + corrupt
+
+    assert trim_evidence_span(observations) == (0.0, 10.0)
+    assert trim_evidence_hours(observations)["curve_minus_20"] == 0
+    assert "curve_minus_10" in trim_extrapolated_points(observations)
+    assert "curve_minus_20" in trim_extrapolated_points(observations)
+
+    trims = trim_residuals(BASELINE, observations, BASE_HOUR)
+
+    assert trims is not None
+    assert trims["curve_minus_10"] == 0.0
+    assert trims["curve_minus_20"] == 0.0
+    assert trims["curve_0"] != 0.0
 
 
 def test_trim_residuals_discounts_extrapolation_by_its_distance() -> None:
