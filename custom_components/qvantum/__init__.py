@@ -49,7 +49,7 @@ from .const import (
     modbus_link_settings,
 )
 from .coordinator import QvantumDataUpdateCoordinator, resolve_transport
-from .curve_coordinator import QvantumCurveCoordinator, async_stored_curve_mode
+from .curve_coordinator import QvantumCurveCoordinator, async_curve_needs_revert
 from .efficiency_coordinator import QvantumEfficiencyCoordinator
 from .extra_dhw import ExtraDhwTimer
 from .maintenance_coordinator import QvantumMaintenanceCoordinator
@@ -879,7 +879,7 @@ async def _async_hand_back_curve_cloud(
     runtime while the entry is loaded and from the unique id (the serial) once it
     is not.
     """
-    if await async_stored_curve_mode(hass, config_entry) != "active":
+    if not await async_curve_needs_revert(hass, config_entry):
         return False
     runtime = getattr(config_entry, "runtime_data", None)
     main = getattr(runtime, "coordinator", None)
@@ -1000,7 +1000,7 @@ async def _async_hand_back_curve(
         # Nothing is loaded (removal): the entry's own client is closed, so the
         # revert needs a fresh one built from the stored credentials.
         return await _async_hand_back_curve_cloud(hass, config_entry, reason=reason)
-    if await async_stored_curve_mode(hass, config_entry) != "active":
+    if not await async_curve_needs_revert(hass, config_entry):
         return False
     try:
         async with _async_temporary_modbus_unit(hass, config_entry) as unit:

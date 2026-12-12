@@ -215,6 +215,26 @@ EXTRAPOLATED_DAY_SEMANTICS = 2
 CONTROL_MODES = ("shadow", "active")
 
 
+async def _async_load_curve_state(
+    hass: HomeAssistant, config_entry: ConfigEntry
+) -> dict[str, Any] | None:
+    """The persisted curve state, or ``None`` when missing or unreadable.
+
+    One read for every question the removal path asks of the Store: an
+    unreadable store is not a failure there (removal must never fail because
+    the curve state could not be read), so each caller decides what an absent
+    state means for it.
+    """
+    store = Store(hass, STORAGE_VERSION, curve_store_key(config_entry.entry_id))
+    try:
+        data = await store.async_load()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 async def async_stored_curve_mode(
     hass: HomeAssistant, config_entry: ConfigEntry
 ) -> str | None:
@@ -224,18 +244,33 @@ async def async_stored_curve_mode(
     and the client closed. Returns ``None`` when the state is missing or
     unreadable, which callers treat as "not active" — removal must never fail
     because the curve state could not be read.
+
+    The mode alone does not say whether the pump still sits on our table: a
+    failed Auto write leaves the mode ``shadow`` and the obligation latched, so
+    removal asks :func:`async_curve_needs_revert`.
     """
-    store = Store(hass, STORAGE_VERSION, curve_store_key(config_entry.entry_id))
-    try:
-        data = await store.async_load()
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        return None
-    if not isinstance(data, dict):
+    data = await _async_load_curve_state(hass, config_entry)
+    if data is None:
         return None
     mode = data.get("mode")
     return str(mode) if mode in CONTROL_MODES else None
+
+
+async def async_curve_needs_revert(
+    hass: HomeAssistant, config_entry: ConfigEntry
+) -> bool:
+    """Whether the pump may still sit on our user-defined table.
+
+    Two states mean that, and the mode carries only the first: the curve was
+    active, or a reversion was latched after a failed Auto write (the mode is
+    already ``shadow`` then, and ``revert_pending`` is what survives in the
+    store). Reading only the mode skipped the hand-back exactly after the
+    failure that made it necessary.
+    """
+    data = await _async_load_curve_state(hass, config_entry)
+    if data is None:
+        return False
+    return data.get("mode") == "active" or bool(data.get("revert_pending", False))
 
 
 @dataclass(frozen=True)
@@ -1642,11 +1677,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     margin = finite(item[1])
                     if stamp is not None and margin is not None:
                         self._indoor_margins.append((stamp, margin))
-        if self._baseline is not None and data.get("mode") in CONTROL_MODES:
-            self._mode = str(data.get("mode"))
-        elif data.get("mode") == "shadow":
+        stored_mode = data.get("mode")
+        if self._baseline is not None and stored_mode in CONTROL_MODES:
+            self._mode = str(stored_mode)
+        elif stored_mode == "shadow":
             self._mode = "shadow"
         self._revert_pending = bool(data.get("revert_pending", False))
+        if stored_mode == "active" and self._baseline is None:
+            # The stored mode says we wrote the pump's table, and the baseline
+            # failed to restore: that is not a reason to forget the revert
+            # obligation, or the pump stays on our table unsupervised while the
+            # next cycle re-freezes the baseline from it.
+            self._revert_pending = True
         cop_reference = data.get("cop_reference")
         if isinstance(cop_reference, dict):
             for raw_bucket, value in cop_reference.items():

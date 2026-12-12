@@ -2529,6 +2529,44 @@ async def test_stored_curve_mode_reads_the_curve_store() -> None:
             await cc.async_stored_curve_mode(MagicMock(), entry)
 
 
+async def test_curve_needs_revert_reads_mode_and_the_latch() -> None:
+    """A latched revert outlives the mode, so removal has to read both.
+
+    ``_async_revert`` sets the mode to shadow even when the Auto write failed
+    and latches ``revert_pending``; a removal that only looked at the mode would
+    skip the hand-back exactly after the failure that made it necessary.
+    """
+    entry = MagicMock()
+    entry.entry_id = "abc"
+
+    for payload, expected in (
+        ({"mode": "active"}, True),
+        ({"mode": "active", "revert_pending": False}, True),
+        ({"mode": "shadow", "revert_pending": True}, True),
+        ({"mode": "shadow"}, False),
+        ({"mode": "bogus", "revert_pending": True}, True),
+        ({}, False),
+        (None, False),
+        ("nope", False),
+    ):
+        store = MagicMock()
+        store.async_load = AsyncMock(return_value=payload)
+        with patch.object(cc, "Store", return_value=store):
+            assert await cc.async_curve_needs_revert(MagicMock(), entry) is expected
+
+    # An unreadable store is not a reason to fail removal -- and not a reason
+    # to guess that a revert is needed either.
+    store = MagicMock()
+    store.async_load = AsyncMock(side_effect=RuntimeError("disk"))
+    with patch.object(cc, "Store", return_value=store):
+        assert await cc.async_curve_needs_revert(MagicMock(), entry) is False
+
+    store.async_load = AsyncMock(side_effect=asyncio.CancelledError())
+    with patch.object(cc, "Store", return_value=store):
+        with pytest.raises(asyncio.CancelledError):
+            await cc.async_curve_needs_revert(MagicMock(), entry)
+
+
 async def test_async_persist_swallows_store_errors() -> None:
     coordinator = make_coordinator(store=FakeStore())
 
@@ -4649,10 +4687,20 @@ async def test_restore_loads_control_mode() -> None:
     assert coordinator.active
     assert coordinator._revert_pending
 
-    # Active mode without a restored baseline must fall back to shadow.
+    # Active mode without a restored baseline falls back to shadow, but the
+    # revert obligation stays: the pump may still be on the table we wrote.
     coordinator = make_coordinator(store=FakeStore({"mode": "active"}))
     await coordinator.async_restore()
     assert not coordinator.active
+    assert coordinator._revert_pending
+
+    # An incomplete baseline is the same case: freeze_baseline refuses it.
+    coordinator = make_coordinator(
+        store=FakeStore({"mode": "active", "baseline": {"curve_0": 42.0}})
+    )
+    await coordinator.async_restore()
+    assert not coordinator.active
+    assert coordinator._revert_pending
 
 
 async def test_update_data_retries_pending_revert_on_cycle() -> None:
