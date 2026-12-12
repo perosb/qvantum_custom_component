@@ -972,7 +972,11 @@ issue, which is deleted again as soon as we are active and the pump follows us.
 A reversion the module caused itself logs its reason at WARNING (INFO when the
 user switched control off), so it is not mistaken for an external change in the
 log. A revert that cannot be written is latched and
-retried, so a lost connection cannot leave the integration claiming control.
+retried, so a lost connection cannot leave the integration claiming control:
+the latch is persisted beside the mode, so it also survives a removal (the
+hand-back runs when the mode is already `shadow` but the latch is set) and a
+restore (a stored `active` mode whose baseline cannot be read back keeps the
+revert obligation instead of silently becoming shadow).
 Each reversion is also counted under a stable code — `switched_off`,
 `write_failed`, `write_not_applied`, `points_unverified`, `point_not_stuck`,
 `writes_disabled`, `no_device_id`, `table_invalid` — beside the total, and the

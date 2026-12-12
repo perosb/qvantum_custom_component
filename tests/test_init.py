@@ -1477,7 +1477,7 @@ class TestCurveRevertOnRemove:
     def _patch(
         cls,
         *,
-        stored_mode="active",
+        needs_revert=True,
         unit=_UNSET,
         error=None,
         write=None,
@@ -1489,9 +1489,9 @@ class TestCurveRevertOnRemove:
         )
         return client, (
             patch(
-                "custom_components.qvantum.async_stored_curve_mode",
+                "custom_components.qvantum.async_curve_needs_revert",
                 new_callable=AsyncMock,
-                return_value=stored_mode,
+                return_value=needs_revert,
             ),
             patch(
                 "custom_components.qvantum._async_temporary_modbus_unit",
@@ -1516,7 +1516,7 @@ class TestCurveRevertOnRemove:
 
     @pytest.mark.asyncio
     async def test_skips_when_curve_was_shadow(self, hass, modbus_entry):
-        client, patches = self._patch(stored_mode="shadow")
+        client, patches = self._patch(needs_revert=False)
         with patches[0], patches[1], patches[2]:
             await async_remove_entry(hass, modbus_entry)
 
@@ -1676,8 +1676,8 @@ class TestCurveHandBackWithLiveCoordinator:
         entry.state = ConfigEntryState.NOT_LOADED
 
         with patch(
-            "custom_components.qvantum.async_stored_curve_mode",
-            AsyncMock(return_value="active"),
+            "custom_components.qvantum.async_curve_needs_revert",
+            AsyncMock(return_value=True),
         ), patch(
             "custom_components.qvantum._async_temporary_modbus_unit",
             new=self._unit_context(),
@@ -1743,7 +1743,7 @@ class TestCurveHandBackOnCloud:
         return entry
 
     @classmethod
-    def _patch(cls, *, stored="active", response=None, error=None):
+    def _patch(cls, *, needs_revert=True, response=None, error=None):
         client = MagicMock()
         client.close = AsyncMock()
         client.set_curve_type_heating = AsyncMock(
@@ -1752,9 +1752,9 @@ class TestCurveHandBackOnCloud:
         )
         return client, (
             patch(
-                "custom_components.qvantum.async_stored_curve_mode",
+                "custom_components.qvantum.async_curve_needs_revert",
                 new_callable=AsyncMock,
-                return_value=stored,
+                return_value=needs_revert,
             ),
             patch(
                 "custom_components.qvantum.QvantumCloudClient", return_value=client
@@ -1782,7 +1782,7 @@ class TestCurveHandBackOnCloud:
         from custom_components.qvantum import _async_hand_back_curve
 
         entry = self._entry()
-        client, patches = self._patch(stored="shadow")
+        client, patches = self._patch(needs_revert=False)
         with patches[0], patches[1], patches[2]:
             assert not await _async_hand_back_curve(hass, entry, reason="removing")
         client.set_curve_type_heating.assert_not_awaited()
