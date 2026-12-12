@@ -999,3 +999,4 @@ this author has never seen?" before it asks "does it work here?"
 
 ## Learnings
 Add a bullet here only after the same mistake happens twice. One line: the correction, not the story. Remove a bullet as soon as it is fixed, obsolete, or contradicted. Do not add one-off notes.
+- Create the feature branch before the first edit, not before the commit: a change made on `main` cannot become a PR without rewriting `main`.
