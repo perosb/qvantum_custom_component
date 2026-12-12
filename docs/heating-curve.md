@@ -533,6 +533,11 @@ point keeps `1 − 3/7.5 = 0.6` of the indication, so the same line now asks for
 from the nearest bucket: a gap between buckets is interpolation, and tapering it
 would take authority from exactly the points the evidence covers.
 
+The span, the evidence hours and the extrapolated set are counted from the
+same rows the fit can use: a row whose room error is not finite is evidence in
+none of the four readers, so a bucket of corrupt rows cannot widen the span and
+hand a knot an indication it never earned.
+
 The taper is **prevention, not retraction**: the trim is an integrator
 (`old + TRIM_UPDATE_GAIN × residual`), so a value already accumulated outside
 the support stays until a reversion clears it — the discount only stops it from

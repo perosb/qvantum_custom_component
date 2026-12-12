@@ -1596,6 +1596,26 @@ def _weighted_median(values: Sequence[tuple[float, float]]) -> float:
     return ordered[-1][0]
 
 
+def _clean_trim_observations(
+    observations: Sequence[tuple[int, float, float]],
+) -> list[tuple[int, float, float]]:
+    """Rows both the trim fit and its counters may use.
+
+    One filter for the fit, the evidence hours and the span the taper is
+    measured from: a row with a non-finite outdoor temperature or room error
+    can inform none of them. Keeping a second, looser copy in the counters let
+    a bucket of corrupt errors widen the span and hand the knots inside it a
+    full extrapolated indication with no evidence behind it.
+    """
+    clean: list[tuple[int, float, float]] = []
+    for hour_ts, outdoor, error in observations:
+        outdoor_c = float(outdoor)
+        error_c = float(error)
+        if math.isfinite(outdoor_c) and math.isfinite(error_c):
+            clean.append((hour_ts, outdoor_c, error_c))
+    return clean
+
+
 def trim_residuals(
     baseline: Mapping[str, float],
     observations: Sequence[tuple[int, float, float]],
@@ -1625,11 +1645,7 @@ def trim_residuals(
         return None
 
     buckets: dict[int, list[tuple[float, float]]] = {}
-    for hour_ts, outdoor, error in observations:
-        outdoor_c = float(outdoor)
-        error_c = float(error)
-        if not (math.isfinite(outdoor_c) and math.isfinite(error_c)):
-            continue
+    for hour_ts, outdoor_c, error_c in _clean_trim_observations(observations):
         value = curve_slope(base, outdoor_c) * error_c
         if not math.isfinite(value):
             continue
@@ -1689,10 +1705,7 @@ def _qualifying_bucket_hours(
     "which buckets count" is how the counter and the damping drift apart.
     """
     buckets: dict[int, int] = {}
-    for _hour_ts, outdoor, _error in observations:
-        outdoor_c = float(outdoor)
-        if not math.isfinite(outdoor_c):
-            continue
+    for _hour_ts, outdoor_c, _error in _clean_trim_observations(observations):
         rounded = round(outdoor_c)
         buckets[rounded] = buckets.get(rounded, 0) + 1
     return {
