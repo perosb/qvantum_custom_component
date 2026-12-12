@@ -503,7 +503,7 @@ class TestSetCurveControlService:
         assert result["qvantum"]["details"] == "boom"
 
     @pytest.mark.asyncio
-    async def test_requires_modbus_curve_coordinator(self, mock_hass):
+    async def test_without_a_curve_coordinator_reports_an_error(self, mock_hass):
         self._register(mock_hass, None)
         service_func = await self._service_func(mock_hass)
 
@@ -514,7 +514,7 @@ class TestSetCurveControlService:
         result = await service_func(service_call)
 
         assert result["qvantum"]["exception"] == "unknown_error"
-        assert "Modbus" in result["qvantum"]["details"]
+        assert "not available for this entry" in result["qvantum"]["details"]
 
     @pytest.mark.asyncio
     async def test_without_entries(self, mock_hass):
@@ -631,7 +631,7 @@ class TestSetCurveTermsService:
         assert result["qvantum"]["details"] == "boom"
 
     @pytest.mark.asyncio
-    async def test_requires_modbus_curve_coordinator(self, mock_hass):
+    async def test_without_a_curve_coordinator_reports_an_error(self, mock_hass):
         self._register(mock_hass, None)
         service_func = await self._service_func(mock_hass)
 
@@ -642,7 +642,7 @@ class TestSetCurveTermsService:
         result = await service_func(service_call)
 
         assert result["qvantum"]["exception"] == "unknown_error"
-        assert "Modbus" in result["qvantum"]["details"]
+        assert "not available for this entry" in result["qvantum"]["details"]
 
 
 class TestSetCurveTermsSchema:
@@ -818,4 +818,4 @@ class TestRecalibrateService:
         result = await _service_func(mock_hass, "recalibrate")(service_call)
 
         assert result["qvantum"]["exception"] == "unknown_error"
-        assert "Modbus" in result["qvantum"]["details"]
+        assert "not available for this entry" in result["qvantum"]["details"]

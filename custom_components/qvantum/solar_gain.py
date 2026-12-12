@@ -774,11 +774,6 @@ def _invert_square(matrix: Sequence[Sequence[float]]) -> list[list[float]]:
     return [row[size:] for row in aug]
 
 
-def _invert_3x3(matrix: Sequence[Sequence[float]]) -> list[list[float]]:
-    """Three-by-three case of :func:`_invert_square`."""
-    return _invert_square(matrix)
-
-
 def _ols_columns(
     columns: Sequence[Sequence[float]], targets: Sequence[float]
 ) -> tuple[tuple[float, ...], tuple[float, ...], float]:

@@ -1141,7 +1141,7 @@ COUNTER_KEYS: tuple[str, ...] = (
 
 
 def counters_summary(coordinator: Any) -> dict[str, Any] | None:
-    """The curve's counters for the pooled questions, or ``None`` on cloud."""
+    """The curve's counters for the pooled questions, or ``None`` without a curve coordinator."""
     counters = getattr(coordinator, "counters", None)
     if not isinstance(counters, Mapping):
         return None

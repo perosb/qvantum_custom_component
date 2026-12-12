@@ -92,6 +92,9 @@ def curve_coordinator(**overrides):
         clamped_ceiling_points=("curve_minus_30",),
         floor_pinned_points=("curve_30", "curve_20"),
         near_floor_points=("curve_10",),
+        # The room-error integral, one-sided and 0 in shadow. On the snapshot,
+        # which is where the export reads it.
+        room_integral_c=-0.42,
     )
     values = {
         "active": True,
@@ -120,6 +123,10 @@ def curve_coordinator(**overrides):
             notes="days=26 t=3.10 r2=0.910 jackknife=1.49-2.22",
             w_per_ms=2.4,
             w_t_stat=4.8,
+            # The evidence counts the gate reads; a stub without them exported
+            # null for fields a real model always numbers.
+            wind_cold_hours=612,
+            wind_evidence_days=21,
             # The four-column pair, which a window refused on sign or size also
             # reports: the wind fit runs after the aperture gate.
             a_w_per_k_4col=104.2,
@@ -137,13 +144,21 @@ def curve_coordinator(**overrides):
             # only a later test (t, halves, jackknife, bound) can fail here.
             wind_winter_valid=False,
             wind_winter_notes="t 1.20 < 2.5",
+            wind_winter_vif=1.22,
+            w_per_ms_winter=1.28,
+            w_t_stat_winter=1.20,
+            a_w_per_k_winter=55.0,
+            # The COP column: reported, never applied. Filled so the row does
+            # not claim the fields are nullable.
+            a_w_per_k_cop=101.96,
+            b_m2_cop=3.23,
+            cop_lambda_w_per_cop=9448.9,
+            cop_lambda_t_stat=7.57,
+            cop_days=26,
         ),
         "_baseline": dict.fromkeys(CURVE_KEYS, 20.0),
         # The load term's inputs, which the export reads as properties: both
         # power means, the coverage behind them, and the air-side drop.
-        # The room-error integral, one-sided and 0 in shadow. A value here so
-        # the v21 fixture row shows the field filled, not null.
-        "room_integral_c": -0.42,
         "load_power_mean_w": 2021.8,
         "load_power_mean_electrical_w": 891.7,
         "load_power_coverage_hours": 0.7,

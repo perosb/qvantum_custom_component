@@ -15,12 +15,11 @@ from custom_components.qvantum.open_meteo import (
     HourlyWeather,
     OpenMeteoError,
     fetch_forecast,
-    fetch_ghi_history,
+    fetch_weather_history,
     forecast_url,
     history_url,
     hour_ts,
     parse_forecast,
-    parse_ghi_history,
     parse_history,
 )
 
@@ -230,50 +229,6 @@ def test_parse_forecast_rejects_unusable_payloads() -> None:
         )
 
 
-def test_parse_ghi_history_skips_none_and_clamps() -> None:
-    payload = {
-        "hourly": {
-            "time": [BASE, BASE + 3600, None, BASE + 10800],
-            "shortwave_radiation": [10.0, None, 20.0, -1.0],
-        }
-    }
-
-    assert parse_ghi_history(payload) == {BASE: 10.0, BASE + 10800: 0.0}
-
-
-def test_parse_ghi_history_skips_non_finite() -> None:
-    payload = {
-        "hourly": {
-            "time": [BASE, BASE + 3600, BASE + 7200],
-            "shortwave_radiation": [10.0, float("nan"), 30.0],
-        }
-    }
-
-    assert parse_ghi_history(payload) == {BASE: 10.0, BASE + 7200: 30.0}
-
-
-def test_parse_ghi_history_skips_non_numeric() -> None:
-    payload = {
-        "hourly": {
-            "time": [BASE, "bad", BASE + 7200],
-            "shortwave_radiation": [10.0, 20.0, "inf"],
-        }
-    }
-
-    assert parse_ghi_history(payload) == {BASE: 10.0}
-
-
-def test_parse_ghi_history_non_list_series_is_empty() -> None:
-    assert (
-        parse_ghi_history({"hourly": {"time": 1, "shortwave_radiation": True}}) == {}
-    )
-
-
-def test_parse_ghi_history_rejects_unusable_payloads() -> None:
-    with pytest.raises(OpenMeteoError, match="missing hourly"):
-        parse_ghi_history("nope")
-
-
 async def test_fetch_forecast_uses_session_and_parses() -> None:
     session = FakeSession([FakeResponse(_forecast_payload([BASE], [1.5], [200.0]))])
 
@@ -283,7 +238,25 @@ async def test_fetch_forecast_uses_session_and_parses() -> None:
     assert session.urls[0].startswith(FORECAST_URL)
 
 
-async def test_fetch_ghi_history_returns_primary_series() -> None:
+def test_parse_history_skips_unusable_hours_and_clamps() -> None:
+    """The parser feeds the day-block fit, so a corrupt hour is dropped."""
+    payload = {
+        "hourly": {
+            "time": [BASE, BASE + 3600, None, BASE + 10800, BASE + 14400],
+            "shortwave_radiation": [10.0, float("nan"), 20.0, -1.0, "inf"],
+        }
+    }
+
+    assert parse_history(payload).ghi_by_hour == {BASE: 10.0, BASE + 10800: 0.0}
+    assert (
+        parse_history({"hourly": {"time": 1, "shortwave_radiation": True}}).ghi_by_hour
+        == {}
+    )
+    with pytest.raises(OpenMeteoError, match="missing hourly"):
+        parse_history("nope")
+
+
+async def test_fetch_history_returns_primary_series() -> None:
     session = FakeSession(
         [
             FakeResponse(
@@ -297,15 +270,15 @@ async def test_fetch_ghi_history_returns_primary_series() -> None:
         ]
     )
 
-    series = await fetch_ghi_history(
-        session, 59.3, 18.1, date(2026, 1, 1), date(2026, 1, 2)
-    )
+    series = (
+        await fetch_weather_history(session, 59.3, 18.1, date(2026, 1, 1), date(2026, 1, 2))
+    ).ghi_by_hour
 
     assert series == {BASE: 50.0}
     assert session.urls[0].startswith(HISTORICAL_FORECAST_URL)
 
 
-async def test_fetch_ghi_history_falls_back_on_error() -> None:
+async def test_fetch_history_falls_back_on_error() -> None:
     session = FakeSession(
         [
             FakeResponse(error=aiohttp.ClientConnectionError("down")),
@@ -315,16 +288,16 @@ async def test_fetch_ghi_history_falls_back_on_error() -> None:
         ]
     )
 
-    series = await fetch_ghi_history(
-        session, 59.3, 18.1, date(2026, 1, 1), date(2026, 1, 2)
-    )
+    series = (
+        await fetch_weather_history(session, 59.3, 18.1, date(2026, 1, 1), date(2026, 1, 2))
+    ).ghi_by_hour
 
     assert series == {BASE: 70.0}
     assert session.urls[0].startswith(HISTORICAL_FORECAST_URL)
     assert session.urls[1].startswith(ARCHIVE_URL)
 
 
-async def test_fetch_ghi_history_falls_back_on_empty_series() -> None:
+async def test_fetch_history_falls_back_on_empty_series() -> None:
     session = FakeSession(
         [
             FakeResponse({"hourly": {"time": [], "shortwave_radiation": []}}),
@@ -334,14 +307,14 @@ async def test_fetch_ghi_history_falls_back_on_empty_series() -> None:
         ]
     )
 
-    series = await fetch_ghi_history(
-        session, 59.3, 18.1, date(2026, 1, 1), date(2026, 1, 2)
-    )
+    series = (
+        await fetch_weather_history(session, 59.3, 18.1, date(2026, 1, 1), date(2026, 1, 2))
+    ).ghi_by_hour
 
     assert series == {BASE: 80.0}
 
 
-async def test_fetch_ghi_history_raises_when_both_fail() -> None:
+async def test_fetch_history_raises_when_both_fail() -> None:
     session = FakeSession(
         [
             FakeResponse(error=aiohttp.ClientConnectionError("a")),
@@ -350,7 +323,7 @@ async def test_fetch_ghi_history_raises_when_both_fail() -> None:
     )
 
     with pytest.raises(OpenMeteoError, match="unavailable"):
-        await fetch_ghi_history(
+        await fetch_weather_history(
             session, 59.3, 18.1, date(2026, 1, 1), date(2026, 1, 2)
         )
 

@@ -524,8 +524,8 @@ async def async_setup_entry(
         )
     )
     if coordinator.modbus_enabled:
-        # Local Modbus: display firmware from input registers 191-193 and the
-        # custom heating-curve shadow sensors (no cloud equivalent).
+        # Local Modbus: display firmware from input registers 191-193, the fed
+        # external room temperature and the compressor input.
         sensors.append(
             QvantumDisplayFirmwareEntity(
                 coordinator, "display_fw_version", device, True

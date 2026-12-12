@@ -277,11 +277,6 @@ def parse_history(payload: Any) -> WeatherHistory:
     )
 
 
-def parse_ghi_history(payload: Any) -> dict[int, float]:
-    """Parse a historical GHI response into ``{hour_ts: W/m²}``."""
-    return parse_history(payload).ghi_by_hour
-
-
 async def _get_json(
     session: aiohttp.ClientSession, url: str, *, timeout_s: float
 ) -> Any:
@@ -336,15 +331,3 @@ async def fetch_weather_history(
             return history
         last_error = OpenMeteoError("empty GHI history")
     raise OpenMeteoError(f"GHI history unavailable: {last_error}")
-
-
-async def fetch_ghi_history(
-    session: aiohttp.ClientSession,
-    latitude: float,
-    longitude: float,
-    start: date,
-    end: date,
-) -> dict[int, float]:
-    """Fetch hourly GHI history (thin wrapper over :func:`fetch_weather_history`)."""
-    history = await fetch_weather_history(session, latitude, longitude, start, end)
-    return history.ghi_by_hour

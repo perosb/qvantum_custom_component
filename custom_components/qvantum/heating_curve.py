@@ -696,38 +696,6 @@ def solar_raw_adjustment_c(
     return slope * (gain_w / loss_w_per_k)
 
 
-def solar_adjustment_c(
-    model: SolarModel | None,
-    ghi_by_hour: Mapping[int, float],
-    now_ts: int,
-    points: Sequence[tuple[float, float]],
-    forecast_temperature_c: float | None,
-    daily: SolarDailyModel | None = None,
-    *,
-    q_actual_w: float | None = None,
-    supply_temperature_c: float | None = None,
-    room_temperature_c: float | None = None,
-) -> float:
-    """The solar correction actually applied: the raw request, clamped.
-
-    The clamp is not a scaling — it bounds how far sunlight may pull the flow
-    temperature down. ``SOLAR_MAX_C`` is deliberately unchanged until the raw
-    request has been measured over real weather.
-    """
-    raw = solar_raw_adjustment_c(
-        model,
-        ghi_by_hour,
-        now_ts,
-        points,
-        forecast_temperature_c,
-        daily,
-        q_actual_w=q_actual_w,
-        supply_temperature_c=supply_temperature_c,
-        room_temperature_c=room_temperature_c,
-    )
-    return _clamp(raw, -SOLAR_MAX_C, 0.0)
-
-
 def smooth_wind(
     wind_by_hour: Mapping[int, float], now_ts: int, *, hours: int = WIND_SMOOTH_HOURS
 ) -> float | None:

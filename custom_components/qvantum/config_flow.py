@@ -574,8 +574,7 @@ def _curve_term_schema(curve) -> dict:
     """The optional curve-term switches, pre-filled from the coordinator.
 
     Off unless the coordinator says otherwise; an entry without a curve
-    coordinator (cloud mode) gets no fields at all, because none of the terms
-    exist there.
+    coordinator gets no fields at all.
     """
     if curve is None:
         return {}
