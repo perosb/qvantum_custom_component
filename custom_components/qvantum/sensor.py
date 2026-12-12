@@ -1989,7 +1989,7 @@ class QvantumSolarGainSensor(QvantumEfficiencySensorEntity):
                     "trust": round(daily.trust, 3),
                     "n_days": daily.n_days,
                     "attribution": (
-                        "Q = a·ΣΔT + 24c − b·ΣGHI over UTC day blocks"
+                        "Q = a·ΣΔT + c·hours − b·ΣGHI over UTC day blocks"
                     ),
                 }
             )

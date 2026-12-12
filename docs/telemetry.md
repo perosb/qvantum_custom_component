@@ -195,6 +195,14 @@ when it is `true`, `compressor_run_hours_24h`, `compressor_duty_cycle` and
 the flag `null`. It is independent of `compressor_counter_stalled`, which
 describes the 30-day energy counters.
 
+v27 also records a corrected day-block estimator: the intercept column is
+each day's joined hours, not a constant 24 h, so `c` is the loss per hour in
+the fit itself (`Q = a·ΣΔT + c·hours − b·ΣGHI`). Rows written before v27 can
+understate `curve.daily_solar_b_m2` (and `daily_solar_c_w`) on windows whose
+days joined fewer than 24 hours, because the standing loss was charged a full
+day. No field changes: the same columns now come from the parameterisation
+the model always described.
+
 v27 also names the COP column's coefficient in its real unit:
 `curve.daily_solar_cop_lambda_w_per_cop` is `…_wh_per_cop` (the target is a
 day's Wh and the COP column is dimensionless, so the coefficient is Wh per COP

@@ -1131,7 +1131,7 @@ The column is fitted as a **fourth regressor** of the same daily balance
 (`SolarDailyModel` carries `w_per_ms`, `w_std_err`, `w_t_stat`, `wind_hours`,
 `wind_cold_hours`, `wind_evidence_days`, `wind_vif`, `wind_valid`, `wind_notes`
 and the half-split `w`) —
-`Q = a·ΣΔT + w·Σ(v·ΔT) + 24c − b·ΣGHI`, because wind multiplies the envelope
+`Q = a·ΣΔT + w·Σ(v·ΔT) + c·hours − b·ΣGHI`, because wind multiplies the envelope
 loss rather than shifting it — and only where the three-column balance is
 already valid. A payload without wind produces the same days with
 `wind_hours = 0`, because "not measured" is not "calm".
@@ -1186,7 +1186,7 @@ evidence.
 `_fit_winter_wind` therefore drops the GHI column entirely and fits
 
 ```
-Q = a·ΣΔT + 24c + w·Σ(v·ΔT)
+Q = a·ΣΔT + c·hours + w·Σ(v·ΔT)
 ```
 
 so the coefficient no longer waits on an aperture it does not use. The loss
@@ -1313,8 +1313,13 @@ exponential kernel so one cloud cannot swing the curve.
 The aperture is identified from the **daily energy balance**:
 
 ```
-Q_day ≈ a · ΣΔT + 24c − b · ΣGHI        (Σ over every hour of the UTC day)
+Q_day ≈ a · ΣΔT + c·hours − b · ΣGHI    (Σ over every hour of the UTC day)
 ```
+
+`hours` is the day's joined hours: a day whose recorder covered 20 of 24
+carries 20 hours of standing loss, not 24. `c` is therefore a loss per hour,
+the same meaning the hourly model's intercept has, and the intercept column of
+the fit is the hour count itself.
 
 Idle hours contribute `q = 0` instead of being dropped. That matters because
 the heating hours are a *selected* sample: on a sunny day the pump's own room
