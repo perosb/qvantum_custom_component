@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from custom_components.qvantum.numeric import finite, median
+from custom_components.qvantum.numeric import finite, invert_square, median
 
 
 @pytest.mark.parametrize(
@@ -77,3 +77,29 @@ def test_median_of_an_empty_sequence_is_an_error() -> None:
 def test_median_is_not_confused_by_infinities() -> None:
     """The helper is a sort, not a coercion — callers filter with ``finite`` first."""
     assert median([math.inf, 1.0]) == math.inf
+
+
+def test_invert_square_inverts_a_small_matrix() -> None:
+    inverse = invert_square([[4.0, 7.0], [2.0, 6.0]])
+
+    assert inverse is not None
+    assert inverse[0] == pytest.approx([0.6, -0.7])
+    assert inverse[1] == pytest.approx([-0.2, 0.4])
+
+
+def test_invert_square_refuses_a_singular_matrix() -> None:
+    assert invert_square([[1.0, 1.0], [1.0, 1.0]]) is None
+    assert invert_square([[0.0]]) is None
+    assert invert_square([]) is None
+
+
+def test_invert_square_is_relative_to_the_matrix_scale() -> None:
+    """The criterion must not depend on the units of the matrix.
+
+    An absolute pivot threshold accepted this one (its small pivot is 1e-7,
+    far above 1e-12) while the same matrix scaled by 1e6 would be refused. The
+    two statistical fits that share the helper have to agree on the same house
+    data.
+    """
+    assert invert_square([[1e6, 0.0], [0.0, 1e-7]]) is None
+    assert invert_square([[1.0, 0.0], [0.0, 1e-7]]) is not None
