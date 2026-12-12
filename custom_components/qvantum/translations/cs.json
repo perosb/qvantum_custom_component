@@ -268,9 +268,6 @@
       "heatingpower": {
         "name": "Výkon topení"
       },
-      "heating_power_mean_w": {
-        "name": "Topný výkon (2h průměr)"
-      },
       "dhwpower": {
         "name": "Výkon odběru teplé vody"
       },

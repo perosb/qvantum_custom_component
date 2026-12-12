@@ -353,11 +353,6 @@ class QvantumCalculationsMixin:
         mean = self._heating_power_mean.mean_w(now_ts)
         if mean is not None:
             values["heating_power_mean_w"] = round(mean, 1)
-            # The sensor reports how much evidence the mean rests on: the gate
-            # is 30 min inside a 2 h window, so the coverage is not a constant.
-            values["heating_power_mean_coverage_seconds"] = round(
-                self._heating_power_mean.coverage_seconds(now_ts), 1
-            )
         # The same intervals, the same weighting, for the electrical side. The
         # guard against an implausible thermal reading compares like with like:
         # a mean against an instantaneous value would read a cycling pump as one

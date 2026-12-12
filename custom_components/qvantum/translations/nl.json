@@ -268,9 +268,6 @@
       "heatingpower": {
         "name": "Verwarmingsvermogen"
       },
-      "heating_power_mean_w": {
-        "name": "Verwarmingsvermogen (2-uursgemiddelde)"
-      },
       "dhwpower": {
         "name": "Vermogen bij warmwatertappen"
       },

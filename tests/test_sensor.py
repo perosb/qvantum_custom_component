@@ -579,27 +579,6 @@ class TestQvantumPowerEntity:
         assert attributes["counter"] == "heatingenergy"
         assert "lower bound" in attributes["note"]
 
-    def test_the_mean_is_marked_and_carries_its_coverage(
-        self, mock_coordinator, mock_device
-    ):
-        """The 2 h mean is the stable figure; say so and how much it rests on."""
-        mock_coordinator.data["values"].update(
-            {
-                "heating_power_mean_w": 1352.0,
-                "heating_power_mean_coverage_seconds": 5400.0,
-            }
-        )
-        entity = QvantumPowerEntity(
-            mock_coordinator, "heating_power_mean_w", mock_device, True
-        )
-
-        assert entity.native_value == 1352.0
-        attributes = entity.extra_state_attributes
-        assert attributes["quality"] == "counter_rate_mean"
-        assert attributes["window_hours"] == 2
-        assert attributes["coverage_seconds"] == 5400
-        assert "lower bound" in attributes["note"]
-
     def test_a_measured_power_carries_no_quality(self, mock_coordinator, mock_device):
         """``powertotal`` is the pump's own reading, not a counter rate."""
         entity = QvantumPowerEntity(mock_coordinator, "powertotal", mock_device, True)

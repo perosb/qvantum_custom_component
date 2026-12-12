@@ -268,9 +268,6 @@
       "heatingpower": {
         "name": "Fűtési teljesítmény"
       },
-      "heating_power_mean_w": {
-        "name": "Fűtési teljesítmény (2 órás átlag)"
-      },
       "dhwpower": {
         "name": "HMV-vétel teljesítménye"
       },
