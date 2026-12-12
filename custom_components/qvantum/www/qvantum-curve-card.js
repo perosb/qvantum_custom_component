@@ -218,6 +218,40 @@ function niceTicks(min, max, count) {
   return ticks;
 }
 
+/**
+ * The trim in force at an outdoor temperature.
+ *
+ * Each knot applies at its own outdoor temperature, so the value that acts
+ * now is the interpolation between the two bracketing knots -- never the sum
+ * over the axis, which has no physical meaning. `at` is the measured air
+ * temperature (not the outdoor *term*, which is clamped to ±1 K). A missing
+ * reading falls back to the largest correction, signed by the sum.
+ */
+function trimInForce(knots, at) {
+  const usable = knots
+    .filter((p) => p.trim !== null && p.trim !== undefined)
+    .sort((x, y) => x.outdoor - y.outdoor);
+  if (!usable.length) return 0;
+  if (at === null || at === undefined) {
+    return (
+      Math.max(...usable.map((p) => Math.abs(p.trim))) *
+      Math.sign(usable.reduce((acc, p) => acc + p.trim, 0) || 1)
+    );
+  }
+  if (at <= usable[0].outdoor) return usable[0].trim;
+  if (at >= usable[usable.length - 1].outdoor) return usable[usable.length - 1].trim;
+  for (let i = 0; i < usable.length - 1; i += 1) {
+    const lo = usable[i];
+    const hi = usable[i + 1];
+    if (at >= lo.outdoor && at <= hi.outdoor) {
+      const span = hi.outdoor - lo.outdoor;
+      if (span === 0) return lo.trim;
+      return lo.trim + ((at - lo.outdoor) * (hi.trim - lo.trim)) / span;
+    }
+  }
+  return 0;
+}
+
 class QvantumCurveCard extends HTMLElement {
   constructor() {
     super();
@@ -242,7 +276,7 @@ class QvantumCurveCard extends HTMLElement {
       max_outdoor: 30,
       min_supply: null,
       max_supply: null,
-      band: 1,
+      band: 0.75,
       show_baseline: true,
       show_shadow: true,
       show_pump: true,
@@ -589,7 +623,6 @@ class QvantumCurveCard extends HTMLElement {
         .map((p) => p.outdoor),
       trimEvidence: attr(coverage, "trim_evidence"),
       capArmed: attr(dev, "indoor_cap_armed") === true,
-      capMargin: num(attr(dev, "indoor_margin_c")),
       ready: attr(dev, "ready") === true,
       shadow: attr(dev, "shadow") === true,
       blocker: attr(dev, "blocker"),
@@ -942,30 +975,7 @@ class QvantumCurveCard extends HTMLElement {
     // own outdoor temperature, so a sum over the axis has no physical meaning:
     // measured 2026-11-17 the card read "+4.5 K" while the trim actually acting
     // at 1.7 °C was +2.00 (0 °C and +10 °C both at the cap, +20 °C at 0.51).
-    const trimInForce = (() => {
-      const knots = model.allPoints
-        .filter((p) => p.trim !== null && p.trim !== undefined)
-        .sort((x, y) => x.outdoor - y.outdoor);
-      if (!knots.length) return 0;
-      const at = num(a.outdoorTemp);
-      if (at === null) {
-        // No outdoor reading: the largest correction is the honest summary.
-        return Math.max(...knots.map((p) => Math.abs(p.trim))) *
-          Math.sign(knots.reduce((acc, p) => acc + p.trim, 0) || 1);
-      }
-      if (at <= knots[0].outdoor) return knots[0].trim;
-      if (at >= knots[knots.length - 1].outdoor) return knots[knots.length - 1].trim;
-      for (let i = 0; i < knots.length - 1; i += 1) {
-        const lo = knots[i];
-        const hi = knots[i + 1];
-        if (at >= lo.outdoor && at <= hi.outdoor) {
-          const span = hi.outdoor - lo.outdoor;
-          if (span === 0) return lo.trim;
-          return lo.trim + ((at - lo.outdoor) * (hi.trim - lo.trim)) / span;
-        }
-      }
-      return 0;
-    })();
+    const trimNow = trimInForce(model.allPoints, num(a.outdoorTemp));
     const term = (label, value, cls = "", note = "") =>
       `<span class="term ${cls}"><span class="label">${esc(
         label,
@@ -1037,7 +1047,7 @@ class QvantumCurveCard extends HTMLElement {
           ? `${fmt(a.loadCoverage, 1)} ${t.hours}`
           : "",
       ),
-      term(t.tTrims, trimInForce),
+      term(t.tTrims, trimNow),
       term(t.tTotal, a.total, "total"),
     ];
     const footer = [];
@@ -1059,16 +1069,14 @@ class QvantumCurveCard extends HTMLElement {
     // it, so a knot resting on 151 measured hours is distinguishable from one
     // the line fit produced with none.
     const evidence = model.trimEvidence;
-    if (evidence && typeof evidence === "object") {
+    const evidenceHours = (p) =>
+      num(evidence?.[trimKey(p.outdoor)]) ?? p.evidence ?? 0;
+    {
       const parts = model.allPoints
-        .filter(
-          (p) =>
-            (num(evidence[trimKey(p.outdoor)]) ?? p.evidence ?? 0) > 0 ||
-            p.trim,
-        )
+        .filter((p) => evidenceHours(p) > 0 || p.trim)
         .sort((a, b) => b.outdoor - a.outdoor)
         .map((p) => {
-          const hours = num(evidence[trimKey(p.outdoor)]) ?? p.evidence ?? 0;
+          const hours = evidenceHours(p);
           // The arrow and the indicated residual are what make the hours
           // readable: an indication of 0 beside a trim means the knot is
           // pinned, not that the loop is still pushing it.
@@ -1086,10 +1094,11 @@ class QvantumCurveCard extends HTMLElement {
     // The indoor cap is a band whose edges follow the 24 h room error; showing
     // it while the cap is only *armed* answers "how close is it?" before the
     // warn chip ever appears.
-    if (model.capArmed && model.capMargin !== null && !model.adjustment?.capped) {
+    const roomMean = model.adjustment?.roomMean ?? null;
+    if (model.capArmed && roomMean !== null && !model.adjustment?.capped) {
       footer.push(
         `<span>${esc(t.capBand)}: ${esc(t.roomError)} ${signed(
-          model.capMargin,
+          roomMean,
         )} K</span>`,
       );
     }
@@ -1099,20 +1108,24 @@ class QvantumCurveCard extends HTMLElement {
   }
 }
 
-if (!customElements.get("qvantum-curve-card")) {
+if (typeof customElements !== "undefined" && !customElements.get("qvantum-curve-card")) {
   customElements.define("qvantum-curve-card", QvantumCurveCard);
 }
 
-window.customCards = window.customCards || [];
-if (!window.customCards.some((card) => card.type === "qvantum-curve-card")) {
-  window.customCards.push({
-    type: "qvantum-curve-card",
-    name: "Qvantum Curve Card",
-    description:
-      "Adaptive Qvantum heating curve: baseline, shadow, pump table and adjustment terms.",
-    preview: false,
-  });
+if (typeof window !== "undefined") {
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((card) => card.type === "qvantum-curve-card")) {
+    window.customCards.push({
+      type: "qvantum-curve-card",
+      name: "Qvantum Curve Card",
+      description:
+        "Adaptive Qvantum heating curve: baseline, shadow, pump table and adjustment terms.",
+      preview: false,
+    });
+  }
 }
+
+export { niceTicks, trimInForce };
 
 console.info(
   `%c QVANTUM-CURVE-CARD %c v${CARD_VERSION} `,

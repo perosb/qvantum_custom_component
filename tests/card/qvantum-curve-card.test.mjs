@@ -1,0 +1,63 @@
+/**
+ * The card's pure helpers, run by `node --test`.
+ *
+ * The card is a single dependency-free file loaded by Home Assistant as a JS
+ * module. Importing it needs `HTMLElement` (the element subclasses it at module
+ * evaluation) and nothing else -- its `customElements`/`window` tail is guarded
+ * -- so this test stubs the one global and imports the source through a data
+ * URL (a `.js` file in this repo is CommonJS to node, while the card is ESM).
+ * It covers the helpers, not the rendering: the element itself needs a DOM.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+globalThis.HTMLElement = class {};
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(
+  path.join(here, "../../custom_components/qvantum/www/qvantum-curve-card.js"),
+  "utf8",
+);
+const { niceTicks, trimInForce } = await import(
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
+);
+
+const KNOTS = [
+  { outdoor: 30, trim: 0 },
+  { outdoor: 20, trim: 0.5 },
+  { outdoor: 10, trim: 2 },
+  { outdoor: 0, trim: 1.272 },
+  { outdoor: -10, trim: -2 },
+  { outdoor: -20, trim: 0 },
+  { outdoor: -30, trim: 0 },
+];
+
+test("the trim in force is read at the measured outdoor temperature", () => {
+  // Live example: BT1 -2.6 C, between the 0 and -10 knots.
+  assert.equal(trimInForce(KNOTS, -2.6).toFixed(3), "0.421");
+  // The outdoor *term* can only sit within +-1 K, where the same table reads
+  // ~1.24 -- which is why interpolating at it always landed on the 0 C knot.
+  assert.equal(trimInForce(KNOTS, -0.098).toFixed(3), "1.240");
+});
+
+test("the edges, an empty table and a missing reading keep their answers", () => {
+  // A knot is read through the warmer segment's interpolation, so compare to
+  // its printed precision rather than bit equality.
+  assert.equal(trimInForce(KNOTS, 0).toFixed(3), "1.272");
+  assert.equal(trimInForce(KNOTS, 40), 0);
+  assert.equal(trimInForce(KNOTS, -40), 0);
+  assert.equal(trimInForce([], 3), 0);
+  // No outdoor reading: the largest correction, signed by the sum.
+  assert.equal(trimInForce(KNOTS, null), 2);
+});
+
+test("niceTicks stays inside the domain and degenerates safely", () => {
+  assert.deepEqual(niceTicks(5, 5, 6), [5]);
+  assert.deepEqual(niceTicks(0, 1, 1), [0]);
+  const ticks = niceTicks(0, 10, 6);
+  assert.ok(ticks.length >= 2);
+  assert.ok(ticks.every((value) => value >= 0 && value <= 10 + 1e-9));
+});
