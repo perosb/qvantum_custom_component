@@ -286,9 +286,10 @@ instead.
 | 42 min | 1.50 | 0.60 | 2.50 | 2.59 kW | 83 % |
 | 30 min | 1.00 | 0.40 | 2.50 | 2.48 kW | 81 % |
 
-Both columns' denominators are the **gross** output (electricity + air), not the
-house: the defrost loss sits between the two, which is why the cold night's
-0.4–0.5× against the house is ≈ 0.3× against this balance.
+The `Ratio` column divides by the electrical input and `Counter/physical` by the
+**gross** output (electricity + air) — neither denominator is the house, and the
+defrost loss sits between the house and the gross figure, which is why the cold
+night's 0.4–0.5× against the house is ≈ 0.3× against this balance.
 
 So the **mean** is within 10–20 % of an independent balance — inside the
 uncertainty of the assumed airflow — while a **single reading** is not: the
