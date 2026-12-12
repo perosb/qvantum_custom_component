@@ -523,6 +523,11 @@ an export field missing from the dump — is pinned by a parity test in
 `tests/test_diagnostics.py`. Do not "finish" the job by adding the whole
 integration: that needs the persisted coordinator state declared first.
 
+The Lovelace card is plain JS with no build step; the `card` job runs
+`node --test tests/card/*.test.mjs` on the pure helpers it exports. The element
+itself needs a DOM and is not tested there, so a rendering change still needs a
+manual check.
+
 ```bash
 ./run-tests.sh          # venv + requirements-test.txt + pytest
 python -m pytest        # repo root; pytest.ini sets coverage + timeout

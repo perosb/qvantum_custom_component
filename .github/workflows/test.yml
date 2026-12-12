@@ -103,6 +103,18 @@ jobs:
       - name: mypy
         run: mypy
 
+  card:
+    # The Lovelace card is plain JS with no build step. `node --test` covers the
+    # pure helpers it exports; the element itself needs a DOM and is not tested.
+    needs: changes
+    if: needs.changes.result != 'success' || needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Card helpers
+        run: node --test tests/card/*.test.mjs
+
   test:
     needs: changes
     # Skipped only when every changed file is prose (docs/, *.md at the repo
