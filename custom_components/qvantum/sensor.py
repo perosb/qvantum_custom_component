@@ -852,6 +852,10 @@ class QvantumCopSensor(QvantumBaseSensorEntity):
                 "attribution": (
                     "heating-mode energy-counter delta over a rolling window"
                 ),
+                # The figure is the counter's booked heat, which under-reads in
+                # some regimes: it is a lower bound on the machine's COP, never
+                # a measurement of it.
+                "quality": "lower_bound",
                 # The window stretches past an hour when an hour cannot clear
                 # the quantisation floors, so its length — not the constant —
                 # is what says how much evidence the figure rests on.
@@ -946,11 +950,38 @@ class QvantumEnergyEntity(QvantumBaseSensorEntity):
         self._attr_state_class = SensorStateClass.TOTAL_INCREASING
 
 
+#: Power figures that are a cumulative counter's rate, not a measurement. A card
+#: can say so instead of showing a held step as an instantaneous power.
+_COUNTER_RATE_POWER_KEYS = frozenset({"heatingpower"})
+
+
 class QvantumPowerEntity(QvantumBaseSensorEntity):
     """Instantaneous power in WATTS (POWER + MEASUREMENT); not kW.
 
     POWER_METRICS: powertotal, heatingpower, dhwpower (derived W in calculations.py).
     """
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        """Say when the figure is a counter rate, and which counter it came from.
+
+        ``heatingpower`` is the delta of ``heatingenergy`` over time, held
+        between its 0.1 kWh steps. The counter is the pump's own computed
+        heating energy and it under-reads in some regimes (see
+        ``docs/derived-metrics.md``), so the figure is a lower bound and the
+        instantaneous value can be one step rather than one power. The
+        attributes let a card show the quality instead of implying a wattmeter.
+        """
+        if self._metric_key not in _COUNTER_RATE_POWER_KEYS:
+            return None
+        return {
+            "quality": "counter_rate",
+            "counter": "heatingenergy",
+            "note": (
+                "The pump's computed heating energy held between 0.1 kWh "
+                "steps: a lower bound, not an instantaneous power."
+            ),
+        }
 
     def __init__(
         self,
