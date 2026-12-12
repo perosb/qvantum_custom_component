@@ -1298,7 +1298,9 @@ class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
         if snapshot is None:
             return None
         return {
-            "shadow": snapshot.shadow,
+            # Kept under its old name for the card cached in browsers: the
+            # value is "the pump runs Auto", not "the module is in shadow".
+            "shadow": snapshot.pump_auto,
             "ready": snapshot.ready,
             "blocker": snapshot.blocker,
             "median_abs_c": snapshot.median_abs_c,
@@ -1447,8 +1449,9 @@ class QvantumCurveRoomErrorSensor(QvantumCurveSensorEntity):
 class QvantumCurveAdviceSensor(QvantumCurveSensorEntity):
     """A one-word verdict on the curve that is actually running.
 
-    While the curve is in shadow the pump runs its own table, so the room
-    error describes *that* curve rather than ours. That is exactly what a user
+    While the curve is not writing the pump runs a table of its own (Auto, or
+    a user-defined one), so the room error describes *that* curve rather than
+    ours. That is exactly what a user
     needs before readiness: the trims say nothing yet because they only run
     while active, and readiness says nothing about the house.
 
@@ -1493,7 +1496,12 @@ class QvantumCurveAdviceSensor(QvantumCurveSensorEntity):
             "min_hours": CURVE_ADVICE_MIN_HOURS,
             # A shadow install runs the pump's own curve, so the verdict is
             # about that table. Once active it is about ours.
-            "applies_to": "pump" if snapshot.shadow else "table",
+            # The pump's own state, not our control mode: a reversion that could
+            # not be written leaves our table running while the mode is shadow.
+            # `pump` = the pump's Auto curve; `table` = a user-defined table on
+            # the pump (ours while the curve is active, otherwise whatever is
+            # configured there).
+            "applies_to": "pump" if snapshot.pump_auto else "table",
         }
 
 

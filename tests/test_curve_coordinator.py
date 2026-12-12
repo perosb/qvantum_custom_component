@@ -2083,7 +2083,7 @@ async def test_snapshot_shadow_freezes_baseline_and_reports_blocker() -> None:
 
     assert coordinator.baseline == BASELINE
     assert store.saved["baseline"] == BASELINE
-    assert snapshot.shadow
+    assert snapshot.pump_auto
     assert snapshot.points == BASELINE
     assert snapshot.adjustment_c == 0.0
     assert snapshot.deviation_c == pytest.approx(36.0 - 37.0)
@@ -2197,7 +2197,7 @@ async def test_snapshot_deviates_when_user_defined() -> None:
 
     snapshot = await coordinator._async_compute_snapshot()
 
-    assert not snapshot.shadow
+    assert not snapshot.pump_auto
 
 
 async def test_snapshot_without_baseline_does_not_fetch_forecast() -> None:
@@ -3995,7 +3995,7 @@ def make_result(points=None) -> CurveResult:
 
 def make_snapshot(points=None, **overrides) -> CurveSnapshot:
     values = dict(
-        shadow=True,
+        pump_auto=True,
         points=dict(points) if points is not None else dict(BASELINE),
         baseline=dict(BASELINE),
         adjustment_c=0.0,

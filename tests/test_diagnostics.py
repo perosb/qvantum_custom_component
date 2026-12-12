@@ -97,7 +97,7 @@ def _runtime(
 
 def _curve_coordinator() -> SimpleNamespace:
     snapshot = CurveSnapshot(
-        shadow=False,
+        pump_auto=False,
         points={"curve_30": 30.0, "curve_minus_30": 55.0},
         baseline={"curve_30": 28.0, "curve_minus_30": 52.0},
         adjustment_c=1.5,
@@ -756,7 +756,7 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["active"] is True
     assert curve["writable"] is True
     assert curve["mode"] == "active"
-    assert curve["shadow"] is False
+    assert curve["pump_auto"] is False
     assert curve["revert_pending"] is False
     assert curve["forecast_ok"] is True
     assert curve["forecast_reused"] is False
