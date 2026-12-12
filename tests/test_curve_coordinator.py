@@ -5381,6 +5381,14 @@ async def test_pump_leaving_user_defined_raises_an_issue_and_pauses() -> None:
 
     assert coordinator._mode == "shadow"
     assert coordinator._trims == {}
+    # The kick-out is counted like a safety reversion, with its own code: the
+    # total says how often, the code says it was external control and not a
+    # transport or write failure. Holding 22 is not written back (the pump
+    # already left), so nothing may be latched for a retry either.
+    assert coordinator.counters["reverts"] == 1
+    assert coordinator.counters["revert_reasons"]["pump_left_user_defined"] == 1
+    assert sum(coordinator.counters["revert_reasons"].values()) == 1
+    assert coordinator._revert_pending is False
     create_issue.assert_called_once()
     args = create_issue.call_args.args
     assert args[0] is coordinator.hass

@@ -1944,6 +1944,22 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         await self._async_persist()
         _LOGGER.info("Adaptive heating curve active (holding 22 = User defined)")
 
+    def _record_revert(self, code: str) -> None:
+        """Count one kick-out under its stable code.
+
+        One place for both ways an active curve ends on its own: the safety
+        reversion (which also writes Auto) and the demotion when the pump
+        leaves User defined (which does not -- the pump already left). The
+        total is what the pool reads as "how often", the code as "why", so
+        the two paths must fill the same fields or one cause disappears from
+        the summary. A shadow coordinator records nothing.
+        """
+        if self._mode != "active":
+            return
+        self._counters["reverts"] = int(self._counters.get("reverts") or 0) + 1
+        reasons = self._counters.setdefault("revert_reasons", {})
+        reasons[code] = int(reasons.get(code) or 0) + 1
+
     async def _async_revert(
         self, reason: str = "unspecified", *, code: str = "other"
     ) -> None:
@@ -1958,9 +1974,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """
         was_active = self._mode == "active"
         if was_active:
-            self._counters["reverts"] = int(self._counters.get("reverts") or 0) + 1
-            reasons = self._counters.setdefault("revert_reasons", {})
-            reasons[code] = int(reasons.get(code) or 0) + 1
+            self._record_revert(code)
         if reason == "switched off":
             _LOGGER.info("Adaptive curve control switched off (holding 22 = Auto)")
         else:
@@ -2047,6 +2061,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 values.get("curve_type_heating"),
             )
             self._async_raise_left_user_defined()
+            self._record_revert("pump_left_user_defined")
             self._mode = "shadow"
             self._mark_active_ended()
             self._remember_trim_seed()

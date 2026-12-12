@@ -979,12 +979,16 @@ restore (a stored `active` mode whose baseline cannot be read back keeps the
 revert obligation instead of silently becoming shadow).
 Each reversion is also counted under a stable code — `switched_off`,
 `write_failed`, `write_not_applied`, `points_unverified`, `point_not_stuck`,
-`writes_disabled`, `no_device_id`, `table_invalid` — beside the total, and the
+`writes_disabled`, `no_device_id`, `table_invalid`, `pump_left_user_defined`
+— beside the total, and the
 counts travel in the summary export. The total says how often an installation
 was kicked out; the code says whether it was the transport, the pump rejecting
 a write, a table we computed wrong or the user switching control off, which are
 four different fixes. Only an active curve can be reverted, so a shadow
-coordinator counts neither.
+coordinator counts neither. The demotion when the pump leaves User defined is
+counted as `pump_left_user_defined` even though holding 22 is not written back:
+the installation was kicked out, and the code is the only place that says it
+was external control rather than a failure of ours.
 Optional terms are persisted with the rest of the curve state and have a switch
 in the integration's **Configure** dialog as well as in
 `qvantum.set_curve_terms`. COP feedback, pre-charge and wind default to off; the

@@ -1111,6 +1111,7 @@ def test_counters_block_is_exported_and_absent_on_cloud():
             "writes_disabled": 0,
             "no_device_id": 0,
             "table_invalid": 0,
+            "pump_left_user_defined": 0,
             "other": 0,
         },
     }
