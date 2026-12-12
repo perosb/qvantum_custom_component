@@ -356,9 +356,17 @@ def effective_supply_bounds(
     computed point is never written above what the firmware will actually use.
     """
     low, high = MIN_SUPPLY_C, MAX_SUPPLY_C
-    if isinstance(min_supply_c, (int, float)) and not isinstance(min_supply_c, bool):
+    if (
+        isinstance(min_supply_c, (int, float))
+        and not isinstance(min_supply_c, bool)
+        and math.isfinite(float(min_supply_c))
+    ):
         low = _clamp(float(min_supply_c), MIN_SUPPLY_C, MAX_SUPPLY_C)
-    if isinstance(max_supply_c, (int, float)) and not isinstance(max_supply_c, bool):
+    if (
+        isinstance(max_supply_c, (int, float))
+        and not isinstance(max_supply_c, bool)
+        and math.isfinite(float(max_supply_c))
+    ):
         high = _clamp(float(max_supply_c), MIN_SUPPLY_C, MAX_SUPPLY_C)
     if high <= low:
         return MIN_SUPPLY_C, MAX_SUPPLY_C
@@ -372,18 +380,21 @@ def normalize_baseline(
 
     Supplies are clamped to 10–80 °C and made non-decreasing toward colder
     outdoors (falling toward warmer outdoors), which is what the firmware
-    table must satisfy. Raises ``ValueError`` when a point is missing.
+    table must satisfy. Raises ``ValueError`` when a point is missing or not
+    finite: ``_clamp`` maps a NaN to its upper bound, so letting one through
+    would turn a corrupt knot into 80 °C across the cold half of the table.
     """
     missing = [key for key in CURVE_KEYS if key not in baseline]
     if missing:
         raise ValueError(f"baseline missing points: {', '.join(missing)}")
-    pairs: list[list[float]] = [
-        [
-            float(HEATING_CURVE_OUTDOOR_TEMPS[key]),
-            _clamp(float(baseline[key]), MIN_SUPPLY_C, MAX_SUPPLY_C),
-        ]
-        for key in CURVE_KEYS
-    ]
+    pairs: list[list[float]] = []
+    for key in CURVE_KEYS:
+        supply = float(baseline[key])
+        if not math.isfinite(supply):
+            raise ValueError(f"baseline has a non-finite point: {key}")
+        pairs.append(
+            [float(HEATING_CURVE_OUTDOOR_TEMPS[key]), _clamp(supply, MIN_SUPPLY_C, MAX_SUPPLY_C)]
+        )
     for index in range(len(pairs) - 1):
         if pairs[index + 1][1] < pairs[index][1]:
             pairs[index + 1][1] = pairs[index][1]

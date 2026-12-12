@@ -284,6 +284,10 @@ def test_freeze_baseline_complete_and_rejects_bad_values() -> None:
     assert freeze_baseline(missing) is None
     assert freeze_baseline({**BASELINE, "curve_0": "42"}) is None
     assert freeze_baseline({**BASELINE, "curve_0": True}) is None
+    # Non-finite is refused like missing: _clamp would map NaN to 80 C and the
+    # monotone projection would spread that over the cold half.
+    assert freeze_baseline({**BASELINE, "curve_0": float("nan")}) is None
+    assert freeze_baseline({**BASELINE, "curve_0": float("inf")}) is None
     assert freeze_baseline({}) is None
 
 
@@ -1321,7 +1325,7 @@ async def test_the_indication_round_trips_and_dies_with_the_trims() -> None:
 
     coordinator._reset_trims()
     assert coordinator._trim_residual == {}
-    assert coordinator._trim_residual_ts is None
+    assert getattr(coordinator, "_trim_residual_ts", None) is None
 
 
 async def test_trim_evidence_round_trips_through_the_store() -> None:
@@ -2364,6 +2368,40 @@ async def test_update_data_returns_last_good_snapshot_on_failure() -> None:
     assert snapshot is coordinator.data
 
 
+async def test_async_restore_clamps_and_drops_non_finite() -> None:
+    """A corrupt store must not become a maximum trim or room gain."""
+    store = FakeStore(
+        {
+            "baseline": BASELINE,
+            "temp_compensation_curve": float("nan"),
+            "trims": {"curve_0": 99.0, "curve_10": float("nan")},
+            "trim_seed": {
+                "trims": {"curve_0": 50.0},
+                "baseline": BASELINE,
+                "at": 1_770_000_000.0,
+            },
+            "trim_residual_ts": float("nan"),
+            "room_gain": float("nan"),
+            "room_gain_fitted": 99.0,
+            "counters": {"reverts": float("nan"), "trim_updates": float("inf")},
+            "cop_samples": {"0": float("nan"), "5": 12},
+        }
+    )
+    coordinator = make_coordinator(store=store)
+
+    await coordinator.async_restore()
+
+    assert coordinator._trims == {"curve_0": TRIM_MAX_C}
+    assert coordinator._trim_seed == {"curve_0": TRIM_MAX_C}
+    assert coordinator._room_gain is None
+    assert coordinator._room_gain_fitted == cc.ROOM_GAIN_MAX_C
+    assert coordinator._curve_23 is None
+    assert getattr(coordinator, "_trim_residual_ts", None) is None
+    assert coordinator.counters["reverts"] == 0
+    assert coordinator.counters["trim_updates"] == 0
+    assert coordinator._cop_samples == {5: 12}
+
+
 async def test_async_restore_loads_state() -> None:
     model = make_model()
     store = FakeStore(
@@ -2494,6 +2532,23 @@ async def test_push_power_is_none_without_window_evidence() -> None:
     assert coordinator._push_power({"hp_status": HP_STATUS_HEATING, "heatingpower": 4000.0}) is None
     assert coordinator._push_power({}) is None
     assert coordinator._push_power({"heating_power_mean_w": None}) is None
+    # A corrupt mean is not a reading: NaN would saturate the load term's clamp.
+    assert coordinator._push_power({"heating_power_mean_w": float("nan")}) is None
+
+
+async def test_a_nan_indoor_reading_does_not_poison_the_cap() -> None:
+    """One corrupt hour must not blank the 24 h mean for a day."""
+    coordinator = make_coordinator()
+    now = time.time()
+
+    assert coordinator._push_indoor_margin(
+        {"bt2": 21.0, "indoor_temperature_target": 20.0}, now
+    ) == pytest.approx(1.0)
+    assert coordinator._push_indoor_margin(
+        {"bt2": float("nan"), "indoor_temperature_target": 20.0}, now + 1
+    ) == pytest.approx(1.0)
+    assert coordinator._indoor_margin_now is None
+    assert coordinator._indoor_margin_mean == pytest.approx(1.0)
 
 
 def _warm_house_coordinator() -> tuple[object, CurveResult]:

@@ -1052,6 +1052,16 @@ def test_effective_supply_bounds_sanitizes_and_falls_back() -> None:
     assert effective_supply_bounds(70, 60) == (MIN_SUPPLY_C, MAX_SUPPLY_C)
     assert effective_supply_bounds(True, "60") == (MIN_SUPPLY_C, MAX_SUPPLY_C)
     assert effective_supply_bounds(None, 55) == (MIN_SUPPLY_C, 55.0)
+    # A non-finite limit is missing, not 80: the real other bound survives.
+    assert effective_supply_bounds(float("nan"), 70) == (MIN_SUPPLY_C, 70.0)
+    assert effective_supply_bounds(20, float("inf")) == (20.0, MAX_SUPPLY_C)
+
+
+def test_normalize_baseline_rejects_a_non_finite_supply() -> None:
+    """_clamp maps NaN to 80 C, so a corrupt knot must be refused, not clamped."""
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="curve_0"):
+            normalize_baseline({**BASELINE, "curve_0": bad})
 
 
 def _trim_observations(
