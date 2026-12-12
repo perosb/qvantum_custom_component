@@ -27,6 +27,8 @@ from custom_components.qvantum.solar_gain import (
     SolarDay,
     SolarModel,
     SolarSample,
+    _fit_daily_rows,
+    _fit_daily_wind_rows,
     _fit_wind_coefficient,
     _ols_three,
     _recency_weights,
@@ -453,7 +455,7 @@ def make_daily_rows(
     start_ts: int = NOW - 26 * 86400,
     mutate=None,
 ) -> list[SolarDay]:
-    """Synthetic day blocks from ``Q = a·ΣΔT + 24c − b·ΣGHI``."""
+    """Synthetic day blocks from ``Q = a·ΣΔT + hours·c − b·ΣGHI`` (24 h days)."""
     rng = random.Random(seed)
     rows: list[SolarDay] = []
     for index in range(days):
@@ -565,6 +567,77 @@ def test_daily_fit_recovers_the_aperture() -> None:
     assert model.trust > 0.5
     assert model.effective_b_m2 == pytest.approx(model.b_m2 * model.trust)
     assert model.n_days == 26
+
+
+def _partial_days(
+    *,
+    a: float = 150.0,
+    b: float = 1.8,
+    c: float = -500.0,
+    w: float = 2.5,
+    with_wind: bool = False,
+) -> list[SolarDay]:
+    """Days whose joined-hour count follows GHI, with a known balance.
+
+    A recorder gap is not random: it lands on some days and not others, and the
+    day-block fit has to keep the standing loss proportional to the hours it
+    actually saw. Here the high-irradiance days joined 20 hours and the mild
+    ones 24, which is the correlation that turns a constant intercept into an
+    aperture bias. ``with_wind`` adds the interaction column with a per-day
+    wind speed, so it is not a copy of ``ΣΔT``.
+    """
+    rng = random.Random(31)
+    days: list[SolarDay] = []
+    for index in range(26):
+        ghi_h = 200.0 + 400.0 * rng.random()
+        hours = 20 if ghi_h > 400.0 else 24
+        delta_t_h = 10.0 + 10.0 * rng.random()
+        wind_ms = 3.0 + 3.0 * rng.random()
+        sum_delta_t = hours * delta_t_h
+        sum_ghi = hours * ghi_h
+        sum_wind_dt = hours * wind_ms * delta_t_h
+        q_heat = a * sum_delta_t + c * hours - b * sum_ghi
+        if with_wind:
+            q_heat += w * sum_wind_dt
+        days.append(
+            SolarDay(
+                day_ts=index * 86400,
+                sum_delta_t_k=sum_delta_t,
+                sum_ghi_wm2=sum_ghi,
+                q_heat_wh=q_heat,
+                hours=hours,
+                heating_hours=12,
+                sum_wind_delta_t_k_m_s=sum_wind_dt,
+                wind_hours=hours,
+            )
+        )
+    return days
+
+
+def test_the_day_intercept_follows_the_hours_a_day_joined() -> None:
+    """A 20-hour day carries 20c, not 24c.
+
+    The intercept column was a constant and c was divided by 24, so a partial
+    day was charged a full day's standing loss. With the hour count correlated
+    with GHI, the remainder landed in the aperture: on this window b read 1.42
+    and c −571 against true 1.8 / −500 before the fix, and both coefficients are
+    recovered exactly after it.
+    """
+    a, b, c, _se, _t, _r2 = _fit_daily_rows(_partial_days())
+
+    assert a == pytest.approx(150.0, rel=1e-6)
+    assert b == pytest.approx(1.8, rel=1e-6)
+    assert c == pytest.approx(-500.0, rel=1e-6)
+
+
+def test_the_wind_fit_weights_the_intercept_by_joined_hours_too() -> None:
+    """The same parameterisation in the four-column fit, not only the first."""
+    _a, _b, c, w, _se_w, _t_w, _r2 = _fit_daily_wind_rows(
+        _partial_days(with_wind=True, w=2.5)
+    )
+
+    assert c == pytest.approx(-500.0, rel=1e-6)
+    assert w == pytest.approx(2.5, rel=1e-6)
 
 
 def test_day_blocks_keep_the_hours_the_heating_sample_drops() -> None:

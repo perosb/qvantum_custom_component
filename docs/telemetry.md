@@ -258,7 +258,7 @@ v25 also carries `curve.daily_solar_a_w_per_k` and `curve.daily_solar_c_w`, the
 columns exist for — does the model that acts land on the identified envelope
 loss? Measured 2026-12-07: the three published `a_cop` sat 1.4–2.1× above
 `heat_loss_w_per_k`, but without `c` a difference cannot be told from a shifted
-line (`Q = a·ΣΔT + 24c − b·ΣGHI`), so the comparison could not become a
+line (`Q = a·ΣΔT + c·hours − b·ΣGHI`), so the comparison could not become a
 calibration. Reported, never applied. Changed meaning plus new fields.
 
 v24 corrects the family inference that v22 shipped. `device.family` and

@@ -34,7 +34,7 @@ dominates the fit — measured on a live pump the slope comes out *negative*
 balance identified on UTC day blocks instead, where the idle hours the sun
 bought contribute ``q = 0`` rather than being dropped::
 
-    Q_day ≈ a · ΣΔT + 24c − b · ΣGHI     (Σ over all hours of the day)
+    Q_day ≈ a · ΣΔT + c·hours − b · ΣGHI     (Σ over all hours of the day)
 
 It is gated on evidence (day count, t-stat, R², leave-one-day-out) and returns
 an invalid zero model whenever a gate fails. The term then falls back to the
@@ -555,7 +555,7 @@ class SolarDay:
 
 @dataclass(frozen=True)
 class SolarDailyModel:
-    """Day-block energy balance ``Q = a·ΣΔT + 24c − b·ΣGHI``.
+    """Day-block energy balance ``Q = a·ΣΔT + c·hours − b·ΣGHI``.
 
     ``valid`` is ``False`` whenever an evidence gate fails; the coefficients
     are then zero and the solar term falls back to the hourly model (see
@@ -622,7 +622,7 @@ class SolarDailyModel:
     wind_hours: int = 0
     wind_cold_hours: int = 0
     wind_evidence_days: int = 0
-    #: VIF of the interaction column against {ΣΔT, ΣGHI, const}, reported (not
+    #: VIF of the interaction column against {ΣΔT, ΣGHI, hours}, reported (not
     #: gated: measured 1.6–2.2 on real windows, i.e. collinearity is not what
     #: breaks the fit there).
     wind_vif: float | None = None
@@ -812,21 +812,22 @@ def _fit_daily_rows(
 ) -> tuple[float, float, float, float, float | None, float]:
     """Day-block OLS → ``(a, b, c, b_std_err, t_stat, r2)``.
 
-    ``c`` is per hour (the intercept is a day's ``24c``), so it keeps the same
-    meaning as the hourly model's intercept.
+    ``c`` is the loss per joined hour: the intercept column is the day's
+    ``hours`` (a partial day carries fewer), so it keeps the same meaning as
+    the hourly model's intercept. A constant column would charge every day a
+    full 24 h of standing loss and push the remainder into the aperture.
     """
-    n = len(days)
     beta, stderr, r2 = _ols_three(
         [day.sum_delta_t_k for day in days],
         [day.sum_ghi_wm2 for day in days],
-        [1.0] * n,
+        [float(day.hours) for day in days],
         [day.q_heat_wh for day in days],
     )
-    a, minus_b, intercept = beta
+    a, minus_b, c_w = beta
     se_b = stderr[1]
     b = -minus_b
     t_stat = None if se_b <= 1e-12 else b / se_b
-    return a, b, intercept / float(DAILY_BLOCK_HOURS), se_b, t_stat, r2
+    return a, b, c_w, se_b, t_stat, r2
 
 
 def _fit_daily_wind_rows(
@@ -835,24 +836,23 @@ def _fit_daily_wind_rows(
     """Four-column day-block OLS → ``(a, b, c, w, se_w, t_w, r2)``.
 
     The fourth column is ``Σ(v·ΔT)``: wind multiplies the envelope loss, so the
-    balance reads ``Q = a·ΣΔT + w·Σ(v·ΔT) + 24c − b·ΣGHI``. ``a`` and ``b`` are
+    balance reads ``Q = a·ΣΔT + w·Σ(v·ΔT) + c·hours − b·ΣGHI``. ``a`` and ``b`` are
     reported with it, because the whole point of the extra column is that they
     may *move* — the caller compares them against the three-column fit.
     """
-    n = len(days)
     beta, stderr, r2 = _ols_columns(
         (
             [day.sum_delta_t_k for day in days],
             [day.sum_ghi_wm2 for day in days],
-            [1.0] * n,
+            [float(day.hours) for day in days],
             [day.sum_wind_delta_t_k_m_s for day in days],
         ),
         [day.q_heat_wh for day in days],
     )
-    a, minus_b, intercept, w = beta
+    a, minus_b, c_w, w = beta
     se_w = stderr[3]
     t_w = None if se_w <= 1e-12 else w / se_w
-    return a, -minus_b, intercept / float(DAILY_BLOCK_HOURS), w, se_w, t_w, r2
+    return a, -minus_b, c_w, w, se_w, t_w, r2
 
 
 def _four_column_pair(days: Sequence[SolarDay]) -> dict[str, float | None]:
@@ -876,7 +876,7 @@ def _four_column_pair(days: Sequence[SolarDay]) -> dict[str, float | None]:
 def _variance_inflation(
     days: Sequence[SolarDay], *, with_ghi: bool = True
 ) -> tuple[float | None, list[float]]:
-    """VIF of the interaction column against {ΣΔT, ΣGHI, const}.
+    """VIF of the interaction column against {ΣΔT, ΣGHI, hours}.
 
     Reported, not gated: on real windows it measured 1.6–2.2, so collinearity
     is not what breaks the fit there — a drifting coefficient is (see the
@@ -886,7 +886,7 @@ def _variance_inflation(
     a VIF quoted against a regressor the model does not contain would describe
     a different design.
     """
-    columns = [[day.sum_delta_t_k for day in days], [1.0] * len(days)]
+    columns = [[day.sum_delta_t_k for day in days], [float(day.hours) for day in days]]
     if with_ghi:
         columns.insert(1, [day.sum_ghi_wm2 for day in days])
     try:
@@ -1060,22 +1060,22 @@ def _fit_winter_wind_rows(
 ) -> tuple[float, float, float, float | None, float | None, float]:
     """Three-column OLS → ``(a, c, w, se_w, t_w, r2)``, without GHI.
 
-    ``Q = a·ΣΔT + 24c + w·Σ(v·ΔT)``. Dropping the solar column is the whole
+    ``Q = a·ΣΔT + c·hours + w·Σ(v·ΔT)``. Dropping the solar column is the whole
     point: the aperture is not needed for the wind term, and requiring it is
     what made the term unreachable in a Nordic winter.
     """
     beta, stderr, r2 = _ols_columns(
         (
             [day.sum_delta_t_k for day in days],
-            [1.0] * len(days),
+            [float(day.hours) for day in days],
             [day.sum_wind_delta_t_k_m_s for day in days],
         ),
         [day.q_heat_wh for day in days],
     )
-    a, intercept, w = beta
+    a, c_w, w = beta
     se_w = stderr[2]
     t_w = None if se_w <= 1e-12 else w / se_w
-    return a, intercept / float(DAILY_BLOCK_HOURS), w, se_w, t_w, r2
+    return a, c_w, w, se_w, t_w, r2
 
 
 def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
@@ -1275,7 +1275,7 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
             (
                 [day.sum_delta_t_k for day in usable],
                 [day.sum_ghi_wm2 for day in usable],
-                [1.0] * len(usable),
+                [float(day.hours) for day in usable],
                 # A ratio of means, not of sums: the day's heat spans
                 # `day.hours` while the electricity spans
                 # `compressor_energy_hours`, and dividing one sum by the other

@@ -347,7 +347,7 @@ _ENTITY_PREFIXES = (
 #: exported an `a`, so the pool could not ask the question those columns exist
 #: for — does the model that acts land on the identified envelope loss? — and
 #: without `c` a difference cannot be told from a shifted line
-#: (`Q = a·ΣΔT + 24c − b·ΣGHI`).
+#: (`Q = a·ΣΔT + c·hours − b·ΣGHI`).
 #: v25 also carries `fitted.electricity_per_degree_hour_wh`: the compressor and
 #: element counters (heating + tap water + element; the standby floor is not in
 #: them) per heating degree-hour, the figure
@@ -985,7 +985,7 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         # that acts land on the identified envelope loss? Measured 2026-12-07:
         # the three published `a_cop` sat 1.4-2.1x above `heat_loss_w_per_k`,
         # but without `c` a difference is indistinguishable from a shifted line
-        # (`Q = a·ΣΔT + 24c − b·ΣGHI`), so the comparison could not become a
+        # (`Q = a·ΣΔT + c·hours − b·ΣGHI`), so the comparison could not become a
         # calibration. Both are reported, neither is applied.
         "daily_solar_a_w_per_k": _number(getattr(daily, "a_w_per_k", None)),
         "daily_solar_c_w": _number(getattr(daily, "c_w", None)),
