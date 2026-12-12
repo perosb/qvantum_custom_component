@@ -1759,11 +1759,14 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
         # The winter fit publishes no standard error; t = w / SE, so it follows
         # from the two numbers it does publish.
         if winter:
-            std_err = (
-                abs(coefficient / t_stat)
-                if coefficient and t_stat
-                else None
-            )
+            if coefficient is None:
+                std_err = None
+            elif t_stat is None:
+                # t = w / SE cannot be formed when SE is numerically zero:
+                # the pair is exact, not unmeasured.
+                std_err = 0.0
+            else:
+                std_err = abs(coefficient / t_stat) if t_stat else None
         else:
             std_err = daily.w_std_err
         vif = daily.wind_winter_vif if winter else daily.wind_vif

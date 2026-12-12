@@ -1917,7 +1917,7 @@ def make_wind_model(
     wind_valid: bool = True,
     winter_w: float | None = None,
     winter_a: float = 55.0,
-    winter_t: float = 1.17,
+    winter_t: float | None = 1.17,
 ) -> SolarDailyModel:
     return SolarDailyModel(
         a_w_per_k=a,
@@ -2086,6 +2086,42 @@ def test_an_unphysical_winter_pair_never_becomes_the_applied_coefficient() -> No
     ) is None
     # A coupled pair that passed its gates but is unphysical is refused too.
     assert wind_relative_per_ms(make_wind_model(w=-2.5, a=152.0)) is None
+
+
+def test_wind_pair_without_a_t_stat_gets_full_weight() -> None:
+    """A None t is an exact pair, not a pair without evidence.
+
+    ``_fit_daily_wind_rows`` returns ``t_w=None`` when the standard error is
+    numerically zero. Treating that as t = 0 applied the fleet prior alone to
+    the strongest possible fit (measured: the term fell from the pair's own
+    0.0232 per m/s to the prior's 0.0206).
+    """
+    points = normalize_baseline(BASELINE)
+    conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
+
+    term = wind_adjustment_c(
+        make_wind_model(wind_valid=False, winter_w=1.276, winter_t=None),
+        conditions,
+        BASE_HOUR,
+        points,
+        0.0,
+        20.0,
+    )
+
+    slope = curve_slope(points, 0.0)
+    assert term == pytest.approx(-slope * (1.276 / 55.0) * 5.0 * 20.0)
+    # No pair at all is still no evidence: the prior never invents a term.
+    assert (
+        wind_adjustment_c(
+            make_wind_model(wind_valid=False),
+            conditions,
+            BASE_HOUR,
+            points,
+            0.0,
+            20.0,
+        )
+        == 0.0
+    )
 
 
 def test_smooth_wind_averages_the_next_hours() -> None:
