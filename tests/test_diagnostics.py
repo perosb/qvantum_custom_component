@@ -288,7 +288,7 @@ def _solar_daily_model() -> SolarDailyModel:
         wind_winter_notes="cold_hours=612 w=1.60 t=2.80",
         a_w_per_k_cop=93.9,
         b_m2_cop=2.71,
-        cop_lambda_w_per_cop=15736.3,
+        cop_lambda_wh_per_cop=15736.3,
         cop_lambda_t_stat=8.0,
         cop_days=25,
     )

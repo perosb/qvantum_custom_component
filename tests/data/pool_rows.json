@@ -1558,7 +1558,6 @@
    "daily_solar_c_w": 52.0,
    "daily_solar_cop_days": 26,
    "daily_solar_cop_lambda_t_stat": 7.57,
-   "daily_solar_cop_lambda_w_per_cop": 9448.9,
    "daily_solar_days": 26,
    "daily_solar_notes": "days=26 t=3.10 r2=0.910 jackknife=1.49-2.22",
    "daily_solar_r2": 0.91,
@@ -1620,7 +1619,8 @@
    "wind_c": null,
    "window_hours": 91.4,
    "writable": true,
-   "room_error_median_c": 0.1
+   "room_error_median_c": 0.1,
+   "daily_solar_cop_lambda_wh_per_cop": 9448.9
   },
   "device": {
    "capabilities": {

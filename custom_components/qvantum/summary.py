@@ -1080,8 +1080,8 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
             getattr(daily, "a_w_per_k_cop", None)
         ),
         "daily_solar_b_m2_cop": _number(getattr(daily, "b_m2_cop", None)),
-        "daily_solar_cop_lambda_w_per_cop": _number(
-            getattr(daily, "cop_lambda_w_per_cop", None)
+        "daily_solar_cop_lambda_wh_per_cop": _number(
+            getattr(daily, "cop_lambda_wh_per_cop", None)
         ),
         "daily_solar_cop_lambda_t_stat": _number(
             getattr(daily, "cop_lambda_t_stat", None)

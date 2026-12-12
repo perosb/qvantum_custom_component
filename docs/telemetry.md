@@ -195,6 +195,15 @@ when it is `true`, `compressor_run_hours_24h`, `compressor_duty_cycle` and
 the flag `null`. It is independent of `compressor_counter_stalled`, which
 describes the 30-day energy counters.
 
+v27 also names the COP column's coefficient in its real unit:
+`curve.daily_solar_cop_lambda_w_per_cop` is `…_wh_per_cop` (the target is a
+day's Wh and the COP column is dimensionless, so the coefficient is Wh per COP
+unit). A unit correction, not a meaning change, made before v27 shipped. If the
+column's *meaning* ever changes, the whole COP block (`a_cop`, `b_cop`,
+`cop_lambda`, `cop_lambda_t`, `cop_days`) must be invalidated together: one
+coefficient from the old identification beside another from the new is
+unreadable.
+
 v26 carries `curve.daily_solar_trust_provisional`: the shrinkage the day-block
 t-gate **alone** would have applied (`t²/(t² + 4)`), beside the applied `trust`
 that is 0.0 on every refused window. Additive and never applied — `valid`,

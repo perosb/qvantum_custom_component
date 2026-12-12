@@ -612,7 +612,7 @@ class SolarDailyModel:
     #: three-column fit alone.
     a_w_per_k_cop: float | None = None
     b_m2_cop: float | None = None
-    cop_lambda_w_per_cop: float | None = None
+    cop_lambda_wh_per_cop: float | None = None
     cop_lambda_t_stat: float | None = None
     cop_days: int = 0
     #: Hours with a wind reading behind the fit, how many of them were cold
@@ -1280,7 +1280,7 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
     fields: dict[str, Any] = {
         "a_w_per_k_cop": None,
         "b_m2_cop": None,
-        "cop_lambda_w_per_cop": None,
+        "cop_lambda_wh_per_cop": None,
         "cop_lambda_t_stat": None,
         "cop_days": len(usable),
     }
@@ -1298,9 +1298,10 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
                 # inflates the COP by the coverage gap (a 20-of-24-hour day by
                 # 20 %). Measured power against measured power cancels it.
                 [
-                    # kWh of heat over kWh of electricity: both sides in the
-                    # counter's unit, so the column is the pump's real COP and
-                    # `cop_lambda_w_per_cop` is comparable across installations.
+                # The COP column is dimensionless and the target is a day's
+                # Wh, so the coefficient is Wh per COP unit (the field name
+                # carries it): a ratio of means, each over the hours it spans.
+                # `cop_lambda_wh_per_cop` is comparable across installations.
                     (day.q_heat_wh / 1000.0 / day.hours)
                     / (day.compressor_energy_kwh / day.compressor_energy_hours)
                     for day in usable
@@ -1315,7 +1316,7 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
         {
             "a_w_per_k_cop": beta[0],
             "b_m2_cop": -beta[1],
-            "cop_lambda_w_per_cop": beta[3],
+            "cop_lambda_wh_per_cop": beta[3],
             "cop_lambda_t_stat": None if se_lambda <= 1e-12 else beta[3] / se_lambda,
         }
     )
