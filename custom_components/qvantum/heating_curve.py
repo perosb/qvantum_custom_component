@@ -454,8 +454,9 @@ def points_in_reach(
     The table is interpolated, so only the knot pair bracketing an outdoor
     temperature can affect the supply the pump asks for. A knot below the
     coldest hour ahead cannot be reached before the next forecast arrives (the
-    coordinator refetches every cycle, 15 min), so rewriting it only moves a
-    number nothing reads. That matters because the shared adjustment moves all knots together:
+    coordinator asks for a fresh one every cycle, 15 min, and reuses the last
+    payload for at most 6 h when that request fails), so rewriting it only
+    moves a number nothing reads. That matters because the shared adjustment moves all knots together:
     on a mild day the cold end used to be rewritten several times a day for
     weather that was not coming.
 
