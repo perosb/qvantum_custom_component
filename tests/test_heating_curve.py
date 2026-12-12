@@ -59,7 +59,6 @@ from custom_components.qvantum.heating_curve import (
     room_gain_from_active_hours,
     room_integral_step,
     smooth_wind,
-    solar_adjustment_c,
     solar_raw_adjustment_c,
     trim_evidence_hours,
     trim_evidence_span,
@@ -283,8 +282,10 @@ def test_the_emitter_conversion_per_irradiance() -> None:
         room_temperature_c=21.0,
     )
     assert emitter == pytest.approx(-1.47, abs=0.02)
-    # And the applied term is the clamped raw request, not a second scaling.
-    assert solar_adjustment_c(
+    # And the raw request is what the applied term is clamped from, not a
+    # second scaling: this hour sits inside the bound, so the two coincide
+    # (the clamp itself is pinned by test_compute_curve_solar_lowers_points).
+    assert solar_raw_adjustment_c(
         model,
         sky,
         BASE_HOUR,
@@ -386,37 +387,6 @@ def test_the_emitter_gain_is_the_local_derivative() -> None:
             supply_temperature_c=supply,
             room_temperature_c=room,
         ) == pytest.approx(expected)
-
-
-def test_solar_adjustment_scales_with_trust_and_caps() -> None:
-    points = normalize_baseline(BASELINE)
-
-    strong = solar_adjustment_c(make_model(), ghi_flat(), BASE_HOUR, points, 0.0)
-    assert strong == pytest.approx(-SOLAR_MAX_C)
-
-    weak = solar_adjustment_c(
-        make_model(b=0.1, trust=0.5), ghi_flat(), BASE_HOUR, points, 0.0
-    )
-    assert weak == pytest.approx(-25.0 / 161.0 * 0.6, abs=1e-3)
-
-    assert solar_adjustment_c(None, ghi_flat(), BASE_HOUR, points, 0.0) == 0.0
-    assert (
-        solar_adjustment_c(
-            make_model(valid=False), ghi_flat(), BASE_HOUR, points, 0.0
-        )
-        == 0.0
-    )
-    assert solar_adjustment_c(make_model(a=0.0), ghi_flat(), BASE_HOUR, points, 0.0) == 0.0
-    assert solar_adjustment_c(make_model(), {}, BASE_HOUR, points, 0.0) == 0.0
-    assert (
-        solar_adjustment_c(
-            make_model(), {BASE_HOUR: 0.0}, BASE_HOUR, points, 0.0
-        )
-        == 0.0
-    )
-
-    no_forecast = solar_adjustment_c(make_model(), ghi_flat(), BASE_HOUR, points, None)
-    assert no_forecast == pytest.approx(-SOLAR_MAX_C)
 
 
 def test_load_adjustment_reduces_when_pump_coasts() -> None:
@@ -1426,6 +1396,9 @@ def test_compute_curve_solar_lowers_points() -> None:
 
     assert result.adjustment_c == pytest.approx(-SOLAR_MAX_C)
     assert result.solar_c == pytest.approx(-SOLAR_MAX_C)
+    # The raw request travels beside the clamped one, and the clamp can only
+    # bound it from below (the term is one-sided).
+    assert result.solar_raw_c <= result.solar_c <= 0.0
     assert result.as_dict()["curve_30"] == 23.0
     assert result.as_dict()["curve_minus_30"] == 58.0
 
@@ -1659,32 +1632,55 @@ def make_daily_model(
     )
 
 
+def _solar_terms(
+    hourly, *, daily=None, ghi: dict[int, float] | None = None
+) -> tuple[float, float]:
+    """``(raw, applied)`` solar request through the real compute path."""
+    result = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(0.0),
+        ghi_by_hour=ghi_flat() if ghi is None else ghi,
+        model=hourly,
+        daily_model=daily,
+    )
+    return result.solar_raw_c, result.solar_c
+
+
 def test_solar_adjustment_prefers_the_gated_day_block_pair() -> None:
-    points = normalize_baseline(BASELINE)
     daily = make_daily_model()
     hourly = make_model(b=0.0, trust=0.0)
 
     # The censored hourly model alone emits nothing at all.
-    assert solar_adjustment_c(hourly, ghi_flat(), BASE_HOUR, points, 0.0) == 0.0
+    assert _solar_terms(hourly) == (0.0, 0.0)
+    # Night (zero GHI) is no term, and a forecast without the current hour falls
+    # back to the 0 °C reference instead of guessing one.
+    assert _solar_terms(make_model(), ghi={BASE_HOUR: 0.0}) == (0.0, 0.0)
+    points = normalize_baseline(BASELINE)
+    reference = solar_raw_adjustment_c(
+        make_model(), ghi_flat(), BASE_HOUR, points, 0.0
+    )
+    assert solar_raw_adjustment_c(
+        make_model(), ghi_flat(), BASE_HOUR, points, None
+    ) == pytest.approx(reference)
 
-    term = solar_adjustment_c(hourly, ghi_flat(), BASE_HOUR, points, 0.0, daily)
+    raw, applied = _solar_terms(hourly, daily=daily)
 
     gain_w = daily.effective_b_m2 * 500.0
-    expected = curve_slope(points, 0.0) * (gain_w / daily.a_w_per_k)
-    assert term == pytest.approx(max(-SOLAR_MAX_C, expected), abs=1e-6)
-    assert term < 0.0
+    expected = curve_slope(normalize_baseline(BASELINE), 0.0) * (
+        gain_w / daily.a_w_per_k
+    )
+    # The raw request is the model's; the applied one is its clamp.
+    assert raw == pytest.approx(expected, abs=1e-6)
+    assert applied == pytest.approx(max(-SOLAR_MAX_C, expected), abs=1e-6)
+    assert applied < 0.0
 
     # An ungated day-block model must not be used, however good it looks.
-    assert (
-        solar_adjustment_c(
-            hourly, ghi_flat(), BASE_HOUR, points, 0.0, make_daily_model(valid=False)
-        )
-        == 0.0
-    )
+    assert _solar_terms(hourly, daily=make_daily_model(valid=False)) == (0.0, 0.0)
     # ... and a zero-aperture day block leaves the hourly fallback in charge.
-    assert solar_adjustment_c(
-        make_model(), ghi_flat(), BASE_HOUR, points, 0.0, make_daily_model(b=0.0)
-    ) == pytest.approx(-SOLAR_MAX_C)
+    raw, applied = _solar_terms(make_model(), daily=make_daily_model(b=0.0))
+    assert raw < -SOLAR_MAX_C
+    assert applied == pytest.approx(-SOLAR_MAX_C)
 
 
 def test_load_adjustment_subtracts_the_same_day_block_gain() -> None:

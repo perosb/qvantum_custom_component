@@ -955,8 +955,10 @@ Turning the switch on:
 3. reads back and verifies all seven points
 4. only then writes holding 22 to User defined
 
-Active cycles write only points that changed by ≥ 1 °C, one at a time with a
-pause. Any failed write, an out-of-range or non-monotone table, or a lost
+Active cycles write only points that changed by at least
+`MIN_WRITE_DELTA_C` (0.75 K) against the integer the pump holds, one at a
+time with a pause — plus a knot the shape projection has to raise and one
+outside the pump's limits, which are written whatever the dead band says. Any failed write, an out-of-range or non-monotone table, or a lost
 connection writes holding 22 back to Auto and turns the switch off. If the
 pump is instead moved off User defined, the coordinator returns to shadow
 without touching holding 22 and opens the `curve_left_user_defined` repair
@@ -1021,8 +1023,8 @@ the registers hold whole degrees:
   `heating_curve.py`). The pump interpolates the table, so
   only the knot pair bracketing the outdoor temperature affects the supply it
   asks for. Knots below the coldest hour of the forecast cannot be used before
-  the next forecast arrives (the payload is refetched hourly), so they keep the
-  value already on the pump. One knot of margin (`REACH_MARGIN_KNOTS`) is kept
+  the next forecast arrives (the payload is refetched every cycle, 15
+  minutes), so they keep the value already on the pump. One knot of margin (`REACH_MARGIN_KNOTS`) is kept
   below the coldest forecast hour — a forecast 10 K too warm still leaves every reachable segment
   with both endpoints written. There is no margin on the warm side: a warm
   overshoot only moves the pump onto a flatter, lower part of the curve that the
@@ -1600,6 +1602,6 @@ default; this is the `MIN_WRITE_DELTA_C` write dead band visualized, not a
   minutes of evidence and a bare `+0.0 K` cannot say whether the house balances
   or the window is still filling after a restart.
 
-In cloud mode, with the Modbus write option off, or before the first curve
-snapshot the card degrades to a message instead of failing.
+Without the curve entities (no coordinator for the entry, or before the first
+curve snapshot) the card degrades to a message instead of failing.
 

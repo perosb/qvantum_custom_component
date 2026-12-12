@@ -48,6 +48,21 @@ def test_the_current_version_has_a_row():
     assert str(SUMMARY_SCHEMA_VERSION) in _rows()
 
 
+def _shape(value):
+    """A value's JSON type, recursed through objects (arrays compare as one)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, dict):
+        return {key: _shape(item) for key, item in value.items()}
+    return "array"
+
+
 def test_the_current_row_matches_what_the_code_exports():
     """The current fixture and the code must describe the same blocks and keys.
 
@@ -75,6 +90,12 @@ def test_the_current_row_matches_what_the_code_exports():
         assert set(stored[block]) == set(live[block]), (
             f"{block} differs between the v{SUMMARY_SCHEMA_VERSION} fixture and "
             "the export; regenerate tests/data/pool_rows.json"
+        )
+        # A key set is not a shape: a stub that omitted an attribute exported
+        # null for a field a real model always numbers, and nothing noticed.
+        assert _shape(stored[block]) == _shape(live[block]), (
+            f"{block} carries a different JSON shape than the "
+            f"v{SUMMARY_SCHEMA_VERSION} fixture"
         )
 
     # The device block is deterministic for the builder and now carries the

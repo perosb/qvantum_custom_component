@@ -195,7 +195,7 @@ async def async_setup_services(hass: HomeAssistant):
             return {
                 "qvantum": {
                     "exception": "unknown_error",
-                    "details": "Adaptive curve control is only available in Modbus mode",
+                    "details": "Adaptive curve control is not available for this entry",
                 }
             }
         try:
@@ -221,7 +221,7 @@ async def async_setup_services(hass: HomeAssistant):
             return {
                 "qvantum": {
                     "exception": "unknown_error",
-                    "details": "Adaptive curve control is only available in Modbus mode",
+                    "details": "Adaptive curve control is not available for this entry",
                 }
             }
         try:
@@ -252,7 +252,7 @@ async def async_setup_services(hass: HomeAssistant):
             return {
                 "qvantum": {
                     "exception": "unknown_error",
-                    "details": "Calibration is only available in Modbus mode",
+                    "details": "Calibration is not available for this entry",
                 }
             }
         try:

@@ -976,6 +976,7 @@ async def test_curve_dumps_the_forecast_temperature_beside_the_term(hass):
     forecast = SimpleNamespace(
         temperature_by_hour=lambda: {hour: 2.75},
         wind_by_hour=lambda: {},
+        wind_available=False,
     )
     curve = SimpleNamespace(
         data=None,

@@ -694,7 +694,7 @@ def _point_names(snapshot: Any, attribute: str) -> list[str]:
 
 
 def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
-    """Return adaptive heating-curve state (Modbus only).
+    """Return adaptive heating-curve state, on either transport.
 
     Mirrors the persisted curve state plus the live computed snapshot, so a
     support dump shows the frozen baseline, the shared adjustment and its
@@ -719,7 +719,7 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # The site proxy behind any wind figure: Open-Meteo's 10 m grid wind,
         # not the wind at the house. A dump has to show it to be judgeable.
         wind_by_hour = forecast.wind_by_hour()
-        wind_available = bool(wind_by_hour)
+        wind_available = forecast.wind_available
         wind_ms = wind_by_hour.get(weather_hour_ts(dt_util.utcnow().timestamp()))
     points = getattr(snapshot, "points", None)
     trims = getattr(coordinator, "_trims", None)
