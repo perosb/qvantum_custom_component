@@ -830,6 +830,33 @@ class TestQvantumCurveSensors:
         }
         assert attributes["wind_valid"] is None  # no daily model in the fixture
 
+    def test_adjustment_sensor_publishes_the_measured_outdoor_and_identifiability(
+        self, mock_device
+    ):
+        """The trim axis is the air temperature, and wind can act without wind_valid.
+
+        ``outdoor_c`` is the outdoor *term* (K, clamped), so interpolating the
+        per-knot trims by it always lands on the 0 C knot. And since the
+        shrinkage a winter pair can carry the coefficient while the coupled
+        gate says no.
+        """
+        daily = make_daily_model_stub(wind_valid=False)
+        coordinator = _curve_coordinator(
+            _curve_snapshot(wind_relative_per_ms=0.012, wind_evidence="winter"),
+            daily=daily,
+        )
+        coordinator._main = SimpleNamespace(data={"values": {"bt1": -2.6}})
+        entity = QvantumCurveAdjustmentSensor(
+            coordinator, "adaptive_curve_adjustment", mock_device
+        )
+
+        attributes = entity.extra_state_attributes
+
+        assert attributes["outdoor_temp_c"] == pytest.approx(-2.6)
+        assert attributes["outdoor_c"] == pytest.approx(0.3)  # a term, not a temperature
+        assert attributes["wind_valid"] is False
+        assert attributes["wind_identifiable"] is True
+
     def test_wind_model_sensor_reports_unknown_while_unidentifiable(self, mock_device):
         """"Unknown" is the answer, not 0 W/K per m/s: the gate refused."""
         daily = make_daily_model_stub(
@@ -921,6 +948,32 @@ class TestQvantumCurveSensors:
         assert attributes["coupled_valid"] is False
         assert "solar balance was not valid" in attributes["coupled_notes"]
 
+    def test_wind_model_sensor_valid_is_the_evidence_pairs_verdict(
+        self, mock_device
+    ):
+        """`valid` answers for the pair that acts, not always for the coupled one."""
+        daily = make_daily_model_stub(
+            wind_valid=False,
+            w_per_ms_winter=1.28,
+            a_w_per_k_winter=55.0,
+            w_t_stat_winter=1.07,
+            wind_winter_valid=True,
+            wind_notes="coupled refused",
+        )
+        snapshot = _curve_snapshot(
+            wind_relative_per_ms=0.0104, wind_evidence="winter"
+        )
+        coordinator = _curve_coordinator(snapshot, daily=daily)
+        entity = QvantumCurveWindModelSensor(
+            coordinator, "adaptive_curve_wind_model", mock_device
+        )
+
+        attributes = entity.extra_state_attributes
+
+        assert attributes["valid"] is True
+        assert attributes["winter_valid"] is True
+        assert attributes["coupled_valid"] is False
+
     def test_point_sensor_unavailable_without_point(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot(points={}))
         entity = QvantumCurvePointSensor(coordinator, "adaptive_curve_minus_30", mock_device)
@@ -938,6 +991,8 @@ class TestQvantumCurveSensors:
         assert entity.native_value == 1.0
         assert entity.extra_state_attributes == {
             "outdoor_c": 0.3,
+            # No main coordinator on this stub, so no measured outdoor.
+            "outdoor_temp_c": None,
             "night_day_c": 0.2,
             "solar_c": -0.4,
             "solar_raw_c": -4.9,
@@ -949,6 +1004,7 @@ class TestQvantumCurveSensors:
             "wind_c": 0.0,
             "terms": {},
             "wind_valid": None,
+            "wind_identifiable": None,
             "wind_cold_hours": None,
             "wind_required_cold_hours": 200,
             "wind_evidence_days": None,

@@ -550,6 +550,9 @@ class QvantumCurveCard extends HTMLElement {
       adjustment: {
         total: num(adj?.state),
         outdoor: num(attr(adj, "outdoor_c")),
+        // The measured air temperature the trims are read at. `outdoor` above
+        // is the outdoor *term* (K, clamped ±1), not a temperature.
+        outdoorTemp: num(attr(adj, "outdoor_temp_c")),
         night: num(attr(adj, "night_day_c")),
         solar: num(attr(adj, "solar_c")),
         cop: num(attr(adj, "cop_c")),
@@ -567,6 +570,9 @@ class QvantumCurveCard extends HTMLElement {
         terms: attr(adj, "terms") || {},
         windApplied: num(attr(adj, "wind_c")) || 0,
         windValid: attr(adj, "wind_valid") === true,
+        // Any usable coefficient: a winter pair can act while `wind_valid` is
+        // false, so the chip must not be gated on the coupled fit alone.
+        windIdentifiable: attr(adj, "wind_identifiable") === true,
         windCold: num(attr(adj, "wind_cold_hours")),
         windRequired: num(attr(adj, "wind_required_cold_hours")),
         windDays: num(attr(adj, "wind_evidence_days")),
@@ -941,7 +947,7 @@ class QvantumCurveCard extends HTMLElement {
         .filter((p) => p.trim !== null && p.trim !== undefined)
         .sort((x, y) => x.outdoor - y.outdoor);
       if (!knots.length) return 0;
-      const at = num(a.outdoor);
+      const at = num(a.outdoorTemp);
       if (at === null) {
         // No outdoor reading: the largest correction is the honest summary.
         return Math.max(...knots.map((p) => Math.abs(p.trim))) *
@@ -993,7 +999,7 @@ class QvantumCurveCard extends HTMLElement {
       ? a.windApplied
         ? term(t.tWind, a.wind)
         : term(t.tWind, null, "idle", windEvidence)
-      : a.windValid
+      : a.windIdentifiable
         ? term(`${t.tWind} (${t.off})`, null, "idle")
         : "";
     const terms = [
