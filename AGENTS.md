@@ -853,12 +853,17 @@ The rules that must not drift:
   band: the edge follows the 24 h mean and the total is a float sum, so a clamp
   that changes 7e-16 must not report itself binding — it also pauses the trim
   loop.
-- The indoor cap averages the room error over **24 h**, so two things bound it:
+- The indoor cap averages the room error over **24 h**, so three things bound it:
   a **setpoint change clears the window** (averaging across it judges the house
-  by a target it no longer has) and a **cold house follows the current
-  reading** rather than the mean, because the protective floor may not wait a
-  day. The dump carries `indoor_margin_now_c` / `indoor_margin_mean_c` beside
-  `indoor_margin_c`, so a lagging cap is distinguishable from a biased one.
+  by a target it no longer has), a **cold house follows the current reading**
+  rather than the mean, because the protective floor may not wait a day, and a
+  **reading that exists but is unusable** (a placeholder BT2, a probe the pump
+  reports as absent) clears it too, because the window then describes a value
+  the cap refuses. A merely *missing* reading keeps the window. The configured
+  reading must itself be plausible before it is used; otherwise a gated BT2
+  stands in. The dump carries `indoor_margin_now_c` / `indoor_margin_mean_c`
+  beside `indoor_margin_c`, so a lagging cap is distinguishable from a biased
+  one.
 - The solar aperture comes from the **day-block energy balance**, never from
   heating hours (the sunny hours are exactly the ones the pump's room term has
   switched off). An ungated window means **no** term, never a preserved older

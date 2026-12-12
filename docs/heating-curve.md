@@ -1080,16 +1080,22 @@ rest on models that are heuristic or identified per installation:
   is the tolerance, and `indoor_cap_floor_c` / `indoor_cap_ceiling_c` are dumped
   beside the flag so the edge can be checked instead of inferred.
 
-  Two rules keep the window honest, and both were added after a measurement
-  (2026-11-23) rather than in advance: a **setpoint change clears the window**,
-  because averaging across it judges the house by a target it no longer has —
-  raising the target 20.0 → 20.5 left the cap reading +0.35 K warm while the
-  house was 0.4 K cold — and a **cold house follows the current reading**, not
-  the mean, because refusing to cut heat from a house already below target is
-  the cap's protective job and a day of smoothing delays it by a day. The warm
-  side keeps the mean: one warm afternoon must not veto the curve. The first
-  rule mirrors `active_since_ts` in the room-gain fit, which refuses to pool
-  hours across a table change for the same reason.
+  Three rules keep the window honest, each added after a measurement rather
+  than in advance. A **setpoint change clears the window**, because averaging
+  across it judges the house by a target it no longer has — raising the target
+  20.0 → 20.5 left the cap reading +0.35 K warm while the house was 0.4 K cold.
+  A **cold house follows the current reading**, not the mean, because refusing
+  to cut heat from a house already below target is the cap's protective job and
+  a day of smoothing delays it by a day; the warm side keeps the mean, since one
+  warm afternoon must not veto the curve. And a reading that **exists but is
+  unusable** (a placeholder BT2, a probe the pump reports as absent) **clears
+  the window**, because it describes a value the cap refuses and would otherwise
+  keep capping on its old mean for a day; a merely missing reading keeps the
+  window, since a transient dropout must not wipe a real 24 h mean. The
+  configured reading must itself be plausible before it is used, otherwise a
+  BT2 that passed its own gates stands in. The first rule mirrors
+  `active_since_ts` in the room-gain fit, which refuses to pool hours across a
+  table change for the same reason.
 
 ### Solar model
 

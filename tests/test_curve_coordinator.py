@@ -2864,6 +2864,50 @@ async def test_push_indoor_margin_averages_window() -> None:
     ) == pytest.approx(-1.0)
 
 
+def test_pump_room_source_reports_bt2_when_the_configured_reading_is_missing() -> None:
+    """The fallback is labelled as one -- it used to arrive as "configured"."""
+    values = {
+        **VALUES,
+        "sensor_mode": 4,
+        "room_temp_external": None,
+        "room_temp_ext": None,
+        "bt2": 21.0,
+        "bt2_detected": 1,
+    }
+    coordinator = make_coordinator(values=values)
+
+    reading = coordinator._pump_room_reading(values)
+
+    assert reading.source == "bt2"
+    assert reading.value_c == pytest.approx(21.0)
+
+
+def test_a_placeholder_bt2_is_not_a_gain_source() -> None:
+    values = {
+        **VALUES,
+        "sensor_mode": 4,
+        "room_temp_external": None,
+        "room_temp_ext": None,
+        "bt2": -30.0,
+        "bt2_detected": 0,
+        "room_comp_factor": 2.0,
+    }
+    coordinator = make_coordinator(values=values)
+
+    assert coordinator._configured_room_gain(values) is None
+
+
+def test_an_unusable_indoor_reading_clears_the_margin_window() -> None:
+    """A reading we refuse must not keep capping on its old mean for a day."""
+    values = {**VALUES, "sensor_mode": 0, "bt2": -30.0, "bt2_detected": 0}
+    coordinator = make_coordinator(values=values)
+    now = time.time()
+    coordinator._indoor_margins.append((now - 60, -51.0))
+
+    assert coordinator._push_indoor_margin(values, now) is None
+    assert len(coordinator._indoor_margins) == 0
+
+
 async def test_indoor_series_prefers_the_configured_sensor() -> None:
     coordinator = make_coordinator(values={"sensor_mode": 4})
     resolved = {"room_temp_external": "sensor.x", "bt2": "sensor.y"}

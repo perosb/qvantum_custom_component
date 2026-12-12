@@ -1483,7 +1483,7 @@ def room_corrected_deviation(
 #: it, so the bound only rejects a placeholder or a dead probe.
 BT2_MIN_PLAUSIBLE_C = -10.0
 BT2_MAX_PLAUSIBLE_C = 45.0
-def _room_reading_is_plausible(value: object) -> TypeGuard[float]:
+def room_reading_is_plausible(value: object) -> TypeGuard[float]:
     """True for a number that could be an indoor temperature.
 
     A ``TypeGuard`` rather than a plain ``bool``: callers rely on the guard to
@@ -1505,7 +1505,7 @@ def _bt2_is_usable(bt2_c: object, bt2_detected: object) -> bool:
     confirmed 1 counts) and the value itself being a room temperature at all.
     Without the bit the value decides.
     """
-    if not _room_reading_is_plausible(bt2_c):
+    if not room_reading_is_plausible(bt2_c):
         return False
     if (
         isinstance(bt2_detected, (int, float))
@@ -1514,6 +1514,22 @@ def _bt2_is_usable(bt2_c: object, bt2_detected: object) -> bool:
     ):
         return False
     return True
+
+
+def bt2_fallback_c(
+    bt2_c: float | None, bt2_detected: float | None = None
+) -> float | None:
+    """A BT2 reading that may stand in for a missing configured sensor.
+
+    Two gates: the datasheet's ``BT2 Detected`` bit (only a confirmed 1 counts
+    where the transport reports it) and the value being a room temperature at
+    all. The live path used to bypass both by substituting BT2 into the
+    "configured" value before :func:`pump_room_reading` could see that it was a
+    fallback.
+    """
+    if bt2_c is None or not _bt2_is_usable(bt2_c, bt2_detected):
+        return None
+    return float(bt2_c)
 
 
 @dataclass(frozen=True)
@@ -1575,20 +1591,20 @@ def pump_room_reading(
 
     BT2 still matters in one place: when the configured reading is missing, an
     install without a probe holds the firmware's placeholder (-30 C on a QE4,
-    2026-10-23), so the fallback is gated on ``_bt2_is_usable``. The result must
-    also be a room temperature at all — handing a placeholder through costs
-    ``gain * 26 K`` on the deviation, while degrading to nothing costs the
+    2026-10-23), so the fallback goes through :func:`bt2_fallback_c`. The result
+    must also be a room temperature at all — handing a placeholder through
+    costs ``gain * 26 K`` on the deviation, while degrading to nothing costs the
     correction it would have made.
     """
-    usable = _bt2_is_usable(bt2_c, bt2_detected)
+    fallback_c = bt2_fallback_c(bt2_c, bt2_detected)
     if configured_c is None:
         reading = PumpRoomReading(
-            float(bt2_c) if usable and bt2_c is not None else None,
-            "bt2" if usable else "none",
+            fallback_c,
+            "bt2" if fallback_c is not None else "none",
         )
     else:
         reading = PumpRoomReading(configured_c, "configured")
-    if reading.value_c is not None and not _room_reading_is_plausible(
+    if reading.value_c is not None and not room_reading_is_plausible(
         reading.value_c
     ):
         return PumpRoomReading(None, "none")
