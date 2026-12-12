@@ -385,9 +385,12 @@ class CurveSnapshot:
     #: trim cycle runs every `TRIM_REFRESH_HOURS`, and a persisted indication
     #: outlives the observations behind it.
     trim_residual_age_hours: int | None = None
-    #: Room temperature the pump's own room term is computed from (the mean of
-    #: the external value and BT2 in the external mode), so a support dump can
-    #: see which input the removed term used.
+    #: Room temperature the pump's own room term is computed from: the
+    #: configured reading alone (the external value fed to holding 14 in the
+    #: external mode, BT2 in the BT2 mode), with BT2 standing in only when that
+    #: reading is missing and BT2 is a plausible probe the pump reports as
+    #: detected (where the transport carries that bit). A support dump can
+    #: therefore see which input the removed term used.
     pump_room_c: float | None = None
     #: Which input produced it: ``configured``, ``bt2`` or ``none``. A BT2 the
     #: pump reports as not detected is never used (it holds the firmware's
