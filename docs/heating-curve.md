@@ -1167,8 +1167,9 @@ than `DAILY_MIN_COLD_WIND_HOURS` (200) hours that are both cold
 `DAILY_MIN_COLD_WIND_HOURS_PER_DAY` (3) such hours, `t < 2.5`, a negative
 coefficient, a coefficient that would more than double the loss at
 `DAILY_WIND_REFERENCE_MS` (5 m/s) — the bound is
-`DAILY_MAX_WIND_FRACTION` × `a` — an aperture that moved outside the
-three-column jackknife band (the wind column absorbing the solar signal), two
+`DAILY_MAX_WIND_FRACTION` × `a` — an aperture that moved more than
+`DAILY_JACKKNIFE_BAND` (±50 %) away from the three-column point estimate (the
+wind column absorbing the solar signal), two
 window halves that disagree on `w` beyond `DAILY_WIND_HALF_BAND` (±50 %; a
 drift rather than a sensitivity), or a solution resting on a single day. The
 collinearity of the interaction column (`wind_vif`) is published with the
