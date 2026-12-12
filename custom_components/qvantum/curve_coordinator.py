@@ -398,14 +398,35 @@ class CurveSnapshot:
 
 
 def freeze_baseline(settings: Mapping[str, Any]) -> dict[str, float] | None:
-    """Copy the seven pump points into a baseline, or ``None`` if incomplete."""
+    """Copy the seven pump points into a baseline, or ``None`` if incomplete.
+
+    A non-finite point is refused like a missing one: ``_clamp`` maps NaN to
+    its upper bound, so accepting it would put 80 °C on the cold half.
+    """
     baseline: dict[str, float] = {}
     for key in CURVE_KEYS:
         value = settings.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
+        if not math.isfinite(float(value)):
+            return None
         baseline[key] = float(value)
     return baseline
+
+
+def _restored_number(value: Any, low: float, high: float) -> float | None:
+    """A persisted number clamped to its allowed range, or ``None``.
+
+    Non-finite values are dropped rather than clamped: ``_clamp`` maps NaN to
+    its upper bound, which would turn a corrupt store into a maximum trim or
+    room gain instead of no correction at all.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        return None
+    return max(low, min(high, numeric))
 
 
 def signal_blocker(
@@ -1431,47 +1452,37 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 self._baseline = restored
                 self._baseline_auto = bool(data.get("baseline_auto", True))
                 value = data.get("temp_compensation_curve")
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    self._curve_23 = int(value)
+                curve_23 = finite(value)
+                if curve_23 is not None:
+                    self._curve_23 = int(curve_23)
         self._model = _model_from_state(data.get("model"))
         self._daily_model = _daily_from_state(data.get("daily_model"))
         calibrated_at = data.get("calibrated_at")
         self._calibrated_at = calibrated_at if isinstance(calibrated_at, str) else None
-        calibrated_ts = data.get("calibrated_ts")
-        if isinstance(calibrated_ts, (int, float)) and not isinstance(calibrated_ts, bool):
-            self._last_calibration_ts = float(calibrated_ts)
+        calibrated_ts = finite(data.get("calibrated_ts"))
+        if calibrated_ts is not None:
+            self._last_calibration_ts = calibrated_ts
         calibration_ok = data.get("calibration_ok")
         if isinstance(calibration_ok, bool):
             self._last_calibration_ok = calibration_ok
-        baseline_learn_ts = data.get("last_baseline_learn_ts")
-        if isinstance(baseline_learn_ts, (int, float)) and not isinstance(
-            baseline_learn_ts, bool
-        ):
-            self._last_baseline_learn_ts = float(baseline_learn_ts)
-        last_active_ts = data.get("last_active_ts")
-        if isinstance(last_active_ts, (int, float)) and not isinstance(
-            last_active_ts, bool
-        ):
-            self._last_active_ts = float(last_active_ts)
-        active_since_ts = data.get("active_since_ts")
-        if isinstance(active_since_ts, (int, float)) and not isinstance(
-            active_since_ts, bool
-        ):
-            self._active_since_ts = float(active_since_ts)
-        factor_since_ts = data.get("room_gain_factor_since_ts")
-        if isinstance(factor_since_ts, (int, float)) and not isinstance(
-            factor_since_ts, bool
-        ):
-            self._room_gain_factor_since_ts = float(factor_since_ts)
+        baseline_learn_ts = finite(data.get("last_baseline_learn_ts"))
+        if baseline_learn_ts is not None:
+            self._last_baseline_learn_ts = baseline_learn_ts
+        last_active_ts = finite(data.get("last_active_ts"))
+        if last_active_ts is not None:
+            self._last_active_ts = last_active_ts
+        active_since_ts = finite(data.get("active_since_ts"))
+        if active_since_ts is not None:
+            self._active_since_ts = active_since_ts
+        factor_since_ts = finite(data.get("room_gain_factor_since_ts"))
+        if factor_since_ts is not None:
+            self._room_gain_factor_since_ts = factor_since_ts
         trims = data.get("trims")
         if isinstance(trims, dict):
             for key, value in trims.items():
-                if (
-                    key in CURVE_KEYS
-                    and isinstance(value, (int, float))
-                    and not isinstance(value, bool)
-                ):
-                    self._trims[key] = float(value)
+                clamped = _restored_number(value, -TRIM_MAX_C, TRIM_MAX_C)
+                if key in CURVE_KEYS and clamped is not None:
+                    self._trims[key] = clamped
         self._ready_issue_declined = bool(data.get("ready_issue_declined", False))
         cap_since = data.get("trim_cap_since")
         if isinstance(cap_since, dict):
@@ -1480,12 +1491,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 # restored state must not depend on that having run.
                 self._trim_cap_since = {}
             for key, stamp in cap_since.items():
-                if (
-                    key in CURVE_KEYS
-                    and isinstance(stamp, (int, float))
-                    and not isinstance(stamp, bool)
-                ):
-                    self._trim_cap_since[key] = float(stamp)
+                stamp_c = finite(stamp)
+                if key in CURVE_KEYS and stamp_c is not None:
+                    self._trim_cap_since[key] = stamp_c
         evidence = data.get("trim_evidence")
         if isinstance(evidence, dict):
             for key, hours in evidence.items():
@@ -1503,17 +1511,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 # depend on ``__init__`` having run.
                 self._trim_residual = {}
             for key, value in indicated.items():
-                if (
-                    key in CURVE_KEYS
-                    and isinstance(value, (int, float))
-                    and not isinstance(value, bool)
-                ):
-                    self._trim_residual[key] = float(value)
-        residual_ts = data.get("trim_residual_ts")
-        if isinstance(residual_ts, (int, float)) and not isinstance(
-            residual_ts, bool
-        ):
-            self._trim_residual_ts = float(residual_ts)
+                value_c = finite(value)
+                if key in CURVE_KEYS and value_c is not None:
+                    self._trim_residual[key] = value_c
+        residual_ts = finite(data.get("trim_residual_ts"))
+        if residual_ts is not None:
+            self._trim_residual_ts = residual_ts
         # The cadence gate. Restored rather than left ``None``: a missing stamp
         # made the first cycle after every restart run a trim step, on top of
         # the restored trims and with a residual fitted over the same window
@@ -1526,13 +1529,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         # seeding, reversion, the pump leaving our curve) and must not be
         # undone here -- those paths persist the None with the reset.
         if "last_trim_ts" in data:
-            last_trim_ts = data.get("last_trim_ts")
-            self._last_trim_ts = (
-                float(last_trim_ts)
-                if isinstance(last_trim_ts, (int, float))
-                and not isinstance(last_trim_ts, bool)
-                else None
-            )
+            self._last_trim_ts = finite(data.get("last_trim_ts"))
         elif getattr(self, "_trim_residual_ts", None) is not None:
             self._last_trim_ts = self._trim_residual_ts
         seed = data.get("trim_seed")
@@ -1545,21 +1542,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             restored_trims: dict[str, float] = {}
             if isinstance(seed_trims, dict):
                 for key, value in seed_trims.items():
-                    if (
-                        key in CURVE_KEYS
-                        and isinstance(value, (int, float))
-                        and not isinstance(value, bool)
-                    ):
-                        restored_trims[key] = float(value)
+                    clamped = _restored_number(value, -TRIM_MAX_C, TRIM_MAX_C)
+                    if key in CURVE_KEYS and clamped is not None:
+                        restored_trims[key] = clamped
             seed_baseline = freeze_baseline(
                 seed.get("baseline") if isinstance(seed.get("baseline"), dict) else {}
             )
             if restored_trims and seed_baseline is not None:
                 self._trim_seed = restored_trims
                 self._trim_seed_baseline = seed_baseline
-                seed_at = seed.get("at")
-                if isinstance(seed_at, (int, float)) and not isinstance(seed_at, bool):
-                    self._trim_seed_ts = float(seed_at)
+                seed_at = finite(seed.get("at"))
+                if seed_at is not None:
+                    self._trim_seed_ts = seed_at
         counters = data.get("counters")
         if isinstance(counters, dict):
             # A list collected under another definition describes a different
@@ -1571,8 +1565,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             )
             self._counters = {
                 "since": counters.get("since") or self._counters["since"],
-                "reverts": int(counters.get("reverts") or 0),
-                "trim_updates": int(counters.get("trim_updates") or 0),
+                "reverts": int(finite(counters.get("reverts")) or 0),
+                "trim_updates": int(finite(counters.get("trim_updates")) or 0),
                 "clamped_days": _counter_days(counters.get("clamped_days")),
                 "extrapolated_days": (
                     _counter_days(counters.get("extrapolated_days"))
@@ -1587,20 +1581,23 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         stats = data.get("baseline_stats")
         if isinstance(stats, dict):
             self._baseline_stats = {
-                key: stats.get(key) for key in ("hours", "min_c", "max_c", "corrected")
+                "hours": finite(stats.get("hours")),
+                "min_c": finite(stats.get("min_c")),
+                "max_c": finite(stats.get("max_c")),
+                "corrected": bool(stats.get("corrected", False)),
             }
-        room_gain = data.get("room_gain")
-        if isinstance(room_gain, (int, float)) and not isinstance(room_gain, bool):
-            self._room_gain = float(room_gain)
+        room_gain = _restored_number(data.get("room_gain"), 0.0, ROOM_GAIN_MAX_C)
+        if room_gain is not None:
+            self._room_gain = room_gain
         room_gain_source = data.get("room_gain_source")
         if room_gain_source in INDOOR_METRIC_KEYS:
             self._room_gain_source = str(room_gain_source)
         self._room_gain_from_factor = bool(data.get("room_gain_from_factor", False))
-        room_gain_fitted = data.get("room_gain_fitted")
-        if isinstance(room_gain_fitted, (int, float)) and not isinstance(
-            room_gain_fitted, bool
-        ):
-            self._room_gain_fitted = float(room_gain_fitted)
+        room_gain_fitted = _restored_number(
+            data.get("room_gain_fitted"), 0.0, ROOM_GAIN_MAX_C
+        )
+        if room_gain_fitted is not None:
+            self._room_gain_fitted = room_gain_fitted
         fitted_source = data.get("room_gain_fitted_source")
         if fitted_source in INDOOR_METRIC_KEYS:
             self._room_gain_fitted_source = str(fitted_source)
@@ -1611,31 +1608,30 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         # old value instead of treating the new one as the first observation.
         if self._room_gain_from_factor and self._room_gain is not None:
             self._room_gain_factor_last = self._room_gain
-        integral = data.get("room_integral")
-        if isinstance(integral, (int, float)) and not isinstance(integral, bool):
-            self._room_integral = max(-ROOM_INTEGRAL_MAX_C, min(0.0, float(integral)))
+        integral = finite(data.get("room_integral"))
+        if integral is not None:
+            self._room_integral = max(-ROOM_INTEGRAL_MAX_C, min(0.0, integral))
             # A restored value may not act on time nobody observed: the first
             # cycle stamps the clock, then the bounded catch-up applies to gaps
             # inside the running session.
             self._room_integral_restore_pending = True
-        integral_ts = data.get("room_integral_ts")
-        if isinstance(integral_ts, (int, float)) and not isinstance(integral_ts, bool):
-            self._room_integral_ts = float(integral_ts)
-        margins_target = data.get("indoor_margins_target")
-        if isinstance(margins_target, (int, float)) and not isinstance(
-            margins_target, bool
-        ):
-            self._indoor_margins_target = float(margins_target)
+        integral_ts = finite(data.get("room_integral_ts"))
+        if integral_ts is not None:
+            self._room_integral_ts = integral_ts
+        margins_target = finite(data.get("indoor_margins_target"))
+        if margins_target is not None:
+            self._indoor_margins_target = margins_target
         margins = data.get("indoor_margins")
         if isinstance(margins, list):
             for item in margins:
                 if (
                     isinstance(item, (list, tuple))
                     and len(item) == 2
-                    and isinstance(item[0], (int, float))
-                    and isinstance(item[1], (int, float))
                 ):
-                    self._indoor_margins.append((float(item[0]), float(item[1])))
+                    stamp = finite(item[0])
+                    margin = finite(item[1])
+                    if stamp is not None and margin is not None:
+                        self._indoor_margins.append((stamp, margin))
         if self._baseline is not None and data.get("mode") in CONTROL_MODES:
             self._mode = str(data.get("mode"))
         elif data.get("mode") == "shadow":
@@ -1659,8 +1655,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     bucket = int(raw_bucket)
                 except (TypeError, ValueError):
                     continue
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    self._cop_samples[bucket] = max(0, int(value))
+                count = finite(value)
+                if count is not None:
+                    self._cop_samples[bucket] = max(0, int(count))
         terms = data.get("terms")
         if isinstance(terms, dict):
             for key in ("solar", "cop_feedback", "precharge", "wind", "room_integral"):
@@ -3438,7 +3435,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
     def _indoor_value(self, values: Mapping[str, Any]) -> float | None:
         """Indoor temperature from the configured sensor, else BT2."""
         key = self._indoor_live_key(values)
-        return None if key is None else float(values[key])
+        if key is None:
+            return None
+        value = values.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        numeric = float(value)
+        return numeric if math.isfinite(numeric) else None
 
     def _bt2_detected(self, values: Mapping[str, Any]) -> float | None:
         """The datasheet's ``BT2 Detected`` bit (input 86), when reported.
@@ -3530,7 +3533,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             target, bool
         ):
             return None
-        return indoor - float(target)
+        target_c = float(target)
+        if not math.isfinite(target_c):
+            return None
+        return indoor - target_c
 
     def _push_indoor_margin(
         self, values: Mapping[str, Any], now_ts: float
@@ -3554,7 +3560,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         target = values.get("indoor_temperature_target")
         target_c = (
             float(target)
-            if isinstance(target, (int, float)) and not isinstance(target, bool)
+            if isinstance(target, (int, float))
+            and not isinstance(target, bool)
+            and math.isfinite(float(target))
             else None
         )
         # A momentarily missing target must not wipe the window.
@@ -3602,7 +3610,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """
         mean = values.get("heating_power_mean_w")
         if isinstance(mean, (int, float)) and not isinstance(mean, bool):
-            return float(mean)
+            numeric = float(mean)
+            if math.isfinite(numeric):
+                return numeric
         return None
 
     def _cop_feedback_c(

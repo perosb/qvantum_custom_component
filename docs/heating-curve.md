@@ -267,7 +267,9 @@ evidence.
 
 The frozen baseline is the app's seven-point table, but that table is only a
 side dump: on Auto the firmware follows holding 23, so it can diverge from what
-the pump actually delivers. While the pump is on Auto the coordinator corrects
+the pump actually delivers. A non-finite point is refused at the freeze and when
+the store is restored, because clamping a NaN would put 80 °C on the cold half
+of the table. While the pump is on Auto the coordinator corrects
 the baseline from observed `(BT1, cal_heat_temp)` hours (heating hours only,
 after the last time active control ended, from recorder statistics), fitting
 the residual `observed − interpolated`. The fitted **offset** applies to every
