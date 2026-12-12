@@ -82,7 +82,7 @@ COP_MIN_HEATING_ELECTRICAL_KWH = 1.0
 #: Measured on a live QE-6 on 2026-12-11: the counter booked 0.5–1.4 kW while
 #: the compressor drew 1.2–1.5 kW, and an element-only window booked 0.00 kWh
 #: for 2.5 kWh delivered through the buffer and QN8 — the counter meters the
-#: condenser-to-circuit path and under-reads it in the cold regime. The window
+#: condenser-to-circuit path and under-reads it on at least one night. The window
 #: is held and
 #: reported, never published as a COP. A low-but-possible ratio (1.0–1.7 with
 #: the buffer ≥ 5 K above the circuit) publishes and carries that measured
@@ -354,9 +354,9 @@ SCOP_DELTA_KEYS: tuple[str, ...] = tuple(field for field, _ in SCOP_DELTA_FIELDS
 #: The band a **30-day** implied compressor COP must lie inside to be
 #: physically possible. Not a health band: a running compressor always pumps
 #: some heat, so a month at or below 1.0 on the implied figure means the
-#: counters do not add up to the machine's delivered heat — the cold-regime
-#: ``heatingenergy`` under-read this module documents is one cause — and above
-#: the ceiling the delivered heat exceeds what the compressor could make at the
+#: counters do not add up to the machine's delivered heat — the single-night
+#: ``heatingenergy`` under-read this module documents is one candidate cause —
+#: and above the ceiling the delivered heat exceeds what the compressor could make at the
 #: top of the band — which is the same statement as
 #: ``heating + DHW > 6 × compressor + auxiliary``, the identity
 #: :func:`implied_compressor_cop` exists to check.
@@ -464,12 +464,12 @@ def heating_ratio_below_floor(ratio: object) -> bool | None:
     below it is impossible, at it is possible. The 30-day flag treats 1.0 as
     impossible for a *month* (a running compressor always pumps some heat, so a
     month sitting at or below equality means the counters do not add up to the
-    delivered heat — the cold-regime under-read is one cause), which is why it
-    uses ``<=`` where a window uses ``<``. Measured on a live QE-6 on
+    delivered heat — the single-night under-read is one candidate cause), which
+    is why it uses ``<=`` where a window uses ``<``. Measured on a live QE-6 on
     2026-12-11: ``heatingenergy`` booked 0.5–1.4 kW while the compressor drew
     1.2–1.5 kW, and an element-only window booked 0.00 kWh for 2.5 kWh
     delivered through the buffer and QN8. The counter meters the
-    condenser-to-circuit path and under-reads it in the cold regime; a tank-fed
+    condenser-to-circuit path and under-reads it on at least one night; a tank-fed
     hour is not a low COP but
     a window it cannot see. Publishing the booked ratio as a COP would state
     something the machine cannot be doing, so the last valid figure is held.

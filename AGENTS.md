@@ -692,8 +692,9 @@ review has to catch:
 - `heatingenergy` meters the **condenser-to-circuit path**, not the house: a
   tank charge books nothing by design (the condenser heats the buffer), element
   heat that enters the buffer and leaves through QN8 books nothing, and the
-  counter under-reads its own path in the cold regime. The error is
-  regime-dependent, so `heatingpower` must never be "corrected" with a fixed
+  counter under-reads its own path on at least one night, cause unidentified
+  (`docs/derived-metrics.md` carries the two nights' table). Do not generalise
+  one night into a regime, and never "correct" `heatingpower` with a fixed
   factor. `window_heating_seconds` counts only intervals with the compressor
   turning **and no longer than `max(COP_MAX_HEATING_INTERVAL_SECONDS, 2 ×
   poll_interval)`**: `hp_status` stays Heating through a defrost while the
