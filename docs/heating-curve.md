@@ -252,6 +252,12 @@ no running heat pump sits there. The bound is a physical one, not a measured
 threshold: a heat pump whose output is under its own input is not coasting, it is
 being mis-measured.
 
+**A non-finite reading is refused at the entry, like a missing one.** The
+clamps map NaN to their upper bound, so without that guard a corrupt value
+would ask for the maximum reduction, or the maximum raise, instead of nothing.
+That holds in the load term, the pre-charge, the outdoor term and the wind
+term (a non-finite wind hour counts as missing, as it already does for GHI).
+
 The guard compares **mean with mean**: `heating_power_mean_w` against a
 `compressor_power_mean_w` accumulated over the same window and the same counted
 intervals (`compressor_power`, input 93, validated at a 0.95 ratio against a
@@ -1084,7 +1090,8 @@ rest on models that are heuristic or identified per installation:
   affects the COP loop; the baseline shape learning is untouched.
 - **Cold-snap pre-charge** (`precharge: true`) raises the shared adjustment,
   by at most 1.5 °C, when the forecast drops at least 4 K within the next 8
-  hours (the minimum over that horizon, not the last hour). It is one-sided
+  hours (the minimum over that horizon, not the last hour; a non-finite hour
+  is treated as missing). It is one-sided
   upward and skipped when the previous cycle was already capped or at the
   positive total clamp; the indoor cap remains the final veto for a warm
   house and the pump's max supply bounds every point. The cap needs a **fresh

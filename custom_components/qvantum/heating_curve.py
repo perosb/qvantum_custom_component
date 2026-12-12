@@ -536,13 +536,14 @@ def outdoor_adjustment_c(
     Without a current or future hour the term is zero.
     """
     now_hour = now_ts - (now_ts % 3600)
-    temperature_now = forecast_temperature.get(now_hour)
+    temperature_now = finite(forecast_temperature.get(now_hour))
     if temperature_now is None:
         return 0.0
     ahead = [
-        forecast_temperature[now_hour + hour * 3600]
+        value
         for hour in range(1, max(1, horizon_hours) + 1)
-        if now_hour + hour * 3600 in forecast_temperature
+        if (value := finite(forecast_temperature.get(now_hour + hour * 3600)))
+        is not None
     ]
     if not ahead:
         return 0.0
@@ -718,13 +719,15 @@ def smooth_wind(
     Hours missing from the payload are skipped rather than counted as calm, so a
     partially covered window still yields a mean; ``None`` only when none of them
     carries a reading, because a payload without wind is "not measured" and a
-    wind term must not act on a claim of calm.
+    wind term must not act on a claim of calm. A non-finite hour counts as
+    missing, like a hole: averaging it in would make the mean NaN and the
+    caller's clamp would read that as the maximum wind raise.
     """
     now_hour = now_ts - (now_ts % 3600)
     values = [
-        float(wind_by_hour[now_hour + step * 3600])
+        value
         for step in range(max(1, hours))
-        if now_hour + step * 3600 in wind_by_hour
+        if (value := finite(wind_by_hour.get(now_hour + step * 3600))) is not None
     ]
     if not values:
         return None
@@ -849,16 +852,18 @@ def wind_adjustment_c(
     wind_ms = smooth_wind(wind_by_hour, now_ts)
     if wind_ms is None or wind_ms <= 0.0:
         return 0.0
-    if outdoor_c is None or indoor_target_c is None:
+    outdoor = finite(outdoor_c)
+    target = finite(indoor_target_c)
+    if outdoor is None or target is None:
         return 0.0
-    delta_t = indoor_target_c - outdoor_c
+    delta_t = target - outdoor
     if delta_t <= 0.0:
         return 0.0
     # ``curve_slope`` is d(supply)/d(outdoor), i.e. negative: colder outside
     # means more supply. Extra loss therefore needs the negated slope, which is
     # the same conversion the solar term uses with its sign (a gain lowers the
     # supply, a loss raises it).
-    slope = curve_slope(points, outdoor_c)
+    slope = curve_slope(points, outdoor)
     return _clamp(-slope * coefficient * wind_ms * delta_t, 0.0, WIND_MAX_C)
 
 
@@ -880,9 +885,15 @@ def load_adjustment_c(
     fit's: with a day-block aperture identified separately, ``a``/``c`` were
     never re-identified for this term.
     """
-    if model is None or not model.valid or q_actual_w is None:
+    if model is None or not model.valid:
         return 0.0
-    if indoor_target_c is None or outdoor_c is None:
+    # A non-finite reading is not a reading. ``_clamp`` maps NaN to its upper
+    # bound, so without this an unusable sensor value would ask for the maximum
+    # reduction (or raise) instead of nothing.
+    q_actual = finite(q_actual_w)
+    target = finite(indoor_target_c)
+    outdoor = finite(outdoor_c)
+    if q_actual is None or target is None or outdoor is None:
         return 0.0
     # The term's premise is a pump that *deliberately* delivers less than the
     # model asks. A thermal figure below LOAD_MIN_THERMAL_TO_ELECTRICAL of the
@@ -892,17 +903,18 @@ def load_adjustment_c(
     # where it always did.
     electrical = finite(compressor_power_w)
     if electrical is not None and electrical > 0.0:
-        thermal = finite(q_actual_w)
-        if thermal is None or thermal < LOAD_MIN_THERMAL_TO_ELECTRICAL * electrical:
+        if q_actual < LOAD_MIN_THERMAL_TO_ELECTRICAL * electrical:
             return 0.0
     expected_w = (
-        model.a_w_per_k * (indoor_target_c - outdoor_c)
+        model.a_w_per_k * (target - outdoor)
         + model.c_w
         - solar_gain_w_now(model, daily, ghi_by_hour, now_ts)
     )
+    if not math.isfinite(expected_w):
+        return 0.0
     if expected_w <= model.a_w_per_k * LOAD_Q_FLOOR_K:
         return 0.0
-    shortfall = 1.0 - (q_actual_w / expected_w)
+    shortfall = 1.0 - (q_actual / expected_w)
     if shortfall <= 0.0:
         return 0.0
     return -LOAD_MAX_C * _clamp(shortfall / LOAD_SPAN, 0.0, 1.0)
@@ -1839,18 +1851,21 @@ def precharge_adjustment_c(
     Compares the forecast now with its minimum over the next
     ``horizon_hours``. A drop at or below ``trigger_k`` (or a missing
     forecast) yields zero; the raise grows linearly and caps at
-    ``max_raise_c`` a further ``trigger_k`` below the trigger. The caller
+    ``max_raise_c`` a further ``trigger_k`` below the trigger. A non-finite
+    hour is treated as missing, not as a temperature: ``min`` would carry a
+    NaN and the clamp would turn it into the maximum raise. The caller
     still applies it through the total clamp, the indoor cap and the pump's
     max supply, so this never exceeds what the firmware will use.
     """
     now_hour = now_ts - (now_ts % 3600)
-    temperature_now = forecast_temperature.get(now_hour)
+    temperature_now = finite(forecast_temperature.get(now_hour))
     if temperature_now is None:
         return 0.0
     ahead = [
-        forecast_temperature[now_hour + hour * 3600]
+        value
         for hour in range(1, max(1, horizon_hours) + 1)
-        if now_hour + hour * 3600 in forecast_temperature
+        if (value := finite(forecast_temperature.get(now_hour + hour * 3600)))
+        is not None
     ]
     if not ahead:
         return 0.0

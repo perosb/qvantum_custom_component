@@ -3898,11 +3898,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 _LOGGER.debug("Failed to schedule curve state save", exc_info=True)
         q_actual = self._push_power(values)
         target = values.get("indoor_temperature_target")
-        indoor_target = (
-            float(target)
-            if isinstance(target, (int, float)) and not isinstance(target, bool)
-            else None
-        )
+        # ``finite`` rejects bools and turns a NaN/inf target into None: a
+        # non-finite target is not a target, and it would otherwise reach the
+        # load term and the indoor cap as a number (_clamp maps NaN to its
+        # upper bound).
+        indoor_target = finite(target)
         # One resolution for the whole cycle: the emitter conversion, the room
         # correction and the snapshot all describe the same reading, and three
         # separate calls could describe three.

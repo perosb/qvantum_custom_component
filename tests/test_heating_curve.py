@@ -2124,6 +2124,61 @@ def test_wind_pair_without_a_t_stat_gets_full_weight() -> None:
     )
 
 
+def test_non_finite_inputs_never_become_a_maximum_term() -> None:
+    """_clamp maps NaN to its upper bound, so a NaN must be refused upstream.
+
+    Without the guard a NaN thermal mean asked for the full load reduction
+    (−0.5 K) and a NaN forecast hour for the full pre-charge (+1.5 K) -- the
+    opposite of "not measured".
+    """
+    model = make_model()
+    expected = 161.0 * 21.0 + 300.0
+
+    assert load_adjustment_c(model, float("nan"), 21.0, 0.0, {}, BASE_HOUR) == 0.0
+    assert (
+        load_adjustment_c(model, expected * 0.5, float("nan"), 0.0, {}, BASE_HOUR)
+        == 0.0
+    )
+    assert load_adjustment_c(model, expected * 0.5, 21.0, float("nan"), {}, BASE_HOUR) == 0.0
+    assert load_adjustment_c(model, float("nan"), float("nan"), float("nan"), {}, BASE_HOUR) == 0.0
+
+    # The same NaN-to-maximum in the other two forecast terms: a NaN hour and a
+    # NaN outdoor reading both reached _clamp, which maps NaN to its upper
+    # bound (outdoor +1.0 K, wind +WIND_MAX_C).
+    points = normalize_baseline(BASELINE)
+    assert (
+        outdoor_adjustment_c(
+            points, {BASE_HOUR: 10.0, BASE_HOUR + 3600: float("nan")}, BASE_HOUR
+        )
+        == 0.0
+    )
+    conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
+    assert (
+        wind_adjustment_c(
+            make_wind_model(), conditions, BASE_HOUR, points, float("nan"), 20.0
+        )
+        == 0.0
+    )
+
+    now = BASE_HOUR
+    assert precharge_adjustment_c({now: float("nan"), now + 3600: -4.0}, now) == 0.0
+    assert precharge_adjustment_c({now: 8.0, now + 3600: float("nan")}, now) == 0.0
+    # A non-finite hour in the middle is skipped like a missing one, not carried
+    # into min() (which would return NaN and then the maximum raise).
+    assert precharge_adjustment_c(
+        {now: 8.0, now + 3600: float("nan"), now + 7200: 2.0}, now
+    ) == pytest.approx(PRECHARGE_MAX_C / 2.0)
+
+
+def test_smooth_wind_skips_non_finite_hours() -> None:
+    """A corrupt wind hour is missing, not a maximum: smooth_ghi's rule."""
+    assert smooth_wind({BASE_HOUR: float("nan")}, BASE_HOUR) is None
+    assert smooth_wind({BASE_HOUR: float("inf")}, BASE_HOUR) is None
+    assert smooth_wind(
+        {BASE_HOUR: float("nan"), BASE_HOUR + 3600: 4.0}, BASE_HOUR
+    ) == pytest.approx(4.0)
+
+
 def test_smooth_wind_averages_the_next_hours() -> None:
     conditions = {BASE_HOUR: 2.0, BASE_HOUR + 3600: 4.0, BASE_HOUR + 7200: 6.0}
 
