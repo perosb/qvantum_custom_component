@@ -797,7 +797,11 @@ def _daily_to_state(model: SolarDailyModel | None) -> dict[str, Any] | None:
         "wind_winter_notes": model.wind_winter_notes,
         "a_cop": model.a_w_per_k_cop,
         "b_cop": model.b_m2_cop,
-        "cop_lambda": model.cop_lambda_w_per_cop,
+        # The store key keeps its old name: this is a unit rename, not a new
+        # identification, so a restore must not lose a measured lambda (and a
+        # fresh lambda beside an old a_cop is exactly what the invalidation
+        # rule forbids -- invalidate the whole COP block or nothing).
+        "cop_lambda": model.cop_lambda_wh_per_cop,
         "cop_lambda_t": model.cop_lambda_t_stat,
         "cop_days": model.cop_days,
     }
@@ -848,7 +852,7 @@ def _daily_from_state(state: Any) -> SolarDailyModel | None:
             wind_winter_notes=str(state.get("wind_winter_notes", "")),
             a_w_per_k_cop=finite(state.get("a_cop")),
             b_m2_cop=finite(state.get("b_cop")),
-            cop_lambda_w_per_cop=finite(state.get("cop_lambda")),
+            cop_lambda_wh_per_cop=finite(state.get("cop_lambda")),
             cop_lambda_t_stat=finite(state.get("cop_lambda_t")),
             cop_days=int(state.get("cop_days") or 0),
         )

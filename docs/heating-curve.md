@@ -1211,8 +1211,14 @@ local decision.
 column — the day's heat in kWh over the compressor electricity the counter
 recorded for the hours it actually covered, so a day with a recorder gap
 does not borrow another hour's energy: publishes
-`a_w_per_k_cop`, `b_m2_cop`, `cop_lambda_w_per_cop`, `cop_lambda_t_stat` and
-`cop_days`, and applies none of it.
+`a_w_per_k_cop`, `b_m2_cop`, `cop_lambda_wh_per_cop`, `cop_lambda_t_stat` and
+`cop_days`, and applies none of it. The COP column is dimensionless and the
+target is a day's Wh, so its coefficient is **Wh per COP unit**; it was named
+`…_w_per_cop` until the unit was written into the name. A future change to the
+column's *meaning* must invalidate the whole COP block in the store (`a_cop`,
+`b_cop`, `cop_lambda`, `cop_lambda_t`, `cop_days`) together, never one coefficient alone: they
+are one identification, and a lambda from another estimator beside an
+unchanged `a_cop` cannot be read.
 
 The measurement that motivates it: on the cold half, `a` is **−10.4 W/K**
 without the column and **+93.9** with it, against an envelope loss identified

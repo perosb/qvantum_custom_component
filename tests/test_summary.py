@@ -152,7 +152,7 @@ def curve_coordinator(**overrides):
             # not claim the fields are nullable.
             a_w_per_k_cop=101.96,
             b_m2_cop=3.23,
-            cop_lambda_w_per_cop=9448.9,
+            cop_lambda_wh_per_cop=9448.9,
             cop_lambda_t_stat=7.57,
             cop_days=26,
         ),

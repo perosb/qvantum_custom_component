@@ -1413,7 +1413,7 @@ def test_cop_column_pair_is_published_and_never_applied() -> None:
     )
 
     assert model.cop_days == len(days)
-    assert model.cop_lambda_w_per_cop == pytest.approx(lambda_w, rel=0.1)
+    assert model.cop_lambda_wh_per_cop == pytest.approx(lambda_w, rel=0.1)
     assert model.a_w_per_k_cop == pytest.approx(150.0, rel=0.1)
     assert model.b_m2_cop == pytest.approx(2.0, rel=0.2)
     # The applied pair is untouched by the extra column.
@@ -1534,5 +1534,5 @@ def test_cop_is_a_ratio_of_means_not_of_sums() -> None:
     model = fit_daily_solar_model(days)
 
     assert model.cop_days == len(days)
-    assert model.cop_lambda_w_per_cop == pytest.approx(lambda_w, rel=0.02)
+    assert model.cop_lambda_wh_per_cop == pytest.approx(lambda_w, rel=0.02)
     assert model.a_w_per_k_cop == pytest.approx(150.0, rel=0.02)
