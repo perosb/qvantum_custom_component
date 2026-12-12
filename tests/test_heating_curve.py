@@ -37,6 +37,7 @@ from custom_components.qvantum.heating_curve import (
     DayPhase,
     PumpRoomReading,
     apply_indoor_cap,
+    bt2_fallback_c,
     compute_curve,
     cop_feedback_adjustment_c,
     corrected_baseline,
@@ -989,11 +990,22 @@ def test_pump_room_reading_rejects_a_placeholder_or_a_stuck_probe() -> None:
     assert pump_room_reading(None, 60.0) == PumpRoomReading(None, "none")
 
 
+def test_bt2_fallback_c_gates_on_the_detected_bit() -> None:
+    """A fallback is only a reading when the pump says the probe is there."""
+    assert bt2_fallback_c(21.0, 1.0) == 21.0
+    assert bt2_fallback_c(21.0, 0.0) is None
+    assert bt2_fallback_c(21.0, 2.0) is None
+    # The cloud does not report the bit: the value decides.
+    assert bt2_fallback_c(21.0, None) == 21.0
+    assert bt2_fallback_c(-30.0, 1.0) is None
+    assert bt2_fallback_c(None, 1.0) is None
+
+
 def test_pump_room_reading_never_returns_a_non_room_value() -> None:
     """The final value is gated too: DISABLED/BT3/AUX fall back to BT2.
 
-    In those modes ``_indoor_live_key`` has no mode-specific metric and returns
-    BT2, so "configured" *is* the placeholder. A gate on BT2 alone would hand it
+    In those modes there is no mode-specific metric and BT2 is the fallback, so
+    "configured" *is* the placeholder. A gate on BT2 alone would hand it
     straight through as the pump's room value.
     """
     assert pump_room_reading(-30.0, None) == PumpRoomReading(None, "none")

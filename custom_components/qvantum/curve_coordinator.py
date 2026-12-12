@@ -61,6 +61,7 @@ from .heating_curve import (
     ActiveRoomGain,
     DayPhase,
     PumpRoomReading,
+    bt2_fallback_c,
     compute_curve,
     cop_feedback_adjustment_c,
     corrected_baseline,
@@ -76,6 +77,7 @@ from .heating_curve import (
     room_corrected_deviation,
     room_gain_from_active_hours,
     room_integral_step,
+    room_reading_is_plausible,
     trim_evidence_hours,
     trim_extrapolated_points,
     trim_residuals,
@@ -2774,7 +2776,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         is no indoor reading at all: with no reading there is no room term to
         remove, so a factor must not invent one. "No reading" means no usable
         BT2 either — in the DISABLED/BT3/AUX modes the configured value falls
-        back to BT2 (``_indoor_live_key``), because BT2 is a probe the pump can
+        back to BT2 (``_effective_indoor_key``), because BT2 is a probe the pump can
         read. Whether the firmware applies its room term in those modes is not
         measured; see ``docs/heating-curve.md``.
         """
@@ -2787,7 +2789,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         gain = self._room_gain_factor
         if gain is None or not math.isfinite(gain) or not 0.0 < gain <= ROOM_GAIN_MAX_C:
             return None
-        key = self._indoor_live_key(values)
+        key = self._effective_indoor_key(values)
         return None if key is None else (gain, key)
 
     async def _async_store_room_gain(
@@ -3417,11 +3419,40 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         if changed:
             await self._async_persist()
 
-    def _indoor_live_key(self, values: Mapping[str, Any]) -> str | None:
-        """Metric key the live payload supplies the indoor temperature from.
+    def _configured_indoor_key(self, values: Mapping[str, Any]) -> str | None:
+        """Metric key the pump is configured to use, without the BT2 fallback.
 
-        Same preference order as the statistics resolver, but read from the
-        poll payload rather than the recorder.
+        The fallback belongs to the consumers that may use it (the cap's
+        margin), never here: a reader that describes what the pump reads must
+        be able to see that a value came from BT2 instead of labelling it
+        configured.
+        """
+        mode = values.get("sensor_mode")
+        if mode is None:
+            mode = values.get("use_operation_sensor")
+        for key in SensorMode.current_temperature_keys(mode):
+            value = values.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return key
+        return None
+
+    def _configured_indoor_value(self, values: Mapping[str, Any]) -> float | None:
+        """The configured indoor reading, with no fallback applied."""
+        key = self._configured_indoor_key(values)
+        return None if key is None else self._numeric(values.get(key))
+
+    def _bt2_fallback_value(self, values: Mapping[str, Any]) -> float | None:
+        """BT2, only when it is a probe the pump reports and a room value."""
+        return bt2_fallback_c(
+            self._numeric(values.get("bt2")), self._bt2_detected(values)
+        )
+
+    def _raw_indoor_value(self, values: Mapping[str, Any]) -> float | None:
+        """First numeric indoor candidate, before any gate.
+
+        Only used to tell "no reading" from "a reading we refuse": the
+        former keeps the cap's window, the latter must not leave a stale mean
+        behind.
         """
         mode = values.get("sensor_mode")
         if mode is None:
@@ -3429,19 +3460,43 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         for key in (*SensorMode.current_temperature_keys(mode), "bt2"):
             value = values.get(key)
             if isinstance(value, (int, float)) and not isinstance(value, bool):
-                return key
+                numeric = float(value)
+                if math.isfinite(numeric):
+                    return numeric
         return None
 
+    def _indoor_reading(
+        self, values: Mapping[str, Any]
+    ) -> tuple[str | None, float | None]:
+        """``(source key, value)`` the indoor terms may use.
+
+        One rule for the cap's reading and the gain's source: the configured
+        sensor when its value is plausible, otherwise a BT2 that passed
+        :func:`bt2_fallback_c`. Two copies of it is how the cap ends up acting
+        on one sensor while the gain is bound to another.
+        """
+        configured_key = self._configured_indoor_key(values)
+        configured = (
+            self._numeric(values.get(configured_key))
+            if configured_key is not None
+            else None
+        )
+        if configured is not None and room_reading_is_plausible(configured):
+            return configured_key, configured
+        fallback = self._bt2_fallback_value(values)
+        return (None if fallback is None else "bt2"), fallback
+
+    def _cap_indoor_value(self, values: Mapping[str, Any]) -> float | None:
+        """Indoor reading the cap may act on: configured, else a gated BT2."""
+        return self._indoor_reading(values)[1]
+
+    def _effective_indoor_key(self, values: Mapping[str, Any]) -> str | None:
+        """Which sensor the applied room gain belongs to, or ``None``."""
+        return self._indoor_reading(values)[0]
+
     def _indoor_value(self, values: Mapping[str, Any]) -> float | None:
-        """Indoor temperature from the configured sensor, else BT2."""
-        key = self._indoor_live_key(values)
-        if key is None:
-            return None
-        value = values.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return None
-        numeric = float(value)
-        return numeric if math.isfinite(numeric) else None
+        """Indoor temperature from the configured sensor, else a usable BT2."""
+        return self._cap_indoor_value(values)
 
     def _bt2_detected(self, values: Mapping[str, Any]) -> float | None:
         """The datasheet's ``BT2 Detected`` bit (input 86), when reported.
@@ -3470,7 +3525,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             else None
         )
         return pump_room_reading(
-            self._indoor_value(values),
+            self._configured_indoor_value(values),
             bt2_c,
             bt2_detected=self._bt2_detected(values),
         )
@@ -3581,6 +3636,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._indoor_margins_target = target_c
 
         error = self._room_error(values)
+        if (
+            self._indoor_value(values) is None
+            and self._raw_indoor_value(values) is not None
+        ):
+            # A reading exists but none is usable (a placeholder BT2, a probe
+            # the pump says is absent): the window describes a value we refuse,
+            # so drop it rather than cap on it for another 24 h. A *missing*
+            # reading keeps the window -- a transient dropout must not wipe a
+            # real 24 h mean.
+            self._indoor_margins.clear()
         if error is not None:
             self._indoor_margins.append((now_ts, error))
         recent = [
@@ -3874,7 +3939,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             # only regime where the term means the same thing.
             deviation = room_corrected_deviation(
                 deviation,
-                self._gain_for(self._indoor_live_key(values))
+                self._gain_for(self._effective_indoor_key(values))
                 if self._in_active_segment(now_ts)
                 else None,
                 self._pump_room_error(values),
