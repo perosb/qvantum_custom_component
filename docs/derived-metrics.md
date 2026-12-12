@@ -52,10 +52,12 @@ mode with QN8 closed and a similar buffer-to-circuit gap (median 17.5 K and
 | 10 → 11 Dec | 7.8 kWh | 10.0 kWh | **0.78** | −6.2 °C |
 | 11 → 12 Dec | 15.2 kWh | 8.1 kWh | **1.88** | −2.6 °C |
 
-The same counter, the same house and the same gap band give 0.78 and 1.88, and
-the colder night reads *lower* — so the shortfall is neither a cold-regime
-property nor explained by the buffer gap, and a single night must not be
-generalised into one. On the 10 → 11 night the house's own load from the fitted
+The same counter, the same house and the same gap band give 0.78 and 1.88, so
+the buffer gap does not explain the difference and no fixed factor can
+"correct" it — but the colder night reads *lower*, which is the direction a
+temperature-dependent under-read would predict, so two nights neither
+establish nor refute a cold-regime property. A single night must not be
+generalised into one, and the cause stays unidentified. On the 10 → 11 night the house's own load from the fitted
 envelope (`heat_loss_w_per_k` 86.9 W/K × 26 K) was about 2.3 kW, which puts the
 booked figure near 0.4–0.5× the house's heat. That is the **house**
 denominator, net of the defrost loss. The calorimeter table below divides by the
