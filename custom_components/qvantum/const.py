@@ -161,6 +161,7 @@ REVERT_REASONS: tuple[str, ...] = (
     "writes_disabled",
     "no_device_id",
     "table_invalid",
+    "pump_left_user_defined",
     "other",
 )
 # EMA time constant (seconds) for the fed value: smooths sensor noise while

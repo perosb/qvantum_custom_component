@@ -1531,6 +1531,7 @@
     "other": 0,
     "point_not_stuck": 0,
     "points_unverified": 0,
+    "pump_left_user_defined": 0,
     "switched_off": 0,
     "table_invalid": 0,
     "write_failed": 0,
