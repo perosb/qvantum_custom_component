@@ -1157,7 +1157,9 @@ window halves that disagree on `w` beyond `DAILY_WIND_HALF_BAND` (±50 %; a
 drift rather than a sensitivity), or a solution resting on a single day. The
 collinearity of the interaction column (`wind_vif`) is published with the
 coefficient but not gated: measured 1.6–2.2 on real windows, so it is not what
-breaks such a fit.
+breaks such a fit. A `t` that cannot be formed because the standard error is
+numerically zero is the opposite of a failed gate: the coefficient is exact,
+and both the gate and the shrinkage weight treat it as full evidence.
 
 The two evidence counts answer different questions, which is why both exist.
 Hours are the **volume** bar. Days are the **degrees-of-freedom** bar: the fit
@@ -1199,6 +1201,8 @@ one runs on exactly those windows), because "wind may at most double the loss at
 the two evidence bars, `w ≥ 0`, the `a`-relative bound, t ≥ 2.5
 (`DAILY_MIN_WIND_T_STAT`), both halves agreeing and the one-day-out band. Only
 the "aperture moved" check is gone, because there is no aperture to compare.
+Here as in every gate below, a `t` that cannot be formed because the standard
+error is numerically zero counts as exact evidence, not as a failed gate.
 
 `w_per_ms_winter`, `w_t_stat_winter`, `a_w_per_k_winter`, `wind_winter_vif`,
 `wind_winter_valid` and `wind_winter_notes` sit beside the coupled pair.
@@ -1330,7 +1334,8 @@ low-sun hours), which is why the day block is the smallest window used.
 
 The day-block model is **gated**: at least 20 usable days (≥ 20 h of data and
 ≥ 5 heating hours each), a positive loss coefficient and aperture, `b`'s
-t-statistic ≥ 2.5, R² ≥ 0.85, and a leave-one-day-out check that no single day
+t-statistic ≥ 2.5 (a `t` that cannot be formed from a numerically zero standard
+error is exact evidence, not a missing one), R² ≥ 0.85, and a leave-one-day-out check that no single day
 moves `b` by more than ±50 % **and that no refit leaves the plausible range
 `(0, 10]` m²** — the bound the point estimate is held to applies to the string
 too. When a gate fails the model is *invalid*: it

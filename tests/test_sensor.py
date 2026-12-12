@@ -1021,6 +1021,35 @@ class TestQvantumCurveSensors:
         assert attributes["winter_valid"] is True
         assert attributes["coupled_valid"] is False
 
+    def test_a_winter_pair_without_a_t_stat_reports_an_exact_standard_error(
+        self, mock_device
+    ):
+        """t = w / SE cannot be formed when SE is numerically zero.
+
+        The null used to be published as "standard error unknown" even though
+        the coefficient beside it is exact; the two mean opposite things.
+        """
+        daily = make_daily_model_stub(
+            wind_valid=False,
+            w_per_ms_winter=1.28,
+            a_w_per_k_winter=55.0,
+            w_t_stat_winter=None,
+            wind_notes="coupled refused",
+        )
+        snapshot = _curve_snapshot(
+            wind_relative_per_ms=0.0233, wind_evidence="winter"
+        )
+        coordinator = _curve_coordinator(snapshot, daily=daily)
+        entity = QvantumCurveWindModelSensor(
+            coordinator, "adaptive_curve_wind_model", mock_device
+        )
+
+        attributes = entity.extra_state_attributes
+
+        assert attributes["evidence"] == "winter"
+        assert attributes["t_stat"] is None
+        assert attributes["std_err"] == 0.0
+
     def test_point_sensor_unavailable_without_point(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot(points={}))
         entity = QvantumCurvePointSensor(coordinator, "adaptive_curve_minus_30", mock_device)

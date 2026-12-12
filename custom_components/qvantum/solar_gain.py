@@ -57,6 +57,10 @@ HALF_LIFE_DAYS: float = 30.0
 OPAQUE_GHI_MAX_WM2: float = 30.0
 #: Reference t-stat for the shrinkage factor t² / (t² + T²).
 T_STAT_REFERENCE: float = 2.0
+#: Standard error below which a coefficient is numerically exact. It is not
+#: "no evidence" but the opposite: no t-stat can be formed, and reading the
+#: missing ratio as a failed gate refuses the strongest fit a window can carry.
+_STD_ERR_EPSILON: float = 1e-12
 #: Minimum rows for an identified stage (needed for a t-stat / residual scale).
 MIN_FIT_ROWS: int = 3
 #: Evidence bar for the hourly column before any of it is applied, matching
@@ -377,6 +381,21 @@ def _trust_from_t_stat(t_stat: float) -> float:
     return t2 / (t2 + T_STAT_REFERENCE * T_STAT_REFERENCE)
 
 
+def _t_note(t_stat: float | None) -> str:
+    """A t-stat for a note: ``exact`` when no ratio could be formed."""
+    return "exact" if t_stat is None else f"{t_stat:.2f}"
+
+
+def _trust_for_identified_t_stat(t_stat: float | None) -> float:
+    """Shrinkage for an identified coefficient, exact when ``t`` is unformable.
+
+    ``None`` means the standard error was numerically zero (see
+    ``_STD_ERR_EPSILON``): the coefficient is exact, which is the strongest
+    evidence there is, not a missing one.
+    """
+    return 1.0 if t_stat is None else _trust_from_t_stat(t_stat)
+
+
 def _through_origin_std_err(
     i_vals: Sequence[float],
     residual: Sequence[float],
@@ -488,7 +507,7 @@ def fit_solar_model(
 
     trust = 0.0
     if b > 0.0:
-        if b_std_err is None or b_std_err < 1e-12:
+        if b_std_err is None or b_std_err < _STD_ERR_EPSILON:
             trust = 1.0
         else:
             b_t_stat = b / b_std_err
@@ -592,6 +611,8 @@ class SolarDailyModel:
     #: the window).
     w_per_ms: float | None = None
     w_std_err: float | None = None
+    #: ``None`` when the standard error is numerically zero (a perfect fit),
+    #: not when the column is missing: the coefficient beside it is then exact.
     w_t_stat: float | None = None
     #: The **winter** wind column: the same interaction fitted without the GHI
     #: column, so it can be identified in a window the aperture cannot be.
@@ -603,6 +624,8 @@ class SolarDailyModel:
     #: not "may it contribute". 
     w_per_ms_winter: float | None = None
     w_t_stat_winter: float | None = None
+    #: Same convention as ``w_t_stat``: ``None`` beside a coefficient means an
+    #: exact fit, and the shrinkage weight treats it as full evidence.
     a_w_per_k_winter: float | None = None
     wind_winter_vif: float | None = None
     wind_winter_valid: bool = False
@@ -826,7 +849,7 @@ def _fit_daily_rows(
     a, minus_b, c_w = beta
     se_b = stderr[1]
     b = -minus_b
-    t_stat = None if se_b <= 1e-12 else b / se_b
+    t_stat = None if se_b <= _STD_ERR_EPSILON else b / se_b
     return a, b, c_w, se_b, t_stat, r2
 
 
@@ -851,7 +874,7 @@ def _fit_daily_wind_rows(
     )
     a, minus_b, c_w, w = beta
     se_w = stderr[3]
-    t_w = None if se_w <= 1e-12 else w / se_w
+    t_w = None if se_w <= _STD_ERR_EPSILON else w / se_w
     return a, -minus_b, c_w, w, se_w, t_w, r2
 
 
@@ -964,9 +987,6 @@ def _fit_wind_coefficient(
     solar["a_w_per_k_4col"] = a4
     solar["b_m2_4col"] = b4
 
-    if t_w is None:
-        wind["wind_notes"] = "w t-stat unavailable"
-        return solar, wind
     if w < 0.0:
         wind["wind_notes"] = f"w < 0 (w={w:.2f} W/K per m/s)"
         return solar, wind
@@ -977,7 +997,9 @@ def _fit_wind_coefficient(
             f"({DAILY_MAX_WIND_FRACTION:.0%} of a at {DAILY_WIND_REFERENCE_MS:.0f} m/s)"
         )
         return solar, wind
-    if t_w < DAILY_MIN_WIND_T_STAT:
+    # A None t means a numerically zero standard error (a perfect fit), which
+    # is the strongest evidence, not a missing one -- it must not be refused.
+    if t_w is not None and t_w < DAILY_MIN_WIND_T_STAT:
         wind["wind_notes"] = f"t {t_w:.2f} < {DAILY_MIN_WIND_T_STAT:.1f}"
         return solar, wind
     if not (
@@ -1048,7 +1070,7 @@ def _fit_wind_coefficient(
 
     wind["wind_valid"] = True
     wind["wind_notes"] = (
-        f"cold_hours={cold_hours} w={w:.2f} t={t_w:.2f} "
+        f"cold_hours={cold_hours} w={w:.2f} t={_t_note(t_w)} "
         f"halves={halves[0]:.2f}/{halves[1]:.2f} "
         f"jackknife={min(jackknife):.2f}-{max(jackknife):.2f}"
     )
@@ -1074,7 +1096,7 @@ def _fit_winter_wind_rows(
     )
     a, c_w, w = beta
     se_w = stderr[2]
-    t_w = None if se_w <= 1e-12 else w / se_w
+    t_w = None if se_w <= _STD_ERR_EPSILON else w / se_w
     return a, c_w, w, se_w, t_w, r2
 
 
@@ -1174,10 +1196,7 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
             f"{DAILY_WIND_REFERENCE_MS:.0f} m/s)"
         )
         return fields
-    if t_w is None:
-        fields["wind_winter_notes"] = "w t-stat unavailable"
-        return fields
-    if t_w < DAILY_MIN_WIND_T_STAT:
+    if t_w is not None and t_w < DAILY_MIN_WIND_T_STAT:
         fields["wind_winter_notes"] = f"t {t_w:.2f} < {DAILY_MIN_WIND_T_STAT:.1f}"
         return fields
 
@@ -1228,7 +1247,7 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
 
     fields["wind_winter_valid"] = True
     fields["wind_winter_notes"] = (
-        f"cold_hours={cold_hours} w={w:.2f} t={t_w:.2f} "
+        f"cold_hours={cold_hours} w={w:.2f} t={_t_note(t_w)} "
         f"halves={halves[0]:.2f}/{halves[1]:.2f} "
         f"jackknife={min(jackknife):.2f}-{max(jackknife):.2f}"
     )
@@ -1301,7 +1320,7 @@ def _fit_cop_pair(days: Sequence[SolarDay]) -> dict[str, Any]:
             "a_w_per_k_cop": beta[0],
             "b_m2_cop": -beta[1],
             "cop_lambda_wh_per_cop": beta[3],
-            "cop_lambda_t_stat": None if se_lambda <= 1e-12 else beta[3] / se_lambda,
+            "cop_lambda_t_stat": None if se_lambda <= _STD_ERR_EPSILON else beta[3] / se_lambda,
         }
     )
     return fields
@@ -1403,9 +1422,7 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         "r2": max(0.0, min(1.0, r2)),
         "b_std_err": se_b,
         "t_stat": t_stat,
-        "trust_provisional": (
-            None if t_stat is None else _trust_from_t_stat(t_stat)
-        ),
+        "trust_provisional": _trust_for_identified_t_stat(t_stat),
     }
 
     # Diagnostics first, gates second: the two halves and the leave-one-out band
@@ -1458,9 +1475,7 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         return refused(f"no positive aperture (b={b:.3f} m²)", measured)
     if b > DAILY_MAX_B_M2:
         return refused(f"b {b:.2f} m² > {DAILY_MAX_B_M2:.0f} m²", measured)
-    if t_stat is None:
-        return refused("t-stat unavailable", measured)
-    if t_stat < DAILY_MIN_T_STAT:
+    if t_stat is not None and t_stat < DAILY_MIN_T_STAT:
         return refused(f"t {t_stat:.2f} < {DAILY_MIN_T_STAT:.1f}", measured)
     if r2 < DAILY_MIN_R2:
         return refused(f"r2 {r2:.2f} < {DAILY_MIN_R2:.2f}", measured)
@@ -1487,7 +1502,7 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
             measured,
         )
 
-    trust = max(0.0, min(1.0, _trust_from_t_stat(t_stat)))
+    trust = max(0.0, min(1.0, _trust_for_identified_t_stat(t_stat)))
     # The wind column is only attempted where the three-column balance has
     # already been shown to hold: a fourth regressor added to a model that
     # cannot explain the day is a fitting exercise, not an identification.
@@ -1508,7 +1523,7 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         b_jackknife_max_m2=max(jackknife),
         valid=True,
         notes=(
-            f"days={n_days} t={t_stat:.2f} r2={r2:.3f} "
+            f"days={n_days} t={_t_note(t_stat)} r2={r2:.3f} "
             f"jackknife={min(jackknife):.2f}-{max(jackknife):.2f}"
         ),
         **wind_solar,

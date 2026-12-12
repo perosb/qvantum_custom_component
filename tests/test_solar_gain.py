@@ -640,6 +640,32 @@ def test_the_wind_fit_weights_the_intercept_by_joined_hours_too() -> None:
     assert w == pytest.approx(2.5, rel=1e-6)
 
 
+def test_daily_fit_treats_a_noiseless_window_as_perfect_evidence() -> None:
+    """A zero standard error is exact, not missing.
+
+    ``_fit_daily_rows`` returns ``t_stat=None`` when the standard error is
+    numerically zero, and the gate used to refuse the window on that -- while
+    the hourly model in the same module treats the same condition as full
+    trust. Noiseless data is the strongest fit a window can carry.
+    """
+    model = fit_daily_solar_model(make_daily_rows(noise=0.0))
+
+    assert model.valid
+    assert model.b_std_err is not None and model.b_std_err <= 1e-12
+    assert model.t_stat is None
+    assert model.trust == pytest.approx(1.0)
+    assert model.trust_provisional == pytest.approx(1.0)
+
+
+def test_wind_fit_treats_a_noiseless_pair_as_evidence() -> None:
+    """The same convention in the wind gate: a None t may not refuse it."""
+    model = fit_daily_solar_model(_wind_days(noise=0.0))
+
+    assert model.valid
+    assert model.w_t_stat is None
+    assert model.wind_valid
+
+
 def test_day_blocks_keep_the_hours_the_heating_sample_drops() -> None:
     """Why the day-block estimator exists, as a regression test.
 

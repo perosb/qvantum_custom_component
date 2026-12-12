@@ -717,7 +717,9 @@ def smooth_wind(
     return sum(values) / len(values)
 
 
-def wind_relative_per_ms(daily: SolarDailyModel | None) -> tuple[float, float] | None:
+def wind_relative_per_ms(
+    daily: SolarDailyModel | None,
+) -> tuple[float, float | None] | None:
     """``(fraction of the loss per m/s, t)`` from the best wind evidence held.
 
     The coupled four-column fit wins when it passed its gates. Otherwise the
@@ -752,14 +754,14 @@ def wind_relative_per_ms(daily: SolarDailyModel | None) -> tuple[float, float] |
     if daily.wind_valid:
         relative = physical(daily.w_per_ms, daily.a_w_per_k)
         if relative is not None:
-            return relative, daily.w_t_stat or 0.0
+            return relative, daily.w_t_stat
     relative = physical(daily.w_per_ms_winter, daily.a_w_per_k_winter)
     if relative is not None:
         # ``wind_winter_valid`` is deliberately not required: it says whether the
         # pair may act *alone*, and the shrinkage weight is what decides how much
         # of it acts. On the pool no winter pair is valid (0 of 9) while four
         # carry the numbers, so requiring it would keep the term dead everywhere.
-        return relative, daily.w_t_stat_winter or 0.0
+        return relative, daily.w_t_stat_winter
     return None
 
 
@@ -778,7 +780,14 @@ def wind_applied_relative_per_ms(daily: SolarDailyModel | None) -> float | None:
     relative, t_stat = evidence
     if relative <= 0.0:
         return None
-    weight = t_stat * t_stat / (t_stat * t_stat + 4.0) if t_stat > 0.0 else 0.0
+    # A None t is a numerically zero standard error, i.e. an exact pair: full
+    # weight. Reading it as 0 would apply the prior alone to the best fit.
+    if t_stat is None:
+        weight = 1.0
+    elif t_stat > 0.0:
+        weight = t_stat * t_stat / (t_stat * t_stat + 4.0)
+    else:
+        weight = 0.0
     return weight * relative + (1.0 - weight) * WIND_RELATIVE_PRIOR_PER_MS
 
 

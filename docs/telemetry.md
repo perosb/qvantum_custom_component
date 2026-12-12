@@ -203,6 +203,14 @@ days joined fewer than 24 hours, because the standing loss was charged a full
 day. No field changes: the same columns now come from the parameterisation
 the model always described.
 
+v27 also carries one convention for the t-statistics it exports: a null
+`curve.daily_solar_t_stat`, `curve.daily_wind_t_stat` or
+`curve.daily_wind_winter_t_stat` **beside a published coefficient** means the
+standard error was numerically zero - an exact fit - not an unmeasured
+column. A pool query must not filter those rows away on a non-null `t`: they
+are the strongest fits the window can carry, and the coefficient is the
+evidence.
+
 v27 also names the COP column's coefficient in its real unit:
 `curve.daily_solar_cop_lambda_w_per_cop` is `…_wh_per_cop` (the target is a
 day's Wh and the COP column is dimensionless, so the coefficient is Wh per COP
