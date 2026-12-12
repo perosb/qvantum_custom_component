@@ -726,8 +726,12 @@ Entities:
   end the supply floor itself holds down.
 - `sensor.qvantum_adaptive_curve_adjustment` — the shared adjustment, with
   `outdoor_c`, `night_day_c`, `solar_c` (with `solar_raw_c` — the request before
-  `SOLAR_MAX_C` — and `solar_raw_source`, `emitter` or `curve`), `load_c`, `cop_c`, `precharge_c`,
-  `wind_c`, `terms` (which of the four are switched on), `wind_valid`, the
+  `SOLAR_MAX_C` — and `solar_raw_source`, `emitter` or `curve`), `outdoor_temp_c`
+  (the measured air temperature; `outdoor_c` is the *term*, in kelvin and
+  clamped ±1 K, so the two must not be read as each other), `load_c`, `cop_c`, `precharge_c`,
+  `wind_c`, `terms` (which of the four are switched on), `wind_valid` (the
+  coupled fit), `wind_identifiable` (any usable coefficient at all, which is
+  what the card needs since a winter pair can act while `wind_valid` is false), the
   evidence counts `wind_cold_hours` / `wind_required_cold_hours` and
   `wind_evidence_days` / `wind_required_days`, `trims`,
   `clamped`, `clamped_points`, `near_floor_points`, `clamped_floor_points`,
@@ -738,10 +742,11 @@ Entities:
   the mean refuses to publish below 30 minutes of observed evidence, so a
   `load_c` of `0.0` is either an observed balance or a window still filling
   after a restart, and the coverage is what tells them apart. The card
-  uses `terms`/`wind_valid` to tell "switched on but idle" from "switched off",
-  and to show the wind chip while it is off when the coefficient is
-  identifiable — that is the state that decides whether switching it on is
-  worth anything.
+  uses `terms`/`wind_identifiable` to tell "switched on but idle" from
+  "switched off", and to show the wind chip while it is off when a
+  coefficient is usable at all — that is the state that decides whether
+  switching it on is worth anything. `wind_valid` (the coupled fit) is not
+  that state: a winter pair can act while it is false.
 - `sensor.qvantum_adaptive_curve_deviation` — computed supply at the measured
   outdoor minus `cal_heat_temp` (input 35), with `shadow`, `ready`, `blocker`
   and `baseline_auto` (baseline frozen while the pump was on Auto) attributes,
@@ -821,7 +826,9 @@ Entities:
   coefficient it **applies** (W/K per m/s), i.e. the local pair shrunk toward
   the fleet prior, or `unknown` when there is no pair at all (0 would read as
   "no wind effect", which is a different answer). Attributes: `valid` (may the
-  local pair act alone?), `evidence` (`coupled`/`winter`), `relative_per_ms`,
+  evidence pair act alone? — the pair named by `evidence`, not always the
+  coupled one), `winter_valid` (the winter pair's own verdict), `evidence`
+  (`coupled`/`winter`), `relative_per_ms`,
   `prior_per_ms`, `term_enabled`, `applied_c`, `cold_hours` /
   `required_cold_hours`, `wind_hours`, and `t_stat`/`std_err`/`vif` **from the
   pair that supplied the evidence** — reading the coupled fields

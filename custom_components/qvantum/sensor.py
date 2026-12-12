@@ -1193,6 +1193,11 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             return None
         return {
             "outdoor_c": snapshot.outdoor_c,
+            # The measured air temperature the trims are read at. `outdoor_c`
+            # above is the *term* (kelvin, clamped ±1 K), not a temperature.
+            "outdoor_temp_c": getattr(
+                self.coordinator, "measured_outdoor_c", None
+            ),
             "night_day_c": snapshot.night_day_c,
             "solar_c": snapshot.solar_c,
             # What the model asked for before the bounded term, and which
@@ -1214,6 +1219,14 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             "terms": dict(getattr(self.coordinator, "terms", {}) or {}),
             "wind_valid": (
                 None if snapshot.daily_model is None else snapshot.daily_model.wind_valid
+            ),
+            # Whether any wind coefficient is usable at all. The applied one may
+            # rest on the winter pair whose own gate refused it, so wind_valid
+            # (the coupled fit) alone cannot answer "is wind identifiable here".
+            "wind_identifiable": (
+                None
+                if snapshot.daily_model is None
+                else snapshot.wind_relative_per_ms is not None
             ),
             # Enough cold, windy hours is what an identifiable wind term needs;
             # showing the count turns "nothing happens" into "37 of 200 hours".
@@ -1687,7 +1700,10 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
             std_err = daily.w_std_err
         vif = daily.wind_winter_vif if winter else daily.wind_vif
         return {
-            "valid": daily.wind_valid,
+            # The evidence pair's own verdict, not the coupled column's: when
+            # a winter pair supplies the coefficient, `daily.wind_valid`
+            # describes the other fit and would contradict the notes below.
+            "valid": daily.wind_winter_valid if winter else daily.wind_valid,
             "evidence": snapshot.wind_evidence,
             "prior_per_ms": round(WIND_RELATIVE_PRIOR_PER_MS * 100.0, 2),
             "relative_per_ms": (
@@ -1709,6 +1725,7 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
             # winter pair acting, "no wind term: the solar balance was not valid"
             # describes the other fit and reads as if no coefficient existed.
             "notes": daily.wind_winter_notes if winter else daily.wind_notes,
+            "winter_valid": daily.wind_winter_valid,
             "coupled_valid": daily.wind_valid,
             "coupled_notes": daily.wind_notes,
         }

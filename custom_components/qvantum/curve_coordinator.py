@@ -2211,6 +2211,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         return float(value)
 
     @property
+    def measured_outdoor_c(self) -> float | None:
+        """The measured outdoor temperature, the axis the trims apply on.
+
+        The snapshot's ``outdoor_c`` is the outdoor *term* (kelvin, clamped
+        ±1 K), not a temperature: a reader that interpolates the per-knot trims
+        by it always lands on the 0 °C knot.
+        """
+        return self._numeric(self._main_values().get("bt1"))
+
+    @property
     def load_power_mean_electrical_w(self) -> float | None:
         """The compressor's input mean over the same window as the load mean.
 
