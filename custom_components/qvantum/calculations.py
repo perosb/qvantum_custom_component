@@ -330,9 +330,11 @@ class QvantumCalculationsMixin:
         the house, which is a property of a whole compressor cycle. Reading
         ``heatingpower`` once per curve cycle aliased the cycling, so the mean
         is accumulated here at poll resolution instead: heating polls
-        contribute their output, idle polls contribute 0 W (coasting is the
-        shortfall being measured) and DHW/defrost/cooling polls contribute
-        nothing at all, because the compressor was working on something else.
+        contribute their output, idle polls and defrost stops contribute 0 W
+        (coasting is the shortfall being measured, and a defrost keeps the mode
+        at Heating while the compressor stands still), and DHW/cooling polls
+        contribute nothing at all, because the compressor was working on
+        something else.
 
         The running mean travels in ``values`` so it also shows up in the
         diagnostics dump; the curve coordinator reads it instead of the
