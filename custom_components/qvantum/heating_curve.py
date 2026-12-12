@@ -53,7 +53,6 @@ from .solar_gain import (
 )
 
 CURVE_KEYS: tuple[str, ...] = tuple(HEATING_CURVE_OUTDOOR_TEMPS)
-OUTDOOR_TEMPS: tuple[int, ...] = tuple(HEATING_CURVE_OUTDOOR_TEMPS.values())
 
 MIN_SUPPLY_C = 10.0
 MAX_SUPPLY_C = 80.0

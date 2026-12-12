@@ -1076,7 +1076,6 @@ def test_aggregate_days_adds_the_wind_interaction_column() -> None:
     assert len(days) == 2
     for day in days:
         assert day.wind_hours == 24
-        assert day.sum_wind_ms_h == pytest.approx(4.0 * 24)
         # ΔT is 16 K every hour.
         assert day.sum_wind_delta_t_k_m_s == pytest.approx(4.0 * 16.0 * 24)
         # The other columns are untouched by the extra input.
@@ -1109,7 +1108,6 @@ def test_aggregate_days_counts_only_hours_with_a_wind_reading() -> None:
 
     assert day.hours == 24
     assert day.wind_hours == 2
-    assert day.sum_wind_ms_h == pytest.approx(8.0)
     assert day.sum_wind_delta_t_k_m_s == pytest.approx((6.0 + 2.0) * 16.0)
 
 
@@ -1157,7 +1155,6 @@ def _wind_days(
                 hours=24,
                 heating_hours=24,
                 sum_wind_delta_t_k_m_s=sum_wind_dt,
-                sum_wind_ms_h=wind * 24,
                 wind_hours=24,
                 cold_wind_hours=24,
             )
@@ -1427,7 +1424,6 @@ def _winter_days(
                 hours=24,
                 heating_hours=12,
                 sum_wind_delta_t_k_m_s=sum_wind_dt,
-                sum_wind_ms_h=wind * 24,
                 wind_hours=24,
                 cold_wind_hours=12,
             )

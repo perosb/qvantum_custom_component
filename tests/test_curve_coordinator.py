@@ -318,6 +318,38 @@ async def test_baseline_observations_joins_bt1_and_supply() -> None:
     coordinator._async_statistics.assert_awaited_once()
 
 
+async def test_baseline_observations_reads_its_series_through_one_helper(
+    monkeypatch,
+) -> None:
+    """One spelling of "hourly mean series", shared with the readiness window.
+
+    The baseline fit had its own local copy of the reader; a filter added to
+    ``_hourly_series`` would then silently not apply here, and the two windows
+    would describe different data.
+    """
+    coordinator = make_coordinator()
+    coordinator._resolve_statistic_ids = MagicMock(
+        return_value={"bt1": "sensor.t", "cal_heat_temp": "sensor.s"}
+    )
+    coordinator._async_statistics = AsyncMock(
+        return_value={
+            "sensor.t": [{"start": 100, "mean": 5.0}],
+            "sensor.s": [{"start": 100, "mean": 35.0}],
+        }
+    )
+    calls: list[str] = []
+    original = cc._hourly_series
+
+    def counting(rows, entity_id):
+        calls.append(entity_id)
+        return original(rows, entity_id)
+
+    monkeypatch.setattr(cc, "_hourly_series", counting)
+
+    assert await coordinator._async_baseline_observations() == [(5.0, 35.0)]
+    assert calls == ["sensor.t", "sensor.s"]
+
+
 async def test_baseline_observations_skips_idle_hours() -> None:
     coordinator = make_coordinator()
     coordinator._resolve_statistic_ids = MagicMock(
