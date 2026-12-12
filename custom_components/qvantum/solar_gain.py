@@ -49,7 +49,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .numeric import median
+from .numeric import invert_square, median
 
 #: Recency half-life for the exponential weights (effective memory ≈ 60 days).
 HALF_LIFE_DAYS: float = 30.0
@@ -746,32 +746,16 @@ def aggregate_days(
 
 
 def _invert_square(matrix: Sequence[Sequence[float]]) -> list[list[float]]:
-    """Gauss-Jordan inverse with partial pivoting; raises on a singular design."""
-    size = len(matrix)
-    scale = max((abs(value) for row in matrix for value in row), default=0.0)
-    if scale <= 0.0:
+    """Inverse of a small symmetric matrix; raises on a singular design.
+
+    The numerical criterion lives in :func:`numeric.invert_square`, shared with
+    the heating curve's fits; the raise keeps this module's contract for
+    :func:`_ols_columns`.
+    """
+    inverse = invert_square(matrix)
+    if inverse is None:
         raise ValueError("singular design")
-    aug = [
-        [float(matrix[row][col]) for col in range(size)]
-        + [1.0 if row == column else 0.0 for column in range(size)]
-        for row in range(size)
-    ]
-    for col in range(size):
-        pivot_row = max(range(col, size), key=lambda row: abs(aug[row][col]))
-        if abs(aug[pivot_row][col]) <= 1e-12 * scale:
-            raise ValueError("singular design")
-        aug[col], aug[pivot_row] = aug[pivot_row], aug[col]
-        divisor = aug[col][col]
-        aug[col] = [value / divisor for value in aug[col]]
-        for row in range(size):
-            if row == col:
-                continue
-            factor = aug[row][col]
-            if factor:
-                aug[row] = [
-                    value - factor * base for value, base in zip(aug[row], aug[col], strict=True)
-                ]
-    return [row[size:] for row in aug]
+    return inverse
 
 
 def _ols_columns(

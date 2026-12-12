@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from typing import TypeGuard
 
 from .client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
-from .numeric import finite, median
+from .numeric import finite, invert_square, median
 from .solar_gain import (
     DAILY_MAX_WIND_FRACTION,
     DAILY_WIND_REFERENCE_MS,
@@ -1139,31 +1139,6 @@ def _solve_normal_equations(
     return [rows[i][size] / rows[i][i] for i in range(size)]
 
 
-def _invert(matrix: Sequence[Sequence[float]]) -> list[list[float]] | None:
-    """Inverse of a small symmetric matrix, or ``None`` if singular."""
-    size = len(matrix)
-    rows = [
-        list(matrix[i]) + [1.0 if i == j else 0.0 for j in range(size)]
-        for i in range(size)
-    ]
-    for column in range(size):
-        pivot = max(range(column, size), key=lambda r: abs(rows[r][column]))
-        if abs(rows[pivot][column]) < 1e-12:
-            return None
-        rows[column], rows[pivot] = rows[pivot], rows[column]
-        divisor = rows[column][column]
-        rows[column] = [value / divisor for value in rows[column]]
-        for other in range(size):
-            if other == column:
-                continue
-            factor = rows[other][column]
-            rows[other] = [
-                value - factor * base
-                for value, base in zip(rows[other], rows[column], strict=True)
-            ]
-    return [row[size:] for row in rows]
-
-
 def room_gain_from_active_hours(
     observations: Sequence[tuple[float, float, float]],
     *,
@@ -1334,7 +1309,7 @@ def room_gain_from_active_hours(
             1, len(xs) - n_buckets - n_columns
         )
         # Standard error of the first coefficient from the inverse's corner.
-        inverse = _invert(matrix)
+        inverse = invert_square(matrix)
         se = (
             math.sqrt(variance * inverse[0][0])
             if inverse is not None and inverse[0][0] > 0.0
@@ -1399,6 +1374,9 @@ def room_gain_from_active_hours(
             f"one hour carries the estimate (leave-one-out {leave_one_out:.2f} "
             f"°C/°C > {max_loo_c:.2f})"
         )
+    elif std_err is None or not math.isfinite(std_err):
+        valid = False
+        notes = "no usable standard error (ill-conditioned design)"
     elif std_err <= 0.0 or abs(gain / std_err) < min_t:
         valid = False
         notes = (

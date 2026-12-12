@@ -1868,6 +1868,25 @@ def test_active_room_gain_refuses_a_window_it_cannot_test() -> None:
     assert "carries it" in estimate.notes
 
 
+def test_active_room_gain_rejects_a_fit_without_a_standard_error(monkeypatch) -> None:
+    """A singular inverse leaves se = NaN, and NaN is not a passing t.
+
+    ``_solve_normal_equations`` and the inverse are different eliminations, so
+    a design can solve in one and not in the other. The old gate evaluated both
+    ``std_err <= 0`` and ``abs(gain / std_err) < min_t`` as False for NaN and
+    published the fit as valid.
+    """
+    monkeypatch.setattr(
+        "custom_components.qvantum.heating_curve.invert_square",
+        lambda matrix: None,
+    )
+
+    estimate = room_gain_from_active_hours(active_hours(5.0))
+
+    assert not estimate.valid
+    assert "standard error" in estimate.notes
+
+
 def test_active_room_gain_needs_the_room_error_to_move() -> None:
     rows = [(float(outdoor), supply, 0.3) for outdoor, supply in ACTIVE_TABLE.items()]
 

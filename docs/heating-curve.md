@@ -476,6 +476,12 @@ term.** Two defects of the same kind, both measured 2026-11-25:
   poll, because the restored `room_gain` *is* the factor whenever it came from
   one.
 
+Its gates are the bucket and span minimums, the leave-one-out swing, a
+positive gain, `t >= 4.0` and `R² >= 0.80`. A singular normal-equation inverse
+is one more way to publish nothing: the standard error is then `NaN`, and a NaN
+is not a passing t (both `std_err <= 0` and `|gain / std_err| < t` compare false
+for it), so the fit reports *no usable standard error* instead of a valid slope.
+
 The export carries the age as `curve.room_gain.fitted.age_hours`, a **duration**
 and not the epoch the diagnostics hold (the export never contains a timestamp
 finer than a date; `trim_cap_days` is the precedent). The pool's first question
