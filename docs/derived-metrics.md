@@ -48,7 +48,11 @@ counter advanced 7.8 kWh over eight hours (22:00–06:00) while `compressorenerg
 advanced 10.0 kWh — a booked ratio of 0.78 — and the buffer **lost** 2.4 K, so
 the shortfall was not stored. The house's own load from the fitted envelope
 (`heat_loss_w_per_k` 86.9 W/K × 26 K) is about 2.3 kW, which puts the booked
-figure near **0.4–0.5×** the house's heat at −5 °C. The same counter gave
+figure near **0.4–0.5×** the house's heat at −5 °C. That is the **house**
+denominator, net of the defrost loss. The calorimeter table below divides by the
+**gross** output (electricity + air) instead, and the night's data cannot be
+converted to that denominator without a measured airflow — so the two figures
+must not be compared with each other. The same counter gave
 0.5–1.7 with the buffer at 61.7 °C against a 38.3 °C circuit, and 3.1–4.1 with
 the buffer at circuit temperature. The 30-day SCOP still lands at a plausible
 2.22 (2.48 over 90 days), so the error is **regime-dependent** — worse at
@@ -281,6 +285,13 @@ instead.
 | 60 min | 2.20 kWh | 0.80 kWh | 2.75 | 2.49 kW | 88 % |
 | 42 min | 1.50 | 0.60 | 2.50 | 2.59 kW | 83 % |
 | 30 min | 1.00 | 0.40 | 2.50 | 2.48 kW | 81 % |
+
+The `Ratio` column divides by the electrical input and `Counter/physical` by the
+**gross** output (electricity + air) — neither denominator is the house, and the
+defrost loss sits between the house and the gross figure. That is why the cold
+night's 0.4–0.5× (house) is not directly comparable with the 81–88 % here,
+which rests on the assumed airflow: converting the night would need that
+airflow measured, and it was not.
 
 So the **mean** is within 10–20 % of an independent balance — inside the
 uncertainty of the assumed airflow — while a **single reading** is not: the
