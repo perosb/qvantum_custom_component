@@ -2547,6 +2547,67 @@ class TestHeatingPowerMean:
             start.timestamp() + 3600
         ) == 0.0
 
+    @pytest.mark.asyncio
+    async def test_the_window_survives_a_restart(self):
+        """A restart resumes the evidence instead of waiting out the gate.
+
+        Reported 2026-12-12: `sensor.…_varmeeffekt_2_h_medel` showed
+        Unavailable right after every restart, because the base sensor is only
+        available once its key exists and the window had to fill again. The
+        stored buckets carry only observed seconds, and the gap across the
+        outage is not booked as one interval.
+        """
+        coordinator = self._make_coordinator()
+        # Start the polls far enough back that the stored window is in the past
+        # at restore time: the buckets must not look future-stamped.
+        start = dt_util.utcnow() - timedelta(minutes=40)
+        for step in range(0, 31):
+            self._poll(
+                coordinator,
+                {"hp_status": 3, "heatingpower": 4000.0},
+                start + timedelta(seconds=60 * step),
+            )
+        stored = {"heating_power_window": coordinator._heating_power_mean.as_state()}
+
+        restarted = self._make_coordinator()
+        with patch.object(restarted._cop_store, "async_load", return_value=stored):
+            await restarted.async_restore_cop_state()
+
+        # The stored half hour is enough for the gate; the first poll after the
+        # restore publishes it without booking the outage.
+        assert restarted._heating_power_mean.last_ts is None
+        values = self._poll(
+            restarted,
+            {"hp_status": 3, "heatingpower": 4000.0},
+            start + timedelta(seconds=1860),
+        )
+        assert values["heating_power_mean_w"] == pytest.approx(4000.0, rel=0.05)
+
+    @pytest.mark.asyncio
+    async def test_a_restored_window_keeps_only_usable_evidence(self):
+        """Old buckets and corrupt rows are dropped, one by one."""
+        coordinator = self._make_coordinator()
+        now = dt_util.utcnow().timestamp()
+        old_bucket = float(int((now - 3 * 3600) // 3600) * 3600)
+        now_bucket = float(int(now // 3600) * 3600)
+        stored = {
+            "heating_power_window": [
+                [old_bucket, 1800.0 * 2000.0, 1800.0],  # outside the 2 h window
+                ["x", 1.0, 2.0],
+                # These three would survive the prune, so it is the validation
+                # that has to reject them: a corrupt row must not become evidence.
+                [now_bucket, -1.0, 60.0],
+                [now_bucket, 1.0, 0.0],
+                [now_bucket + 7200.0, 1.0, 60.0],  # stamped in the future
+                None,
+            ]
+        }
+
+        with patch.object(coordinator._cop_store, "async_load", return_value=stored):
+            await coordinator.async_restore_cop_state()
+
+        assert coordinator._heating_power_mean.buckets == {}
+
 
 class TestCopPersistence:
     """Tests for the COP restart snapshot."""
@@ -3200,6 +3261,9 @@ class TestCopPersistence:
                 "dhw_charge_element_energy": 0.0,
                 "defrost_count": 0,
                 "cop_history": [],
+                "heating_power_window": [],
+                "compressor_power_window": [],
+                "air_delta_window": [],
             }
         )
 

@@ -112,6 +112,13 @@ show: the instantaneous value is a held 0.1 kWh step, so a 15 s poll makes one
 step look like 24 kW and a stalled counter look like a fault. The mean is still
 the pump's computed energy — a lower bound — but it no longer jumps.
 
+The window behind it is **persisted with the COP snapshot**: a restart resumes
+the buckets it already has (pruned to the two-hour window) instead of waiting
+the coverage gate out, and the outage is never booked as observed seconds
+(`last_ts` is not restored). Diagnostics shows each of the three windows
+(thermal, compressor electrical, air-side drop) as `buckets` / `seconds` /
+`mean_w`.
+
 It is derived on **both** transports, and so is the curve's load term: that term
 reads the two-hour mean once 30 minutes of evidence exists (the gate is not the
 window), not the instantaneous figure, so the cloud's

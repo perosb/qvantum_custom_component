@@ -221,6 +221,24 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
         if history is None or len(history) < 2
         else round((history[-1][0] - history[0][0]).total_seconds(), 1)
     )
+
+    def _power_window(window: Any) -> dict[str, Any] | None:
+        """Coverage and mean of one restored load-term window, or None.
+
+        The rows themselves would bloat the dump; the seconds and the mean say
+        what a restart resumed and what the figure is worth.
+        """
+        buckets = getattr(window, "buckets", None)
+        if not isinstance(buckets, dict):
+            return None
+        seconds = sum(slot[1] for slot in buckets.values())
+        weighted = sum(slot[0] for slot in buckets.values())
+        return {
+            "buckets": len(buckets),
+            "seconds": round(seconds, 1),
+            "mean_w": None if seconds <= 0.0 else round(weighted / seconds, 1),
+        }
+
     return {
         "dhw_meter": None if meter is None else _dhw_meter_diagnostics(meter),
         "heating": figures.get("cop_heating"),
@@ -266,6 +284,18 @@ def _cop_diagnostics(coordinator: Any) -> dict[str, Any]:
         # How much of the persisted window the first poll had to work with.
         "heating_history_samples": history_samples,
         "heating_history_span_seconds": history_span,
+        # The load term's three windows, restored with the same snapshot: a
+        # report has to show what a restart resumed (and that it resumed
+        # nothing after a long outage).
+        "heating_power_window": _power_window(
+            getattr(coordinator, "_heating_power_mean", None)
+        ),
+        "compressor_power_window": _power_window(
+            getattr(coordinator, "_compressor_power_mean", None)
+        ),
+        "air_delta_window": _power_window(
+            getattr(coordinator, "_air_delta_mean", None)
+        ),
         "dhw_updated_at": _iso(times.get("cop_dhw")),
         "dhw_tank_liters": getattr(coordinator, "_dhw_tank_liters", None),
         # Electrical energy the mode split could not attribute to either ratio

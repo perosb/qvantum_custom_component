@@ -242,8 +242,11 @@ mean is published as `heating_power_mean_w` and appears in the diagnostics
 as `load_power_mean_w` together with `load_power_coverage_hours`; below 30
 minutes of observed
 intervals nothing is published and the term stays inert, so a fresh start (or a
-restart) cannot act on one sample. The window is not persisted across restarts:
-the gate is waited out instead of booking hours no poll observed.
+restart) cannot act on one sample. The window is persisted with the COP
+snapshot: a restart resumes the evidence it already has instead of waiting the
+gate out, while the gap across the outage is never booked as an observed
+interval (the buckets carry only observed seconds, and anything older than
+the two-hour window is pruned on restore).
 
 **The term refuses a figure that is physically impossible.** Its premise is a
 pump that *deliberately* delivers less than the model asks; a thermal reading
