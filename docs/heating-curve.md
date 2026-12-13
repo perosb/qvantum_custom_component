@@ -585,7 +585,9 @@ weeks of under-supply after every reversion. The set is therefore stored as a
 **seed** with the baseline it was learned against, and re-applied on the next
 activation under three gates: it must be younger than
 `TRIM_SEED_MAX_AGE_DAYS` (90: the house's need moves with a season, and a stale
-seed is worse than zero because the loop must undo it), its baseline must still
+seed is worse than zero because the loop must undo it — and its age must be
+known, because a seed restored without its stamp is rejected: an unknown age
+is not a young age), its baseline must still
 be the current one (`TRIM_SEED_BASELINE_TOLERANCE_C`), and it must not overwrite
 trims restored from a reload while active. A baseline the learning or the app
 has moved rejects the seed, so a re-pitched curve cannot inherit a correction
@@ -1365,8 +1367,11 @@ An attempt that cannot fetch its inputs retries within the hour
 (`CALIBRATION_RETRY_HOURS`) instead of waiting the full day, so one network
 hiccup does not freeze the model; a completed attempt — fit accepted or
 rejected — waits the full interval (`CALIBRATION_REFRESH_HOURS`), because the
-inputs cannot change in an hour. The outcome is persisted and exposed as
-`calibration_ok`. If you do not want to wait (you changed the
+inputs cannot change in an hour. An attempt interrupted before it produced an
+outcome (a stamp with no result) retries within the hour on the same terms. A
+missing HA location is not an attempt at all and stamps nothing, so
+configuring one later calibrates on the next cycle. The outcome is persisted
+and exposed as `calibration_ok`. If you do not want to wait (you changed the
 indoor sensor, filled a data gap, or are checking whether the wind column is
 identifiable at all), **Actions → Qvantum: Recalibrate**
 (`qvantum.recalibrate`) runs the attempt immediately and answers with the model

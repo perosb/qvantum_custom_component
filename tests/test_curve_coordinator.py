@@ -3465,19 +3465,18 @@ async def test_calibration_retry_flag_round_trips_through_the_store() -> None:
     assert restored._calibration_due(2000.0 + 3600.0) is True
 
 
-async def test_missing_location_keeps_the_daily_cadence() -> None:
-    """An unconfigured location is permanent, so it must not retry hourly."""
+async def test_missing_location_does_not_consume_the_calibration_throttle() -> None:
+    """A permanently missing location is not an attempt and stamps nothing."""
     coordinator = make_coordinator(store=FakeStore())
     coordinator.hass.config.latitude = None
     coordinator.hass.config.longitude = None
 
     await coordinator._async_calibrate(2000.0)
 
+    assert coordinator._last_calibration_ts is None
     assert coordinator._last_calibration_ok is None
-    assert not coordinator._calibration_due(2000.0 + 3600.0)
-    assert coordinator._calibration_due(
-        2000.0 + cc.CALIBRATION_REFRESH_HOURS * 3600.0
-    )
+    assert coordinator._calibration_due(2000.0) is True
+    assert coordinator._store.saved is None
 
 
 def test_calibration_due_rules() -> None:
@@ -3487,8 +3486,34 @@ def test_calibration_due_rules() -> None:
     coordinator._model = make_model()
     assert coordinator._calibration_due(1000.0)
     coordinator._last_calibration_ts = 1000.0
+    # A stamp with no outcome is an unfinished attempt (the process died
+    # between the stamp and the result): it retries within the hour.
+    assert coordinator._last_calibration_ok is None
+    assert not coordinator._calibration_due(1000.0 + 900.0)
+    assert coordinator._calibration_due(1000.0 + cc.CALIBRATION_RETRY_HOURS * 3600.0)
+    coordinator._last_calibration_ok = False
+    assert not coordinator._calibration_due(1000.0 + 900.0)
+    assert coordinator._calibration_due(1000.0 + cc.CALIBRATION_RETRY_HOURS * 3600.0)
+    coordinator._last_calibration_ok = True
     assert not coordinator._calibration_due(1000.0 + 3600.0)
     assert coordinator._calibration_due(1000.0 + cc.CALIBRATION_REFRESH_HOURS * 3600.0)
+
+
+async def test_an_unfinished_attempt_round_trips_as_a_retry() -> None:
+    """Stamp persisted, outcome lost to a restart: the retry interval survives."""
+    coordinator = make_coordinator(store=FakeStore())
+    coordinator._last_calibration_ts = 2000.0
+    coordinator._last_calibration_ok = None
+    await coordinator._async_persist()
+    payload = coordinator._store.saved
+
+    restored = make_coordinator(store=FakeStore(data=payload))
+    await restored.async_restore()
+
+    assert restored._last_calibration_ts == 2000.0
+    assert restored._last_calibration_ok is None
+    assert restored._calibration_due(2000.0 + 900.0) is False
+    assert restored._calibration_due(2000.0 + 3600.0) is True
 
 
 def test_resolve_statistic_ids_uses_registry() -> None:
@@ -4537,6 +4562,29 @@ async def test_activation_ignores_an_expired_seed() -> None:
         await coordinator.async_set_control_mode("active")
 
     assert coordinator._trims == {}
+
+
+async def test_activation_ignores_a_seed_of_unknown_age() -> None:
+    """A seed restored without its stamp cannot be shown to be fresh."""
+    for seed in (
+        {"trims": {"curve_0": 1.5}, "baseline": dict(BASELINE)},
+        {"trims": {"curve_0": 1.5}, "baseline": dict(BASELINE), "at": None},
+    ):
+        restored = make_coordinator(
+            store=FakeStore({"baseline": dict(BASELINE), "trim_seed": seed})
+        )
+        await restored.async_restore()
+        assert restored._trim_seed_ts is None
+
+        coordinator, _client = make_writable_coordinator()
+        coordinator._trim_seed = restored._trim_seed
+        coordinator._trim_seed_baseline = restored._trim_seed_baseline
+        coordinator._trim_seed_ts = restored._trim_seed_ts
+
+        with patch.object(cc.asyncio, "sleep", AsyncMock()):
+            await coordinator.async_set_control_mode("active")
+
+        assert coordinator._trims == {}
 
 
 async def test_activation_does_not_overwrite_trims_that_already_exist() -> None:
