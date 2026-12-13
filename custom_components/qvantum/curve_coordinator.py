@@ -82,7 +82,7 @@ from .heating_curve import (
     trim_extrapolated_points,
     trim_residuals,
 )
-from .numeric import finite
+from .numeric import finite, median
 from .open_meteo import (
     FORECAST_REUSE_HOURS,
     OpenMeteoError,
@@ -493,13 +493,6 @@ def signal_blocker(
     return None
 
 
-def _median_sorted(values: list[float]) -> float:
-    index = len(values) // 2
-    if len(values) % 2:
-        return values[index]
-    return 0.5 * (values[index - 1] + values[index])
-
-
 def _hourly_series(rows: Mapping[str, Any], entity_id: str) -> dict[int, float]:
     """``{hour_start: mean}`` for one statistic, skipping incomplete rows."""
     return {
@@ -651,8 +644,8 @@ def room_error_summary(
     absolute = sorted(abs(value) for value in signed)
     index = min(len(absolute) - 1, round(0.9 * (len(absolute) - 1)))
     return RoomTracking(
-        median_abs_c=round(_median_sorted(absolute), 2),
-        median_c=round(_median_sorted(signed), 2),
+        median_abs_c=round(median(absolute), 2),
+        median_c=round(median(signed), 2),
         p90_abs_c=round(absolute[index], 2),
         samples=len(values),
     )
@@ -731,8 +724,8 @@ def assess_readiness(
         return CurveReadiness(False, "window", None, None, round(window_hours, 1))
 
     absolute = sorted(abs(value) for value in values)
-    median_abs = _median_sorted(absolute)
-    median_c = _median_sorted(sorted(values))
+    median_abs = median(absolute)
+    median_c = median(values)
     p95_abs = absolute[min(len(absolute) - 1, round(0.95 * (len(absolute) - 1)))]
     max_abs = absolute[-1]
     if median_abs > READY_MEDIAN_MAX_C:

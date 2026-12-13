@@ -26,7 +26,6 @@ from custom_components.qvantum.curve_coordinator import (
     TRIM_UPDATE_GAIN,
     CurveSnapshot,
     QvantumCurveCoordinator,
-    _median_sorted,
     _model_from_state,
     _model_to_state,
     assess_readiness,
@@ -3600,9 +3599,14 @@ def test_daylight_builds_phase_and_degrades() -> None:
         assert coordinator._daylight(now) is None
 
 
-def test_median_sorted_odd_and_even() -> None:
-    assert _median_sorted([1.0, 2.0, 3.0]) == 2.0
-    assert _median_sorted([1.0, 2.0, 3.0, 4.0]) == 2.5
+def test_the_shared_median_matches_the_deleted_sorted_helper() -> None:
+    """``numeric.median`` replaces the local sorted-input copy, same values."""
+    from custom_components.qvantum.numeric import median
+
+    assert median([1.0, 2.0, 3.0]) == 2.0
+    assert median([1.0, 2.0, 3.0, 4.0]) == 2.5
+    # Unsorted input: the shared helper sorts, the old one required it.
+    assert median([3.0, 1.0, 2.0]) == 2.0
 
 
 def test_push_helpers_return_none_for_empty_inputs() -> None:

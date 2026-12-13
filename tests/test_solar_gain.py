@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.qvantum.heating_curve import solar_gain_w_now
 from custom_components.qvantum.numeric import median
 from custom_components.qvantum.solar_gain import (
     DAILY_MAX_B_M2,
@@ -91,7 +92,7 @@ def test_fit_recovers_coefficients() -> None:
     assert model.n_opaque == 200
     assert model.n_solar == 100
     assert model.trust > 0.5
-    assert model.solar_gain_w(500.0) > 0.0
+    assert solar_gain_w_now(model, None, {NOW - NOW % 3600: 500.0}, NOW) > 0.0
 
 
 def test_two_histories_yield_different_models_without_config() -> None:
@@ -118,7 +119,7 @@ def test_hourly_aperture_below_the_t_gate_is_not_applied() -> None:
     assert model.b_m2 / model.b_std_err < SOLAR_MIN_T_STAT
     assert model.trust == 0.0
     assert model.effective_b_m2 == 0.0
-    assert model.solar_gain_w(500.0) == 0.0
+    assert solar_gain_w_now(model, None, {NOW - NOW % 3600: 500.0}, NOW) == 0.0
     assert "term off" in model.notes
     # The opaque pair feeds the load term and must survive the aperture's gate.
     assert model.a_w_per_k == pytest.approx(161.0, abs=4.0)
@@ -135,7 +136,7 @@ def test_hourly_aperture_above_the_t_gate_is_applied_at_its_trust() -> None:
     assert model.trust == pytest.approx(_trust_from_t_stat(t_stat))
     assert model.trust > 0.5
     assert "term off" not in model.notes
-    assert model.solar_gain_w(500.0) > 0.0
+    assert solar_gain_w_now(model, None, {NOW - NOW % 3600: 500.0}, NOW) > 0.0
 
 
 def test_trust_grows_with_more_solar_data() -> None:
@@ -161,7 +162,7 @@ def test_no_solar_signal_gives_no_offset() -> None:
 
     assert model.valid
     assert model.trust < 0.2
-    assert model.solar_gain_w(600.0) < 10.0
+    assert solar_gain_w_now(model, None, {NOW - NOW % 3600: 600.0}, NOW) < 10.0
 
 
 def test_recency_weighting_follows_recent_regime() -> None:
@@ -254,7 +255,7 @@ def test_model_invalid_with_too_few_opaque_rows() -> None:
 
     assert not model.valid
     assert "opaque rows" in model.notes
-    assert model.solar_gain_w(500.0) == 0.0
+    assert solar_gain_w_now(model, None, {NOW - NOW % 3600: 500.0}, NOW) == 0.0
 
 
 def test_model_invalid_with_singular_design() -> None:
@@ -313,9 +314,9 @@ def test_model_invalid_without_solar_rows_still_fits_opaque() -> None:
 def test_solar_gain_clamps_negative_and_invalid() -> None:
     model = fit_solar_model(make_samples(seed=10), now_ts=NOW)
 
-    assert model.solar_gain_w(-50.0) == 0.0
+    assert solar_gain_w_now(model, None, {NOW - NOW % 3600: -50.0}, NOW) == 0.0
     invalid = SolarModel(0, 0, 0, 0, 0, 0, None, 0, 0, valid=False)
-    assert invalid.solar_gain_w(500.0) == 0.0
+    assert solar_gain_w_now(invalid, None, {NOW - NOW % 3600: 500.0}, NOW) == 0.0
 
 
 def test_smooth_ghi_flat_and_spike() -> None:
