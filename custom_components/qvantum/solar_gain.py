@@ -194,13 +194,6 @@ class SolarModel:
         """``b`` shrunk by ``trust``; what actually drives the solar offset."""
         return self.b_m2 * max(0.0, min(1.0, self.trust))
 
-    def solar_gain_w(self, ghi_wm2: float) -> float:
-        """Solar gain in watts at the given (effective) irradiance."""
-        if not self.valid or ghi_wm2 <= 0.0:
-            return 0.0
-        return max(0.0, self.effective_b_m2 * float(ghi_wm2))
-
-
 def build_samples(
     q_by_hour: Mapping[int, float],
     indoor_by_hour: Mapping[int, float],

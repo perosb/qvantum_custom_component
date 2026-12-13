@@ -26,7 +26,6 @@ from custom_components.qvantum.curve_coordinator import (
     TRIM_UPDATE_GAIN,
     CurveSnapshot,
     QvantumCurveCoordinator,
-    _median_sorted,
     _model_from_state,
     _model_to_state,
     assess_readiness,
@@ -3600,9 +3599,14 @@ def test_daylight_builds_phase_and_degrades() -> None:
         assert coordinator._daylight(now) is None
 
 
-def test_median_sorted_odd_and_even() -> None:
-    assert _median_sorted([1.0, 2.0, 3.0]) == 2.0
-    assert _median_sorted([1.0, 2.0, 3.0, 4.0]) == 2.5
+def test_the_shared_median_matches_the_deleted_sorted_helper() -> None:
+    """``numeric.median`` replaces the local sorted-input copy, same values."""
+    from custom_components.qvantum.numeric import median
+
+    assert median([1.0, 2.0, 3.0]) == 2.0
+    assert median([1.0, 2.0, 3.0, 4.0]) == 2.5
+    # Unsorted input: the shared helper sorts, the old one required it.
+    assert median([3.0, 1.0, 2.0]) == 2.0
 
 
 def test_push_helpers_return_none_for_empty_inputs() -> None:
@@ -4811,6 +4815,84 @@ async def test_apply_active_reverts_on_invalid_points() -> None:
     assert client.set_heating_curve_point.await_args_list == []
 
 
+async def test_apply_active_reverts_when_a_write_is_not_applied() -> None:
+    """A transport answer without APPLIED reverts under ``write_not_applied``."""
+    coordinator, client = make_writable_coordinator(
+        points={**BASELINE, "curve_0": 43.0},
+        settings={"curve_type_heating": 1, **BASELINE},
+    )
+    coordinator._mode = "active"
+    client.set_heating_curve_point.return_value = {}
+
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        await coordinator._async_apply_active(
+            make_result({**BASELINE, "curve_0": 43.0})
+        )
+
+    assert not coordinator.active
+    assert coordinator._counters["revert_reasons"]["write_not_applied"] == 1
+    assert client.set_curve_type_heating.await_args_list[-1].args == (
+        "test_device_123",
+        0,
+    )
+
+
+async def test_apply_active_reverts_when_writes_are_disabled() -> None:
+    """An unwritable transport reverts under ``writes_disabled`` and latches."""
+    coordinator, client = make_writable_coordinator(settings={"curve_type_heating": 1})
+    coordinator._mode = "active"
+    client.writable = False
+
+    await coordinator._async_apply_active(make_result())
+
+    assert not coordinator.active
+    assert coordinator._counters["revert_reasons"]["writes_disabled"] == 1
+    # The Auto hand-back could not be written either, so it stays owed.
+    assert coordinator._revert_pending is True
+    assert client.set_heating_curve_point.await_args_list == []
+
+
+async def test_apply_active_reverts_without_a_device_id() -> None:
+    """No pump device id reverts under ``no_device_id`` and latches."""
+    coordinator, client = make_writable_coordinator(settings={"curve_type_heating": 1})
+    coordinator._mode = "active"
+    coordinator._main.device_id = None
+
+    await coordinator._async_apply_active(make_result())
+
+    assert not coordinator.active
+    assert coordinator._counters["revert_reasons"]["no_device_id"] == 1
+    assert coordinator._revert_pending is True
+    assert client.set_heating_curve_point.await_args_list == []
+
+
+async def test_activation_reverts_when_the_readback_cannot_be_verified() -> None:
+    """An unreadable readback after the point writes reverts (``points_unverified``).
+
+    The coordinator never became active, so no revert is *counted* — but the
+    safety path still writes Auto back before the activation fails.
+    """
+    coordinator, client = make_writable_coordinator(settings={"curve_type_heating": 0})
+    payload = client.get_settings.return_value
+    client.get_settings.side_effect = [payload, RuntimeError("readback down")]
+
+    with (
+        patch.object(cc.asyncio, "sleep", AsyncMock()),
+        pytest.raises(HomeAssistantError, match="Could not verify curve points"),
+    ):
+        await coordinator._async_activate()
+
+    assert not coordinator.active
+    assert client.set_heating_curve_point.await_count == len(BASELINE)
+    assert client.set_curve_type_heating.await_args_list[-1].args == (
+        "test_device_123",
+        0,
+    )
+    assert coordinator._counters.get("revert_reasons", {}).get(
+        "points_unverified", 0
+    ) == 0
+
+
 async def test_restore_loads_control_mode() -> None:
     store = FakeStore(
         {"baseline": BASELINE, "mode": "active", "revert_pending": True}
@@ -5671,6 +5753,93 @@ async def test_ready_issue_waits_a_day_and_respects_a_decline() -> None:
         assert coordinator._ready_since_ts is None
 
 
+async def test_ready_streak_survives_a_restart() -> None:
+    """The streak stamp is persisted state, like the decline beside it.
+
+    Without it a restart 20 h into a ready streak reset the clock and the
+    invitation waited another day; a decline answered just before a restart
+    could likewise be lost before the periodic save.
+    """
+
+    class SavingStore(FakeStore):
+        def async_delay_save(self, func, delay):
+            self.saved = func()
+            self.delay_seconds = delay
+
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    coordinator._mode = "shadow"
+    ready = SimpleNamespace(
+        ready=True, blocker=None, median_abs_c=1.0, p95_abs_c=2.0,
+        baseline_learned_hours=100,
+    )
+    start = 1_000_000.0
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ):
+        coordinator._async_sync_ready_issue(ready, start)
+        create_issue.assert_not_called()
+        # The stamp rides in the persisted payload from the first cycle.
+        assert coordinator._state_payload()["ready_since_ts"] == start
+
+        restored, _ = make_writable_coordinator(
+            settings={"curve_type_heating": 1}, live_curve_type=1
+        )
+        restored._mode = "shadow"
+        restored_store = SavingStore(data=coordinator._state_payload())
+        restored._store = restored_store
+        await restored.async_restore()
+        assert restored._ready_since_ts == start
+
+        # 25 h after the *original* streak start the invitation arrives —
+        # the restart did not restart the clock.
+        restored._async_sync_ready_issue(ready, start + 25 * 3600)
+        create_issue.assert_called_once()
+        create_issue.reset_mock()
+
+        # Declining saves immediately (delay 0), so the answer survives a
+        # restart that beats the periodic delayed save.
+        restored.async_decline_ready_issue()
+        assert restored_store.delay_seconds == 0
+        saved = restored_store.saved
+        assert saved["ready_since_ts"] == start
+        assert saved["ready_issue_declined"] is True
+
+        again, _ = make_writable_coordinator(
+            settings={"curve_type_heating": 1}, live_curve_type=1
+        )
+        again._mode = "shadow"
+        again._store = FakeStore(data=saved)
+        await again.async_restore()
+        assert again._ready_since_ts == start
+        assert again._ready_issue_declined is True
+        again._async_sync_ready_issue(ready, start + 48 * 3600)
+        create_issue.assert_not_called()
+
+
+async def test_ready_streak_restore_tolerates_absent_null_and_garbage() -> None:
+    """Absent ≠ null ≠ garbage: only a finite number restores the streak.
+
+    ``True`` is an ``int`` in Python, so the bool check must come first or a
+    stray ``true`` in the store would restore the streak to 1.0 (1970) and
+    ask immediately.
+    """
+    for data, expected in (
+        ({}, 555.0),  # absent: untouched
+        ({"ready_since_ts": None}, None),  # explicit null: cleared
+        ({"ready_since_ts": 123.5}, 123.5),  # a stamp: restored
+        ({"ready_since_ts": True}, 555.0),  # bool: ignored
+        ({"ready_since_ts": "soon"}, 555.0),  # string: ignored
+        ({"ready_since_ts": 10**400}, 555.0),  # huge int: ignored, no OverflowError
+    ):
+        coordinator = make_coordinator(store=FakeStore(data=data))
+        coordinator._ready_since_ts = 555.0
+        await coordinator.async_restore()
+        assert coordinator._ready_since_ts == expected, data
+
+
 async def test_ready_issue_is_not_raised_without_modbus_writes() -> None:
     """Without writes the switch is unavailable, so an invitation is a dead end."""
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
@@ -6120,6 +6289,9 @@ def test_every_persisted_curve_field_reaches_the_dump() -> None:
         # ``null`` after every restart, which was itself the symptom.
         "last_trim_ts": "timestamps",
         "last_baseline_learn_ts": "timestamps",
+        # The ready streak's stamp: persisted with the decline it belongs to,
+        # dumped with the other dated fields.
+        "ready_since_ts": "timestamps",
         "daily_model": "model_daily",
     }
     #: Persisted for the restore path only, never for a reader: the stamp form

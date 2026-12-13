@@ -82,7 +82,7 @@ from .heating_curve import (
     trim_extrapolated_points,
     trim_residuals,
 )
-from .numeric import finite
+from .numeric import finite, median
 from .open_meteo import (
     FORECAST_REUSE_HOURS,
     OpenMeteoError,
@@ -493,13 +493,6 @@ def signal_blocker(
     return None
 
 
-def _median_sorted(values: list[float]) -> float:
-    index = len(values) // 2
-    if len(values) % 2:
-        return values[index]
-    return 0.5 * (values[index - 1] + values[index])
-
-
 def _hourly_series(rows: Mapping[str, Any], entity_id: str) -> dict[int, float]:
     """``{hour_start: mean}`` for one statistic, skipping incomplete rows."""
     return {
@@ -651,8 +644,8 @@ def room_error_summary(
     absolute = sorted(abs(value) for value in signed)
     index = min(len(absolute) - 1, round(0.9 * (len(absolute) - 1)))
     return RoomTracking(
-        median_abs_c=round(_median_sorted(absolute), 2),
-        median_c=round(_median_sorted(signed), 2),
+        median_abs_c=round(median(absolute), 2),
+        median_c=round(median(signed), 2),
         p90_abs_c=round(absolute[index], 2),
         samples=len(values),
     )
@@ -731,8 +724,8 @@ def assess_readiness(
         return CurveReadiness(False, "window", None, None, round(window_hours, 1))
 
     absolute = sorted(abs(value) for value in values)
-    median_abs = _median_sorted(absolute)
-    median_c = _median_sorted(sorted(values))
+    median_abs = median(absolute)
+    median_c = median(values)
     p95_abs = absolute[min(len(absolute) - 1, round(0.95 * (len(absolute) - 1)))]
     max_abs = absolute[-1]
     if median_abs > READY_MEDIAN_MAX_C:
@@ -1239,6 +1232,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
         self._ready_issue_declined = True
         ir.async_delete_issue(self.hass, DOMAIN, self._ready_issue_id())
+        # Save now, not at the next periodic flush: the decline and the
+        # streak stamp beside it are the whole point of the memory, and a
+        # restart inside the delay window would ask again. Tolerate a
+        # harness store without the method (or no store at all).
+        store = getattr(self, "_store", None)
+        if store is not None:
+            try:
+                store.async_delay_save(self._state_payload, 0)
+            except Exception:
+                _LOGGER.debug(
+                    "Failed to persist the ready-issue decline", exc_info=True
+                )
 
     def _async_raise_left_user_defined(self) -> None:
         """Tell the user the pump left User defined; we cannot reassert it.
@@ -1367,6 +1372,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "ready_issue_declined": bool(
                 getattr(self, "_ready_issue_declined", False)
             ),
+            # The streak the decline belongs to: without its stamp a restart
+            # resets the day-long hysteresis even though the decline itself
+            # was persisted, and a renewed streak could ask again.
+            "ready_since_ts": getattr(self, "_ready_since_ts", None),
             "trim_evidence": dict(self._trim_evidence),
             "trim_residual": dict(getattr(self, "_trim_residual", None) or {}),
             "trim_residual_ts": getattr(self, "_trim_residual_ts", None),
@@ -1546,6 +1555,24 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 if key in CURVE_KEYS and clamped is not None:
                     self._trims[key] = clamped
         self._ready_issue_declined = bool(data.get("ready_issue_declined", False))
+        if "ready_since_ts" in data:
+            # Absent (a state written before the stamp was persisted) leaves
+            # the streak untouched; an explicit null clears it; a finite
+            # number restores it. Anything else is store garbage and is
+            # ignored — in particular bool, which ``isinstance(..., int)``
+            # would otherwise read as the 1970 epoch and ask immediately.
+            ready_since = data.get("ready_since_ts")
+            if ready_since is None:
+                self._ready_since_ts = None
+            elif isinstance(ready_since, (int, float)) and not isinstance(
+                ready_since, bool
+            ):
+                # ``finite`` rather than ``float()`` + ``isfinite``: a huge
+                # hand-edited int (10**400) raises OverflowError in float()
+                # and would fail the whole restore — and with it setup.
+                stamp = finite(ready_since)
+                if stamp is not None:
+                    self._ready_since_ts = stamp
         cap_since = data.get("trim_cap_since")
         if isinstance(cap_since, dict):
             if not isinstance(getattr(self, "_trim_cap_since", None), dict):

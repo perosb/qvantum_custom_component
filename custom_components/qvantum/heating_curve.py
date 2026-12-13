@@ -1219,26 +1219,6 @@ def measured_age_hours(
     return max(0.0, (now - stamped) / 3600.0)
 
 
-def _solve_normal_equations(
-    matrix: Sequence[Sequence[float]], vector: Sequence[float]
-) -> list[float] | None:
-    """Solve ``matrix · beta = vector`` by Gauss-Jordan, or ``None`` if singular."""
-    size = len(matrix)
-    rows = [list(matrix[i]) + [vector[i]] for i in range(size)]
-    for column in range(size):
-        pivot = max(range(column, size), key=lambda r: abs(rows[r][column]))
-        if abs(rows[pivot][column]) < 1e-12:
-            return None
-        rows[column], rows[pivot] = rows[pivot], rows[column]
-        for other in range(size):
-            if other == column:
-                continue
-            factor = rows[other][column] / rows[column][column]
-            for k in range(column, size + 1):
-                rows[other][k] -= factor * rows[column][k]
-    return [rows[i][size] / rows[i][i] for i in range(size)]
-
-
 def room_gain_from_active_hours(
     observations: Sequence[tuple[float, float, float]],
     *,
@@ -1393,11 +1373,19 @@ def room_gain_from_active_hours(
             for i in range(n_columns)
         ]
         vector = [sum(a * y for a, y in zip(columns[i], ys, strict=True)) for i in range(n_columns)]
-        beta = _solve_normal_equations(matrix, vector)
-        if beta is None:
+        # One elimination for both the solution and its standard error: the
+        # old pair ran two eliminations with two different singularity
+        # criteria (absolute pivot vs scale-relative), so a design could
+        # solve in one and be refused by its own inverse in the other.
+        inverse = invert_square(matrix)
+        if inverse is None:
             # The columns move together inside the buckets, so no slope is
             # separable from the others.
             return None
+        beta = [
+            sum(inverse[i][j] * vector[j] for j in range(n_columns))
+            for i in range(n_columns)
+        ]
         slope = beta[0]
         nuisance = beta[1] if n_columns > 1 and columns[1] is zs else None
         drift = beta[-1] if timed and columns[-1] is ts else None
@@ -1409,7 +1397,6 @@ def room_gain_from_active_hours(
             1, len(xs) - n_buckets - n_columns
         )
         # Standard error of the first coefficient from the inverse's corner.
-        inverse = invert_square(matrix)
         se = (
             math.sqrt(variance * inverse[0][0])
             if inverse is not None and inverse[0][0] > 0.0
@@ -2078,6 +2065,14 @@ def compute_curve(
     ``max_supply_c`` are the pump's effective supply limits, applied instead
     of the register range when known.
     """
+    # The three caller-supplied terms enter the shared total below, where
+    # ``_clamp`` would map a NaN to the maximum raise. A non-finite term is
+    # not measured: it reads as 0.0, like every other term's guard. (Hardening:
+    # the coordinator passes finite values today, but the boundary must not
+    # depend on every caller remembering.)
+    cop_c, precharge_c, room_integral_c = (
+        finite(value) or 0.0 for value in (cop_c, precharge_c, room_integral_c)
+    )
     points = normalize_baseline(baseline)
     now_hour = now_ts - (now_ts % 3600)
     forecast_now = forecast_temperature.get(now_hour)
