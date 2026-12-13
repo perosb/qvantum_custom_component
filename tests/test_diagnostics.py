@@ -947,7 +947,10 @@ async def test_efficiency_diagnostics_carry_the_fits_own_inputs(hass):
             efficiency_health_grade="D",
             efficiency_health_components={"scop": 0.36},
             updated_at="2026-11-16T16:00:00+00:00",
-        )
+        ),
+        _curve=object(),
+        solar_model=SimpleNamespace(b_m2=0.5, trust=0.9, valid=True),
+        solar_daily=SimpleNamespace(b_m2=1.9, trust=0.7, valid=True, n_days=25),
     )
     runtime = _runtime(_coordinator(), efficiency=efficiency)
 
@@ -961,6 +964,12 @@ async def test_efficiency_diagnostics_carry_the_fits_own_inputs(hass):
     assert block["building_fit_rows"] == 3
     assert block["building_indoor_key"] is None
     assert block["efficiency_health_components"] == {"scop": 0.36}
+    # The solar models are the curve coordinator's, and the dump says so
+    # instead of leaving a second, divergent fit invisible.
+    assert block["solar_source"] == "curve"
+    assert block["solar_b_m2"] == 0.5
+    assert block["daily_solar_b_m2"] == 1.9
+    assert block["daily_solar_n_days"] == 25
     json.dumps(result)
 
 

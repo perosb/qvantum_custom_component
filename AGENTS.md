@@ -888,8 +888,8 @@ The rules that must not drift:
   restored, so the outage is never booked): a restart resumes it instead of
   blanking the sensor for the gate's length.
 - A cadence that guards work **applied** to the curve is **persisted with the
-  state it gates** (`last_trim_ts`, `last_baseline_learn_ts`, the efficiency
-  coordinator's solar-fit stamp): in memory it turns "once a day" into "once per
+  state it gates** (`last_trim_ts`, `last_baseline_learn_ts`, the curve
+  coordinator's `calibrated_ts`): in memory it turns "once a day" into "once per
   boot", which is how every restart took an extra trim step — one residual
   applied twice, halving the damping (#616). The restore falls back to
   `trim_residual_ts` only when the key is **absent**; a persisted `None` is a

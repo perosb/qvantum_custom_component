@@ -61,7 +61,6 @@ from .open_meteo import (
     OpenMeteoError,
     WeatherForecast,
     fetch_forecast,
-    fetch_weather_history,
 )
 from .plant_analytics import (
     cycling_counter_stalled,
@@ -73,11 +72,7 @@ from .plant_analytics import (
 from .solar_gain import (
     SolarDailyModel,
     SolarModel,
-    aggregate_days,
-    build_samples,
     effective_solar_model,
-    fit_daily_solar_model,
-    fit_solar_model,
     smooth_ghi,
 )
 from .statistics import (
@@ -165,13 +160,6 @@ DHW_IDLE_FLOW_LPM = 0.1
 DHW_TEMP_NOISE_K = 0.2
 #: Forecast hours fetched from Open-Meteo for the solar exposure.
 SOLAR_FORECAST_FUTURE_HOURS = 12
-#: Days of hourly history behind the solar-gain fit; mirrors the curve
-#: coordinator's calibration window and minimum sample count so both models
-#: are identified the same way.
-SOLAR_FIT_WINDOW_DAYS = 60
-MIN_SOLAR_FIT_SAMPLES = 72
-#: A solar fit is refreshed at most this often (the archive changes daily).
-SOLAR_FIT_REFRESH_HOURS = 24.0
 
 
 @dataclass(frozen=True)
@@ -392,9 +380,13 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         hass: HomeAssistant,
         config_entry: ConfigEntry,
         main_coordinator: Any,
+        curve_coordinator: Any = None,
     ) -> None:
         self.config_entry = config_entry
         self._main = main_coordinator
+        # The solar identification is owned by the curve coordinator (one
+        # fit, one persistence); this coordinator only reads its models.
+        self._curve = curve_coordinator
         # DHW standing-loss window state (see _update_dhw_standing_loss).
         self._dhw_idle_start: tuple[float, float] | None = None
         self._dhw_idle_last: tuple[float, float] | None = None
@@ -419,12 +411,9 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             if isinstance(getattr(getattr(hass, "config", None), "config_dir", None), str)
             else None
         )
-        # Solar state: the session is created lazily, the model is fitted by
-        # this coordinator so the gain works without the Modbus-only curve one.
+        # Solar forecast session, created lazily; the models themselves are
+        # read from the curve coordinator (see the ``solar_*`` properties).
         self._session: Any = None
-        self._solar_model: SolarModel | None = None
-        self._solar_daily: SolarDailyModel | None = None
-        self._last_solar_fit_ts: float | None = None
         # Last good forecast and its fetch time, kept across a failed refetch.
         self._solar_forecast: WeatherForecast | None = None
         self._solar_forecast_ts: float | None = None
@@ -445,12 +434,14 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
     @property
     def solar_daily(self) -> SolarDailyModel | None:
         """Day-block solar identification (what the gain uses when valid)."""
-        return self._solar_daily
+        curve = getattr(self, "_curve", None)
+        return getattr(curve, "daily_model", None) if curve is not None else None
 
     @property
     def solar_model(self) -> SolarModel | None:
         """Heating-hour solar identification (the gain's fallback)."""
-        return self._solar_model
+        curve = getattr(self, "_curve", None)
+        return getattr(curve, "model", None) if curve is not None else None
 
     @property
     def session(self) -> Any:
@@ -465,18 +456,15 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         values = data.get("values")
         return values if isinstance(values, dict) else {}
 
-    async def _async_solar(
-        self,
-        mean_series: Mapping[str, list[tuple[int, float]]],
-        now_ts: float,
-    ) -> SolarSnapshot:
+    async def _async_solar(self, now_ts: float) -> SolarSnapshot:
         """Current smoothed irradiance, its forecast peak, and modelled gain.
 
         GHI comes from Open-Meteo and needs no hardware, so it is available to
-        every user with a location. The gain needs a fitted ``SolarModel``;
-        this coordinator fits and owns its own so the figure works in cloud
-        mode, where the adaptive-curve coordinator does not exist. Missing
-        location or forecast simply yields ``None`` values.
+        every user with a location. The gain reads the curve coordinator's
+        identified models — the same fit, persistence and gates the solar
+        term itself uses, on every transport — so the published figure and
+        the applied offset cannot drift apart. Missing location, forecast or
+        identified model simply yields ``None`` values.
         """
         config = getattr(self.hass, "config", None)
         latitude = finite(getattr(config, "latitude", None))
@@ -496,13 +484,12 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                 peak_ts, ghi_peak = max(future, key=lambda item: item[1])
                 peak_in_hours = (peak_ts - now_ts) / 3600.0
 
-        await self._async_refresh_solar_model(mean_series, now_ts, latitude, longitude)
         gain = None
         if ghi_now is not None:
             # Same policy as the curve's solar term: the day-block aperture
             # wins when it passed its gates, the hourly one is the fallback.
             # No identified aperture means "unknown", not "zero watts".
-            aperture, _ = effective_solar_model(self._solar_model, self._solar_daily)
+            aperture, _ = effective_solar_model(self.solar_model, self.solar_daily)
             if aperture > 0.0:
                 gain = max(0.0, aperture * ghi_now)
         return SolarSnapshot(
@@ -546,93 +533,6 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             return False
         return self._solar_forecast.covers(now_ts)
 
-    async def _async_refresh_solar_model(
-        self,
-        mean_series: Mapping[str, list[tuple[int, float]]],
-        now_ts: float,
-        latitude: float,
-        longitude: float,
-    ) -> None:
-        """Fit or refresh the solar-gain model from recorder series + GHI.
-
-        Throttled: a failed or skipped attempt still records its timestamp so
-        a fresh install does not re-fetch 60 days of archive every 30 minutes.
-        """
-        if (
-            self._last_solar_fit_ts is not None
-            and now_ts - self._last_solar_fit_ts < SOLAR_FIT_REFRESH_HOURS * 3600.0
-        ):
-            return
-        self._last_solar_fit_ts = now_ts
-        # Persist the stamp with the fit: the throttle is a cadence, and one
-        # that lives only in memory re-fetches 60 days of archive on every
-        # boot. The save is the same delayed store the standing loss uses.
-        self._schedule_save()
-
-        power = dict(mean_series.get("heatingpower", []))
-        outdoor = dict(mean_series.get("bt1", []))
-        indoor_key = pick_indoor_metric_key(
-            {key: key for key in mean_series},
-            self._main_values(),
-            mean_series,
-            min_rows=MIN_SOLAR_FIT_SAMPLES,
-        )
-        indoor = dict(mean_series.get(indoor_key, [])) if indoor_key else {}
-        if not power or not outdoor or not indoor:
-            return
-
-        try:
-            today = dt_util.utcnow().date()
-            history = await fetch_weather_history(
-                self.session,
-                latitude,
-                longitude,
-                today - timedelta(days=SOLAR_FIT_WINDOW_DAYS),
-                today,
-            )
-            ghi_history = history.ghi_by_hour
-        except OpenMeteoError as err:
-            _LOGGER.debug("Solar history unavailable: %s", err)
-            return
-
-        # Day-block identification first: unlike the heating-hour fit below it
-        # keeps the sunny idle hours (q = 0) the pump's room term created, so
-        # it is the one that can see a positive aperture at all.
-        self._solar_daily = fit_daily_solar_model(
-            aggregate_days(power, indoor, outdoor, ghi_history, history.wind_by_hour)
-        )
-
-        samples = build_samples(power, indoor, outdoor, ghi_history)
-        if len(samples) < MIN_SOLAR_FIT_SAMPLES:
-            _LOGGER.debug(
-                "Solar fit skipped: %s samples < %s",
-                len(samples),
-                MIN_SOLAR_FIT_SAMPLES,
-            )
-            return
-        model = fit_solar_model(samples, now_ts=int(now_ts))
-        if not model.valid:
-            _LOGGER.debug("Solar fit rejected: %s", model.notes)
-            return
-        self._solar_model = model
-        _LOGGER.info(
-            "Efficiency solar model fitted: a=%.1f W/K b=%.3f m² trust=%.2f",
-            model.a_w_per_k,
-            model.b_m2,
-            model.trust,
-        )
-        daily = self._solar_daily
-        if daily is not None:
-            _LOGGER.info(
-                "Efficiency daily solar model: b=%.3f m² trust=%.2f valid=%s "
-                "(%s days, %s)",
-                daily.b_m2,
-                daily.trust,
-                daily.valid,
-                daily.n_days,
-                daily.notes,
-            )
-
     async def _async_update_data(self) -> EfficiencySnapshot:
         """Never fail: degrade to the last good snapshot on any error."""
         try:
@@ -664,7 +564,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         ) = self._dhw_heat_meter_metrics(now_ts)
         keys = {**counters, **building, **cycling, **operating}
         if not keys:
-            solar = await self._async_solar({}, now_ts)
+            solar = await self._async_solar(now_ts)
             return EfficiencySnapshot(
                 dhw_standing_loss=dhw_standing_loss,
                 dhw_standing_loss_w_per_k=self._standing_loss_w_per_k(),
@@ -877,7 +777,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         duty = None
         if run_coverage_days * 24.0 >= MIN_DUTY_CYCLE_HOURS:
             duty = duty_cycle(run_hours_delta, run_coverage_days * 24.0)
-        solar = await self._async_solar(mean_series, now_ts)
+        solar = await self._async_solar(now_ts)
         health = health_grade(
             {
                 # A pair the identity check calls impossible is withheld from
@@ -1221,9 +1121,8 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         window happened to have, which cannot be converted — the old key is
         deliberately ignored rather than reinterpreted as a coefficient.
 
-        The solar-fit stamp rides in the same file: the fit is throttled to once
-        a day and the archive read is the expensive half, so a stamp that reset
-        on every boot refetched 60 days per restart.
+        A ``solar_fit_ts`` key from before the fit moved to the curve
+        coordinator is simply not read here any more.
         """
         store = getattr(self, "_store", None)
         if store is None:
@@ -1247,11 +1146,6 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         hours = finite(data.get("dhw_standing_hours"))
         if hours is not None and hours >= 0.0:
             self._dhw_standing_hours = float(hours)
-        # The solar-fit throttle: without it every restart re-reads the 60-day
-        # archive and refits, which the cadence exists to prevent.
-        solar_fit_ts = finite(data.get("solar_fit_ts"))
-        if solar_fit_ts is not None:
-            self._last_solar_fit_ts = solar_fit_ts
 
     def _schedule_save(self) -> None:
         """Persist the coordinator state after a short delay (one save per burst)."""
@@ -1265,7 +1159,6 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
                     "dhw_standing_window": self._dhw_standing_window,
                     "dhw_standing_episodes": self._dhw_standing_episodes,
                     "dhw_standing_hours": self._dhw_standing_hours,
-                    "solar_fit_ts": self._last_solar_fit_ts,
                 },
                 60,
             )

@@ -873,9 +873,14 @@ there in the same PR.
 The dump carries an `efficiency` block beside `curve`: a **fixed list** of the
 snapshot's headline figures — not every attribute, so a field absent from this
 list is absent rather than null — plus two inputs of its own:
-`building_fit_rows` and `building_indoor_key`, and the four figures the export
+`building_fit_rows` and `building_indoor_key`, the four figures the export
 *derives* rather than stores: `eta_s_percent` / `eu_class` and their `_90d`
-twins. The derivation is `plant_analytics.eu_label`, called by the sensor
+twins, the health-grade components, and the solar models the gain figure
+reads — `solar_source` (`curve`) with `solar_b_m2` / `solar_trust` /
+`solar_valid` (hourly) and `daily_solar_b_m2` / `daily_solar_trust` /
+`daily_solar_valid` / `daily_solar_n_days` (day-block), all `null` when no
+model is identified. The models are the curve coordinator's; the block names
+their source so a dump cannot be read as a second, divergent fit. The derivation is `plant_analytics.eu_label`, called by the sensor
 attributes, the summary export and the dump, so a report can answer "why is my
 class A+?" instead of pointing at a figure it cannot see. `tests/test_diagnostics.py`
 pins the parity: every key in `summary.FITTED_EFFICIENCY_KEYS` must appear in the

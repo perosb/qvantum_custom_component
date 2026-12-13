@@ -3227,10 +3227,12 @@ class TestQvantumSolarDailyModelSensor:
 
     def test_gain_sensor_reports_the_day_block_source(self, mock_device):
         coordinator = _efficiency_coordinator(EfficiencySnapshot(solar_gain_now_w=300.0))
-        coordinator._solar_daily = SimpleNamespace(
-            a_w_per_k=152.0, b_m2=1.9, trust=0.7, n_days=25, valid=True
+        coordinator._curve = SimpleNamespace(
+            daily_model=SimpleNamespace(
+                a_w_per_k=152.0, b_m2=1.9, trust=0.7, n_days=25, valid=True
+            ),
+            model=None,
         )
-        coordinator._solar_model = None
         entity = QvantumSolarGainSensor(coordinator, "solar_gain_now_w", mock_device)
 
         assert entity.native_value == 300.0
@@ -3242,9 +3244,9 @@ class TestQvantumSolarDailyModelSensor:
 
     def test_gain_sensor_falls_back_to_the_hourly_fit(self, mock_device):
         coordinator = _efficiency_coordinator(EfficiencySnapshot(solar_gain_now_w=12.0))
-        coordinator._solar_daily = SimpleNamespace(valid=False)
-        coordinator._solar_model = SimpleNamespace(
-            a_w_per_k=161.0, b_m2=0.1, trust=0.25
+        coordinator._curve = SimpleNamespace(
+            daily_model=SimpleNamespace(valid=False),
+            model=SimpleNamespace(a_w_per_k=161.0, b_m2=0.1, trust=0.25),
         )
         entity = QvantumSolarGainSensor(coordinator, "solar_gain_now_w", mock_device)
 
@@ -3254,8 +3256,7 @@ class TestQvantumSolarDailyModelSensor:
 
     def test_gain_sensor_without_any_model(self, mock_device):
         coordinator = _efficiency_coordinator(EfficiencySnapshot())
-        coordinator._solar_daily = None
-        coordinator._solar_model = None
+        coordinator._curve = None
         entity = QvantumSolarGainSensor(coordinator, "solar_gain_now_w", mock_device)
 
         attributes = entity.extra_state_attributes

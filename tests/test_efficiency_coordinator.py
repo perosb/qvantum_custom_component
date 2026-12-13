@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import math
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -18,9 +18,8 @@ from custom_components.qvantum.efficiency_coordinator import (
 from custom_components.qvantum.open_meteo import (
     HourlyWeather,
     WeatherForecast,
-    WeatherHistory,
 )
-from custom_components.qvantum.solar_gain import SolarDailyModel, SolarModel
+from custom_components.qvantum.solar_gain import SolarDailyModel
 from custom_components.qvantum.statistics import counter_points
 
 
@@ -40,9 +39,7 @@ def make_coordinator() -> QvantumEfficiencyCoordinator:
     # Mirrors QvantumEfficiencyCoordinator.__init__ state that the tests
     # bypass by constructing via __new__.
     coordinator._session = MagicMock()
-    coordinator._solar_model = None
-    coordinator._solar_daily = None
-    coordinator._last_solar_fit_ts = None
+    coordinator._curve = None
     coordinator._solar_forecast = None
     coordinator._solar_forecast_ts = None
     coordinator._dhw_idle_start = None
@@ -1048,89 +1045,64 @@ class TestSolar:
 
         assert stale.solar_ghi_now is None
 
-    async def test_solar_gain_uses_fitted_model(self):
+    async def test_solar_gain_reads_the_curve_coordinators_daily_model(self):
+        """One fit, one owner: the gain reads the curve coordinator's model.
+
+        The curve stub carries a valid day-block model (b 1.9, trust 0.7 →
+        effective 1.33 m²) and the forecast mock gives GHI 300 W/m². No
+        history fetch or fit exists in this coordinator any more, so nothing
+        else is mocked: before the change this called the coordinator's own
+        fit and found no identified aperture.
+        """
         coordinator = make_coordinator()
         coordinator.hass.config.latitude = 59.3
         coordinator.hass.config.longitude = 18.1
-        fixed = self._fixed_now()
-        now_ts = int(fixed.timestamp())
-        series = TestBuildingMetrics._series(now_ts=now_ts)
-        rows = {
-            "sensor.heatingenergy": series["sensor.heatingenergy"],
-            "sensor.bt1": series["sensor.bt1"],
-            "sensor.bt2": series["sensor.bt2"],
-            "sensor.heatingpower": series["sensor.heatingpower"],
-        }
-        ghi_history = {row["start"]: 100.0 for row in series["sensor.bt1"]}
-        model = SolarModel(
-            a_w_per_k=100.0,
-            b_m2=0.5,
-            c_w=0.0,
-            trust=1.0,
-            r2_opaque=0.9,
-            r2_solar=0.9,
-            b_std_err=None,
-            n_opaque=100,
-            n_solar=100,
-            valid=True,
+        coordinator._curve = SimpleNamespace(
+            daily_model=SolarDailyModel(
+                a_w_per_k=152.0,
+                b_m2=1.9,
+                c_w=-600.0,
+                trust=0.7,
+                r2=0.92,
+                n_days=25,
+                valid=True,
+            ),
+            model=None,
         )
-
-        def fake_resolve(hass, device_id, keys):
-            if tuple(keys) == ec.BUILDING_KEYS:
-                return {
-                    "heatingpower": "sensor.heatingpower",
-                    "bt1": "sensor.bt1",
-                    "bt2": "sensor.bt2",
-                }
-            return {}
-
-        with (
-            patch.object(ec.dt_util, "utcnow", return_value=fixed),
-            patch.object(ec, "resolve_statistic_entity_ids", fake_resolve),
-            patch.object(
-                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+        now_ts = 1_760_000_400.0
+        with patch.object(
+            ec,
+            "fetch_forecast",
+            AsyncMock(
+                return_value=WeatherForecast(
+                    points=(HourlyWeather(int(now_ts), 5.0, 300.0),)
+                )
             ),
-            patch.object(
-                ec,
-                "fetch_forecast",
-                AsyncMock(
-                    return_value=WeatherForecast(
-                        points=(HourlyWeather(now_ts, 5.0, 300.0),)
-                    )
-                ),
-            ),
-            patch.object(ec, "fetch_weather_history", AsyncMock(return_value=WeatherHistory(ghi_history, {}))),
-            patch.object(ec, "fit_solar_model", MagicMock(return_value=model)) as fit,
         ):
-            snapshot = await coordinator._async_compute_snapshot()
+            snapshot = await coordinator._async_solar(now_ts)
 
-        assert fit.called
-        assert snapshot.solar_gain_now_w is not None
-        assert snapshot.solar_gain_now_w > 0.0
+        assert snapshot.gain_w == pytest.approx(1.9 * 0.7 * 300.0)
+        assert not hasattr(coordinator, "_async_refresh_solar_model")
 
-    async def test_model_fit_is_throttled(self):
+    async def test_solar_gain_without_a_curve_coordinator_is_unknown_not_zero(self):
+        """No curve coordinator (test harness): GHI publishes, gain stays None."""
         coordinator = make_coordinator()
-        coordinator._solar_model = SolarModel(
-            a_w_per_k=1.0,
-            b_m2=1.0,
-            c_w=0.0,
-            trust=1.0,
-            r2_opaque=0.0,
-            r2_solar=0.0,
-            b_std_err=None,
-            n_opaque=0,
-            n_solar=0,
-            valid=True,
-        )
-        coordinator._last_solar_fit_ts = 1_000_000.0
-        with patch.object(ec, "fetch_weather_history", AsyncMock()) as history:
-            await coordinator._async_refresh_solar_model(
-                {}, 1_000_000.0 + 60.0, 59.3, 18.1
-            )
+        coordinator.hass.config.latitude = 59.3
+        coordinator.hass.config.longitude = 18.1
+        now_ts = 1_760_000_400.0
+        with patch.object(
+            ec,
+            "fetch_forecast",
+            AsyncMock(
+                return_value=WeatherForecast(
+                    points=(HourlyWeather(int(now_ts), 5.0, 300.0),)
+                )
+            ),
+        ):
+            snapshot = await coordinator._async_solar(now_ts)
 
-        history.assert_not_awaited()
-
-
+        assert snapshot.gain_w is None
+        assert snapshot.ghi_now is not None
 class TestDhwStandingLoss:
     @staticmethod
     def _values(coordinator, **values):
@@ -1465,8 +1437,9 @@ class TestSolarDaily:
 
     def test_daily_model_drives_the_gain(self):
         coordinator = make_coordinator()
-        coordinator._solar_daily = self._daily_model()
-        coordinator._solar_model = None
+        coordinator._curve = SimpleNamespace(
+            daily_model=self._daily_model(), model=None
+        )
 
         aperture, loss = ec.effective_solar_model(
             coordinator.solar_model, coordinator.solar_daily
@@ -1474,51 +1447,6 @@ class TestSolarDaily:
 
         assert aperture == pytest.approx(1.9 * 0.7)
         assert loss == pytest.approx(152.0)
-
-    async def test_refresh_fits_the_day_block_model(self):
-        """The day-block fit must actually see the series it is given."""
-        coordinator = make_coordinator()
-        fixed = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
-        now_ts = int(fixed.timestamp())
-        days = 30
-        mean_series: dict[str, list[tuple[int, float]]] = {
-            "heatingpower": [],
-            "bt1": [],
-            "bt2": [],
-        }
-        ghi_history: dict[int, float] = {}
-        for index in range(days * 24):
-            ts = now_ts - (days * 24 - 1 - index) * 3600
-            ts -= ts % 3600
-            day = index // 24
-            outdoor = 12.0 + 0.4 * (day % 5)
-            hour = (ts // 3600) % 24
-            ghi = (
-                (300.0 + 90.0 * (day % 11)) * math.sin(math.pi * hour / 24.0)
-                if 6 <= hour < 18
-                else 0.0
-            )
-            ghi_history[ts] = ghi
-            mean_series["bt1"].append((ts, outdoor))
-            mean_series["bt2"].append((ts, 21.0))
-            mean_series["heatingpower"].append(
-                (ts, max(0.0, 152.0 * (21.0 - outdoor) - 600.0 - 1.9 * ghi))
-            )
-
-        with patch.object(
-            ec, "fetch_weather_history", AsyncMock(return_value=WeatherHistory(ghi_history, {}))
-        ):
-            await coordinator._async_refresh_solar_model(
-                mean_series, now_ts, 59.3, 18.1
-            )
-
-        daily = coordinator.solar_daily
-        assert daily is not None
-        assert daily.valid
-        assert daily.n_days >= 20
-        assert daily.b_m2 > 0.0
-        assert daily.notes.startswith("days=")
-
 
 class TestDhwStandingLossPersistence:
     """The EMA survives a restart; the open window deliberately does not."""
@@ -1565,23 +1493,32 @@ class TestDhwStandingLossPersistence:
         assert store.saved[-1]["dhw_standing_hours"] == pytest.approx(31.5)
 
     @pytest.mark.asyncio
-    async def test_the_solar_fit_cadence_survives_a_restart(self):
-        """One refit per day, not one per boot: the archive read is 60 days."""
+    @pytest.mark.asyncio
+    async def test_a_legacy_solar_fit_stamp_is_ignored_and_not_rewritten(self):
+        """The curve coordinator owns the fit now; its stamp dies with the old fit.
+
+        A store written by the previous version still carries
+        ``solar_fit_ts``: restore must ignore it (no attribute, no throttle to
+        resurrect) and the next save must not write it back, while the DHW
+        fields in the same file keep round-tripping.
+        """
         coordinator = make_coordinator()
-        store = self._Store({"solar_fit_ts": 1_700_000_000.0})
+        store = self._Store(
+            {
+                "solar_fit_ts": 1_700_000_000.0,
+                "dhw_standing_loss_per_k": 0.0625,
+            }
+        )
         coordinator._store = store
 
         await coordinator.async_restore()
-        assert coordinator._last_solar_fit_ts == 1_700_000_000.0
 
-        # The gate reads the restored stamp and does not refit, which is what
-        # the schedule below would have stamped.
-        await coordinator._async_refresh_solar_model({}, 1_700_000_600.0, 59.3, 18.1)
-        assert coordinator._last_solar_fit_ts == 1_700_000_000.0
+        assert getattr(coordinator, "_last_solar_fit_ts", None) is None
+        assert coordinator._dhw_standing_loss_per_k == pytest.approx(0.0625)
 
-        coordinator._last_solar_fit_ts = 1_700_000_600.0
         coordinator._schedule_save()
-        assert store.saved[-1]["solar_fit_ts"] == 1_700_000_600.0
+        assert "solar_fit_ts" not in store.saved[-1]
+        assert store.saved[-1]["dhw_standing_loss_per_k"] == pytest.approx(0.0625)
 
     @pytest.mark.asyncio
     async def test_a_coefficient_from_before_the_counters_has_no_evidence(self):

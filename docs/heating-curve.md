@@ -1425,11 +1425,16 @@ models in that sample, not one.
 
 When the day-block model is valid it is the one the term uses (its `b` and its
 `a` are converted with each other); the hourly fit remains as the fallback and
-still feeds the load term's demand estimate — but only when its stage-1
+still feeds the load term's demand estimate, but only when its stage-1
 (opaque-hours) fit explains at least 30 % of the weighted variance
 (`r2_opaque ≥ SOLAR_MIN_R2_OPAQUE`). Below that, its `a`/`c` do not define
 expected demand (measured live: `a` 23.6 W/K against the building's 84 at
-`r2_opaque` 0.032) and the load term stays at 0. The 0.3 is a named heuristic:
+`r2_opaque` 0.032) and the load term stays at 0. (The `r2_opaque` gate
+belongs to the load term alone: the solar gain itself never reads it.) The
+efficiency coordinator reads these same two models for its solar-gain sensor
+(`efficiency.solar_source` in diagnostics says so) — it fits nothing of its
+own, so the published gain and the applied offset cannot diverge. The 0.3 is
+a named heuristic:
 `r2_opaque` is not exported, so the pool cannot check it yet. The hourly fit
 itself is replaced on every calibration that runs, valid or not — an invalid
 fit switches its consumers off rather than preserving an older aperture
