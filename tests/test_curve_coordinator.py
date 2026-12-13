@@ -5753,6 +5753,92 @@ async def test_ready_issue_waits_a_day_and_respects_a_decline() -> None:
         assert coordinator._ready_since_ts is None
 
 
+async def test_ready_streak_survives_a_restart() -> None:
+    """The streak stamp is persisted state, like the decline beside it.
+
+    Without it a restart 20 h into a ready streak reset the clock and the
+    invitation waited another day; a decline answered just before a restart
+    could likewise be lost before the periodic save.
+    """
+
+    class SavingStore(FakeStore):
+        def async_delay_save(self, func, delay):
+            self.saved = func()
+            self.delay_seconds = delay
+
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    coordinator._mode = "shadow"
+    ready = SimpleNamespace(
+        ready=True, blocker=None, median_abs_c=1.0, p95_abs_c=2.0,
+        baseline_learned_hours=100,
+    )
+    start = 1_000_000.0
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ):
+        coordinator._async_sync_ready_issue(ready, start)
+        create_issue.assert_not_called()
+        # The stamp rides in the persisted payload from the first cycle.
+        assert coordinator._state_payload()["ready_since_ts"] == start
+
+        restored, _ = make_writable_coordinator(
+            settings={"curve_type_heating": 1}, live_curve_type=1
+        )
+        restored._mode = "shadow"
+        restored_store = SavingStore(data=coordinator._state_payload())
+        restored._store = restored_store
+        await restored.async_restore()
+        assert restored._ready_since_ts == start
+
+        # 25 h after the *original* streak start the invitation arrives —
+        # the restart did not restart the clock.
+        restored._async_sync_ready_issue(ready, start + 25 * 3600)
+        create_issue.assert_called_once()
+        create_issue.reset_mock()
+
+        # Declining saves immediately (delay 0), so the answer survives a
+        # restart that beats the periodic delayed save.
+        restored.async_decline_ready_issue()
+        assert restored_store.delay_seconds == 0
+        saved = restored_store.saved
+        assert saved["ready_since_ts"] == start
+        assert saved["ready_issue_declined"] is True
+
+        again, _ = make_writable_coordinator(
+            settings={"curve_type_heating": 1}, live_curve_type=1
+        )
+        again._mode = "shadow"
+        again._store = FakeStore(data=saved)
+        await again.async_restore()
+        assert again._ready_since_ts == start
+        assert again._ready_issue_declined is True
+        again._async_sync_ready_issue(ready, start + 48 * 3600)
+        create_issue.assert_not_called()
+
+
+async def test_ready_streak_restore_tolerates_absent_null_and_garbage() -> None:
+    """Absent ≠ null ≠ garbage: only a finite number restores the streak.
+
+    ``True`` is an ``int`` in Python, so the bool check must come first or a
+    stray ``true`` in the store would restore the streak to 1.0 (1970) and
+    ask immediately.
+    """
+    for data, expected in (
+        ({}, 555.0),  # absent: untouched
+        ({"ready_since_ts": None}, None),  # explicit null: cleared
+        ({"ready_since_ts": 123.5}, 123.5),  # a stamp: restored
+        ({"ready_since_ts": True}, 555.0),  # bool: ignored
+        ({"ready_since_ts": "soon"}, 555.0),  # string: ignored
+    ):
+        coordinator = make_coordinator(store=FakeStore(data=data))
+        coordinator._ready_since_ts = 555.0
+        await coordinator.async_restore()
+        assert coordinator._ready_since_ts == expected, data
+
+
 async def test_ready_issue_is_not_raised_without_modbus_writes() -> None:
     """Without writes the switch is unavailable, so an invitation is a dead end."""
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
@@ -6202,6 +6288,9 @@ def test_every_persisted_curve_field_reaches_the_dump() -> None:
         # ``null`` after every restart, which was itself the symptom.
         "last_trim_ts": "timestamps",
         "last_baseline_learn_ts": "timestamps",
+        # The ready streak's stamp: persisted with the decline it belongs to,
+        # dumped with the other dated fields.
+        "ready_since_ts": "timestamps",
         "daily_model": "model_daily",
     }
     #: Persisted for the restore path only, never for a reader: the stamp form

@@ -75,6 +75,7 @@ _CURVE_TIMESTAMP_FIELDS = (
     "_last_trim_ts",
     "_trim_residual_ts",
     "_room_integral_ts",
+    "_ready_since_ts",
 )
 
 

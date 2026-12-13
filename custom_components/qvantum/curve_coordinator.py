@@ -1232,6 +1232,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
         self._ready_issue_declined = True
         ir.async_delete_issue(self.hass, DOMAIN, self._ready_issue_id())
+        # Save now, not at the next periodic flush: the decline and the
+        # streak stamp beside it are the whole point of the memory, and a
+        # restart inside the delay window would ask again. Tolerate a
+        # harness store without the method (or no store at all).
+        store = getattr(self, "_store", None)
+        if store is not None:
+            try:
+                store.async_delay_save(self._state_payload, 0)
+            except Exception:
+                _LOGGER.debug(
+                    "Failed to persist the ready-issue decline", exc_info=True
+                )
 
     def _async_raise_left_user_defined(self) -> None:
         """Tell the user the pump left User defined; we cannot reassert it.
@@ -1360,6 +1372,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "ready_issue_declined": bool(
                 getattr(self, "_ready_issue_declined", False)
             ),
+            # The streak the decline belongs to: without its stamp a restart
+            # resets the day-long hysteresis even though the decline itself
+            # was persisted, and a renewed streak could ask again.
+            "ready_since_ts": getattr(self, "_ready_since_ts", None),
             "trim_evidence": dict(self._trim_evidence),
             "trim_residual": dict(getattr(self, "_trim_residual", None) or {}),
             "trim_residual_ts": getattr(self, "_trim_residual_ts", None),
@@ -1539,6 +1555,21 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 if key in CURVE_KEYS and clamped is not None:
                     self._trims[key] = clamped
         self._ready_issue_declined = bool(data.get("ready_issue_declined", False))
+        if "ready_since_ts" in data:
+            # Absent (a state written before the stamp was persisted) leaves
+            # the streak untouched; an explicit null clears it; a finite
+            # number restores it. Anything else is store garbage and is
+            # ignored — in particular bool, which ``isinstance(..., int)``
+            # would otherwise read as the 1970 epoch and ask immediately.
+            ready_since = data.get("ready_since_ts")
+            if ready_since is None:
+                self._ready_since_ts = None
+            elif (
+                isinstance(ready_since, (int, float))
+                and not isinstance(ready_since, bool)
+                and math.isfinite(float(ready_since))
+            ):
+                self._ready_since_ts = float(ready_since)
         cap_since = data.get("trim_cap_since")
         if isinstance(cap_since, dict):
             if not isinstance(getattr(self, "_trim_cap_since", None), dict):
