@@ -762,7 +762,8 @@ Entities:
   end the supply floor itself holds down.
 - `sensor.qvantum_adaptive_curve_adjustment` — the shared adjustment, with
   `outdoor_c`, `night_day_c`, `solar_c` (with `solar_raw_c` — the request before
-  `SOLAR_MAX_C` — and `solar_raw_source`, `emitter` or `curve`), `outdoor_temp_c`
+  `SOLAR_MAX_C` — and `solar_raw_source`: `emitter`, `curve`, or `null` when
+  no conversion produced the value), `outdoor_temp_c`
   (the measured air temperature; `outdoor_c` is the *term*, in kelvin and
   clamped ±1 K, so the two must not be read as each other), `load_c`, `cop_c`, `precharge_c`,
   `wind_c`, `terms` (which of the five are switched on), `wind_valid` (the
