@@ -918,6 +918,15 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "room_gain_fitted_source": getattr(
             coordinator, "_room_gain_fitted_source", None
         ),
+        # The Auto fit's evidence, exported since schema 28: a dump must be
+        # able to weigh the fitted slope beside the number itself.
+        "room_gain_fitted_t_stat": getattr(
+            coordinator, "_room_gain_fitted_t_stat", None
+        ),
+        "room_gain_fitted_r2": getattr(coordinator, "_room_gain_fitted_r2", None),
+        "room_gain_fitted_std_err": getattr(
+            coordinator, "_room_gain_fitted_std_err", None
+        ),
         # The measurement taken on hours the pump followed our own table: the
         # only clean slope on an install that runs active permanently. An
         # invalid estimate is kept with its reason, so a dump explains itself.

@@ -201,6 +201,10 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._room_gain_factor = None
     coordinator._room_gain_from_factor = False
     coordinator._room_gain_fitted = None
+    coordinator._room_gain_fitted_t_stat = None
+    coordinator._room_gain_fitted_r2 = None
+    coordinator._room_gain_fitted_std_err = None
+    coordinator._room_gain_fit_stats = None
     coordinator._room_gain_active = None
     coordinator._room_gain_active_ts = None
     coordinator._room_gain_active_attempt = None
@@ -561,6 +565,9 @@ async def test_room_gain_insignificant_fit_from_statistics_applies_no_correction
     )
     coordinator._async_persist = AsyncMock()
     coordinator._room_gain = 1.02
+    coordinator._room_gain_fitted_t_stat = 9.0
+    coordinator._room_gain_fitted_r2 = 0.9
+    coordinator._room_gain_fitted_std_err = 0.5
 
     identified = await coordinator._async_room_gain()
     assert identified == (0.0, "room_temp_external")
@@ -569,6 +576,51 @@ async def test_room_gain_insignificant_fit_from_statistics_applies_no_correction
 
     assert coordinator._room_gain == pytest.approx(0.0)
     assert coordinator._room_gain_fitted is None
+    # The refused fit's evidence is cleared with it, not left beside a null.
+    assert coordinator._room_gain_fitted_t_stat is None
+    assert coordinator._room_gain_fitted_r2 is None
+    assert coordinator._room_gain_fitted_std_err is None
+
+
+async def test_room_gain_fit_stores_its_evidence_beside_the_slope() -> None:
+    """An accepted Auto fit persists t/R²/SE and exports them (schema 28).
+
+    Seed 5 pinned: true gain 5 at σ = 2 K fits ≈4.9 with t ≈ 7.4, R² ≈ 0.48
+    (the R² the PR4 gate deliberately does not use) — the export must carry
+    all three so the pool can weigh the cross-check.
+    """
+    from custom_components.qvantum.summary import room_gain_summary
+
+    coordinator = make_coordinator(
+        values={**VALUES, "sensor_mode": 4, "indoor_temperature_target": 20.0},
+        settings=SETTINGS,
+    )
+    coordinator._baseline = dict(BASELINE)
+    coordinator._resolve_statistic_ids = MagicMock(
+        return_value={
+            "bt1": "sensor.t",
+            "cal_heat_temp": "sensor.s",
+            "room_temp_external": "sensor.r",
+            "heatingpower": "sensor.q",
+        }
+    )
+    coordinator._async_statistics = AsyncMock(
+        return_value=_room_statistics(5.0, noise=2.0, noise_seed=5)
+    )
+    coordinator._async_persist = AsyncMock()
+
+    await coordinator._async_refresh_room_gain(coordinator._main_values())
+
+    assert coordinator._room_gain_fitted == pytest.approx(4.91, abs=0.05)
+    assert coordinator._room_gain_fitted_t_stat == pytest.approx(7.37, abs=0.1)
+    assert coordinator._room_gain_fitted_r2 == pytest.approx(0.48, abs=0.03)
+    assert coordinator._room_gain_fitted_std_err == pytest.approx(0.666, abs=0.03)
+
+    exported = room_gain_summary(coordinator)["fitted"]
+    assert exported["valid"] is True
+    assert exported["t_stat"] == pytest.approx(7.37, abs=0.1)
+    assert exported["r2"] == pytest.approx(0.48, abs=0.03)
+    assert exported["std_err_c_per_c"] == pytest.approx(0.666, abs=0.03)
     statistic_ids = coordinator._async_statistics.call_args.args[0]
     assert statistic_ids == {"sensor.t", "sensor.s", "sensor.r", "sensor.q"}
 

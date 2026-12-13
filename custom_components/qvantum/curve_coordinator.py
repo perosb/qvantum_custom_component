@@ -61,6 +61,7 @@ from .heating_curve import (
     ActiveRoomGain,
     DayPhase,
     PumpRoomReading,
+    _room_compensation_fit,
     bt2_fallback_c,
     compute_curve,
     cop_feedback_adjustment_c,
@@ -73,7 +74,6 @@ from .heating_curve import (
     points_in_reach,
     precharge_adjustment_c,
     pump_room_reading,
-    room_compensation_gain,
     room_corrected_deviation,
     room_gain_from_active_hours,
     room_integral_step,
@@ -1072,6 +1072,17 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         # measured slope to check the identity.
         self._room_gain_fitted: float | None = None
         self._room_gain_fitted_source: str | None = None
+        # The fitted slope's evidence (t, R², standard error), stored beside
+        # it: exported since schema 28 so the pool can weigh Auto fits the
+        # way it weighs active-hour ones.
+        self._room_gain_fitted_t_stat: float | None = None
+        self._room_gain_fitted_r2: float | None = None
+        self._room_gain_fitted_std_err: float | None = None
+        # Transient: the statistics of the fit ``_async_room_gain`` just ran,
+        # handed to the store/clear step of the same refresh. Not persisted.
+        self._room_gain_fit_stats: tuple[float | None, float | None, float | None] | None = (
+            None
+        )
         # The active-hour measurement, kept beside the fitted one: it is the
         # only clean slope on an installation that runs active permanently.
         self._room_gain_active: ActiveRoomGain | None = None
@@ -1406,6 +1417,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "room_gain_from_factor": self._room_gain_from_factor,
             "room_gain_fitted": self._room_gain_fitted,
             "room_gain_fitted_source": self._room_gain_fitted_source,
+            "room_gain_fitted_t_stat": getattr(
+                self, "_room_gain_fitted_t_stat", None
+            ),
+            "room_gain_fitted_r2": getattr(self, "_room_gain_fitted_r2", None),
+            "room_gain_fitted_std_err": getattr(
+                self, "_room_gain_fitted_std_err", None
+            ),
             "room_gain_active": _active_gain_to_state(self._room_gain_active),
             # ``_room_gain_active_ts`` is deliberately *not* persisted: the
             # throttle bounds steady-state work, and a reload is the natural
@@ -1697,6 +1715,17 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         fitted_source = data.get("room_gain_fitted_source")
         if fitted_source in INDOOR_METRIC_KEYS:
             self._room_gain_fitted_source = str(fitted_source)
+        fitted_t = finite(data.get("room_gain_fitted_t_stat"))
+        self._room_gain_fitted_t_stat = (
+            fitted_t if fitted_t is not None and fitted_t >= 0.0 else None
+        )
+        self._room_gain_fitted_r2 = _restored_number(
+            data.get("room_gain_fitted_r2"), 0.0, 1.0
+        )
+        fitted_se = finite(data.get("room_gain_fitted_std_err"))
+        self._room_gain_fitted_std_err = (
+            fitted_se if fitted_se is not None and fitted_se >= 0.0 else None
+        )
         self._room_gain_active = _active_gain_from_state(data.get("room_gain_active"))
         # Seed the last-seen factor from the gain the store says was applied. The
         # applied gain *is* the pump's factor whenever it came from one, so the
@@ -2999,10 +3028,25 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         Diagnostics only: the applied gain may be the pump's configured factor,
         and the fitted number is what tells us whether that identity holds.
         """
-        if gain == self._room_gain_fitted and source == self._room_gain_fitted_source:
+        stats = getattr(self, "_room_gain_fit_stats", None) or (None, None, None)
+        if (
+            gain == self._room_gain_fitted
+            and source == self._room_gain_fitted_source
+            and stats
+            == (
+                getattr(self, "_room_gain_fitted_t_stat", None),
+                getattr(self, "_room_gain_fitted_r2", None),
+                getattr(self, "_room_gain_fitted_std_err", None),
+            )
+        ):
             return
         self._room_gain_fitted = gain
         self._room_gain_fitted_source = source
+        (
+            self._room_gain_fitted_t_stat,
+            self._room_gain_fitted_r2,
+            self._room_gain_fitted_std_err,
+        ) = stats
         _LOGGER.debug(
             "Room-compensation gain fitted from %s: %.2f °C/°C", source, gain
         )
@@ -3010,10 +3054,19 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
     async def _async_clear_fitted_room_gain(self) -> None:
         """Drop the stored diagnostic fit: a rejected fit is not a measurement."""
-        if self._room_gain_fitted is None and self._room_gain_fitted_source is None:
+        if (
+            self._room_gain_fitted is None
+            and self._room_gain_fitted_source is None
+            and getattr(self, "_room_gain_fitted_t_stat", None) is None
+            and getattr(self, "_room_gain_fitted_r2", None) is None
+            and getattr(self, "_room_gain_fitted_std_err", None) is None
+        ):
             return
         self._room_gain_fitted = None
         self._room_gain_fitted_source = None
+        self._room_gain_fitted_t_stat = None
+        self._room_gain_fitted_r2 = None
+        self._room_gain_fitted_std_err = None
         await self._async_persist()
 
     async def _async_clear_room_gain(self) -> None:
@@ -3206,7 +3259,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             observations.append(
                 (outdoor[ts], supply[ts], indoor[ts] - target_c)
             )
-        gain = room_compensation_gain(observations, self._baseline)
+        gain, t_stat, r2, std_err = _room_compensation_fit(
+            observations, self._baseline
+        )
+        # Handed to the store/clear step of this refresh; cleared there with
+        # the fit itself when the slope is refused.
+        self._room_gain_fit_stats = (t_stat, r2, std_err)
         return None if gain is None else (gain, indoor_key)
 
     async def _async_learn_baseline(self, values: Mapping[str, Any], now_ts: float) -> None:

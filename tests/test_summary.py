@@ -85,6 +85,7 @@ def curve_coordinator(**overrides):
         baseline_outdoor_min_c=3.4,
         baseline_outdoor_max_c=14.1,
         baseline_learned_hours=148,
+        baseline_corrected=False,
         # The curve's end, split: one actionable clamp at each bound and the two
         # structural states beside them.
         clamped_points=("curve_0", "curve_minus_30"),
@@ -104,7 +105,13 @@ def curve_coordinator(**overrides):
         "_room_gain_source": "room_temp_external",
         "_room_gain_fitted": 5.08,
         "_room_gain_fitted_source": "room_temp_external",
-        "_model": SimpleNamespace(a_w_per_k=111.1, b_m2=0.0, trust=0.69),
+        # The Auto fit's evidence (v28): stored beside the slope it grades.
+        "_room_gain_fitted_t_stat": 8.4,
+        "_room_gain_fitted_r2": 0.87,
+        "_room_gain_fitted_std_err": 0.6,
+        "_model": SimpleNamespace(
+            a_w_per_k=111.1, b_m2=0.0, trust=0.69, r2_opaque=0.42
+        ),
         "_daily_model": SimpleNamespace(
             # The applied three-column fit's own coefficients, which v25 exports
             # beside the diagnostic variants' `a`.
@@ -143,6 +150,7 @@ def curve_coordinator(**overrides):
             # holds: both run on the same days, so the evidence gate is shared and
             # only a later test (t, halves, jackknife, bound) can fail here.
             wind_winter_valid=False,
+            wind_winter_unstable=False,
             wind_winter_notes="t 1.20 < 2.5",
             wind_winter_vif=1.22,
             w_per_ms_winter=1.28,
@@ -507,6 +515,7 @@ def test_summary_degrades_without_a_curve_or_efficiency() -> None:
         "outdoor_min_c": None,
         "outdoor_max_c": None,
         "heating_hours": None,
+        "corrected": None,
         "observed_outdoor_min_c": None,
         "observed_outdoor_max_c": None,
     }
@@ -598,6 +607,7 @@ def test_climate_comes_from_the_curve_snapshot() -> None:
         "outdoor_min_c": 3.4,
         "outdoor_max_c": 14.1,
         "heating_hours": 148,
+        "corrected": False,
         "observed_outdoor_min_c": None,
         "observed_outdoor_max_c": None,
     }
