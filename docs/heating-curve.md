@@ -867,8 +867,8 @@ Entities:
   "no wind effect", which is a different answer). Attributes: `valid` (may the
   evidence pair act alone? — the pair named by `evidence`, not always the
   coupled one), `winter_valid` (the winter pair's own verdict), `evidence`
-  (`coupled`/`winter`), `relative_per_ms`,
-  `prior_per_ms`, `term_enabled`, `applied_c`, `cold_hours` /
+  (`coupled`/`winter`), `relative_percent_per_ms`,
+  `prior_percent_per_ms`, `term_enabled`, `applied_c`, `cold_hours` /
   `required_cold_hours`, `wind_hours`, and `t_stat`/`std_err`/`vif` **from the
   pair that supplied the evidence** — reading the coupled fields
   unconditionally left them null on exactly the rows a winter pair was acting

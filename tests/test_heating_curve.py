@@ -1630,6 +1630,21 @@ def test_solar_raw_source_is_none_when_no_model_produced_the_raw_value() -> None
     assert without_model.solar_raw_c == 0.0
     assert without_model.solar_raw_source is None
 
+    # Usable emitter inputs change nothing without an aperture: the raw
+    # request returns 0 before the emitter gain is consulted, so the source
+    # must not claim the emitter path either.
+    emitter_ready = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(),
+        q_actual_w=2000.0,
+        supply_temperature_c=35.0,
+        room_temperature_c=21.0,
+    )
+    assert emitter_ready.solar_raw_c == 0.0
+    assert emitter_ready.solar_raw_source is None
+
     with_model = compute_curve(
         baseline=BASELINE,
         now_ts=BASE_HOUR,
