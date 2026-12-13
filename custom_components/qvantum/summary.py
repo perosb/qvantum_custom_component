@@ -401,7 +401,18 @@ _ENTITY_PREFIXES = (
 #: exported as 0 by design; this flag separates a stalled/missing cycling
 #: measurement from a genuine idle day (the cycling fields are `None` when the
 #: flag is true). A missing series is `None`, not a false zero.
-SUMMARY_SCHEMA_VERSION = 27
+#: v28 carries the evidence behind four existing verdicts, all additive and
+#: never applied: `curve.solar_r2_opaque` (the hourly fit's stage-1 quality,
+#: which the load term now gates on — the pool can finally check that bar
+#: against more than one installation); `curve.daily_wind_winter_unstable`
+#: (the winter pair was refused for instability, not low significance, and so
+#: never reaches the shrinkage); `climate.corrected` beside
+#: `climate.heating_hours` (whether the last baseline-learn attempt applied
+#: its correction — the hours count attempts either way); and the Auto-hour
+#: fitted slope's own `t_stat`/`r2`/`std_err_c_per_c` under `room_gain.fitted`
+#: (previously always `null` there, so an Auto cross-check could not be
+#: weighed the way an active-hour measurement can).
+SUMMARY_SCHEMA_VERSION = 28
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -804,6 +815,7 @@ def climate_summary(
             "outdoor_min_c": None,
             "outdoor_max_c": None,
             "heating_hours": None,
+            "corrected": None,
             "observed_outdoor_min_c": observed_min,
             "observed_outdoor_max_c": observed_max,
         }
@@ -811,6 +823,10 @@ def climate_summary(
         "outdoor_min_c": _number(getattr(snapshot, "baseline_outdoor_min_c", None)),
         "outdoor_max_c": _number(getattr(snapshot, "baseline_outdoor_max_c", None)),
         "heating_hours": _number(getattr(snapshot, "baseline_learned_hours", None)),
+        # v28: whether that attempt applied its correction. The hours count
+        # attempts either way; without the verdict a refused fit and an
+        # applied one read identically in the pool.
+        "corrected": _boolean(getattr(snapshot, "baseline_corrected", None)),
         "observed_outdoor_min_c": observed_min,
         "observed_outdoor_max_c": observed_max,
     }
@@ -979,6 +995,11 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         "solar_a_w_per_k": _number(getattr(model, "a_w_per_k", None)),
         "solar_b_m2": _number(getattr(model, "b_m2", None)),
         "solar_trust": _number(getattr(model, "trust", None)),
+        # v28: stage-1 (opaque-hours) quality of the hourly fit. The load
+        # term gates its demand estimate on this (`SOLAR_MIN_R2_OPAQUE`);
+        # exporting it lets the pool check that bar fleet-wide instead of
+        # against the one measured installation (0.032, a=23.6 vs 84 W/K).
+        "solar_r2_opaque": _number(getattr(model, "r2_opaque", None)),
         # v25: the **applied** day-block fit's own slope and intercept. Only the
         # diagnostic variants (`_4col`, `_cop`) exported an `a`, so the pool
         # could not ask the one question those columns exist for — does the model
@@ -1062,6 +1083,14 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         "daily_wind_winter_vif": _number(getattr(daily, "wind_winter_vif", None)),
         "daily_wind_winter_valid": bool(
             getattr(daily, "wind_winter_valid", False)
+        ),
+        # v28: refused for instability (halves/jackknife disagreement or a
+        # half too short to check) rather than for low significance. The
+        # distinction is load-bearing at the point of use — an unstable pair
+        # never reaches the shrinkage, a t-refused one still contributes —
+        # and the pool could not see which refusal it was counting.
+        "daily_wind_winter_unstable": bool(
+            getattr(daily, "wind_winter_unstable", False)
         ),
         # Same reasoning as `daily_wind_notes`: the winter pair is reported so
         # the pool can decide whether the term is worth applying, and an invalid
@@ -1221,9 +1250,15 @@ def room_gain_summary(coordinator: Any) -> dict[str, Any]:
             # depend on which window was measured.
             "age_hours": None,
             "buckets": None,
-            "r2": None,
-            "std_err_c_per_c": None,
-            "t_stat": None,
+            # v28: the Auto fit's own evidence, stored beside its slope.
+            # Until now these were always null in this branch, so an Auto
+            # cross-check could not be weighed the way an active-hour
+            # measurement can. `None` when no fit was stored.
+            "r2": _number(getattr(coordinator, "_room_gain_fitted_r2", None)),
+            "std_err_c_per_c": _number(
+                getattr(coordinator, "_room_gain_fitted_std_err", None)
+            ),
+            "t_stat": _number(getattr(coordinator, "_room_gain_fitted_t_stat", None)),
             "leave_one_out_c_per_c": None,
         }
     return {

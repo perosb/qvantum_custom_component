@@ -1085,7 +1085,7 @@ def corrected_baseline(
     return {key: supply for key, (_, supply) in zip(CURVE_KEYS, repaired, strict=True)}
 
 
-def room_compensation_gain(
+def _room_compensation_fit(
     observations: Sequence[tuple[float, float, float]],
     baseline: Mapping[str, float],
     *,
@@ -1093,8 +1093,13 @@ def room_compensation_gain(
     min_span_c: float = ROOM_GAIN_MIN_SPAN_C,
     max_gain_c: float = ROOM_GAIN_MAX_C,
     min_t: float = ROOM_GAIN_MIN_T,
-) -> float | None:
-    """Identify the pump's room-compensation gain from observed Auto hours.
+) -> tuple[float | None, float | None, float | None, float | None]:
+    """The Auto-hour fit with its evidence: ``(gain, t, R², standard error)``.
+
+    Internal worker behind :func:`room_compensation_gain`; the statistics
+    travel so a caller that stores the fitted slope can also store how much
+    evidence it carries, without refitting. ``gain`` follows the public
+    contract exactly (``None`` = no fit possible, ``0.0`` = ran and refused).
 
     ``observations`` are ``(outdoor BT1, cal_heat_temp, indoor − target)``
     triples measured while the pump followed its own curve. When the firmware
@@ -1111,7 +1116,7 @@ def room_compensation_gain(
     try:
         base = normalize_baseline(baseline)
     except (TypeError, ValueError):
-        return None
+        return None, None, None, None
 
     clean: list[tuple[float, float, float]] = []
     for outdoor, supply, error in observations:
@@ -1119,10 +1124,10 @@ def room_compensation_gain(
         if all(math.isfinite(value) for value in values):
             clean.append(values)
     if len(clean) < min_samples:
-        return None
+        return None, None, None, None
     errors = [error for _, _, error in clean]
     if max(errors) - min(errors) < min_span_c:
-        return None
+        return None, None, None, None
 
     outdoors = [outdoor for outdoor, _, _ in clean]
     residuals = [
@@ -1149,36 +1154,78 @@ def room_compensation_gain(
     s_rr = sum((residual - mean_residual) ** 2 for residual in residuals)
     determinant = s_oo * s_ee - s_oe * s_oe
     if abs(determinant) <= 1e-12:
-        return None
+        return None, None, None, None
     # b2 is the room slope; g = −b2.
     slope_error = (s_oo * s_er - s_oe * s_or) / determinant
     gain = -slope_error
-    if gain <= 0.0:
-        return 0.0
     # Significance from the same sums: with both slopes fitted,
     # RSS = s_rr − b1·s_or − b2·s_er and Var(b2) = σ²·s_oo/determinant.
     # No R² gate: on this three-parameter fit R² mostly measures noise and
     # baseline shape error, and refuses true gains (R² ≈ 0.51 for a true 5 at
     # σ = 2 K, where t ≈ 13.7). The active fit's high R² comes from bucket
-    # dummies this regression does not have.
+    # dummies this regression does not have. R² still travels as evidence.
     slope_outdoor = (s_ee * s_or - s_oe * s_er) / determinant
     rss = s_rr - slope_outdoor * s_or - slope_error * s_er
-    if rss > 1e-9 * s_rr:
+    r2 = _clamp(1.0 - rss / s_rr, 0.0, 1.0) if s_rr > 0.0 else None
+    imperfect = rss > 1e-9 * s_rr
+    std_err: float | None = 0.0
+    t_stat: float | None = None
+    if imperfect:
         # An imperfect fit: the slope must be distinguishable from noise.
         # A perfect fit (RSS ≈ 0, se = 0) skips the division entirely —
         # ``gain / se`` would raise ZeroDivisionError, not yield infinity.
         degrees = len(clean) - 3
         if degrees <= 0:
-            return 0.0
+            return 0.0, None, r2, None
         factor = s_oo / determinant
         if not math.isfinite(factor) or factor < 0.0:
-            return 0.0
-        std_err = math.sqrt(rss / degrees * factor)
-        if not math.isfinite(std_err) or std_err <= 0.0:
-            return 0.0
-        if gain / std_err < min_t:
-            return 0.0
-    return _clamp(gain, 0.0, max_gain_c)
+            return 0.0, None, r2, None
+        computed_se = math.sqrt(rss / degrees * factor)
+        if not math.isfinite(computed_se) or computed_se <= 0.0:
+            return 0.0, None, r2, None
+        std_err = computed_se
+        t_ratio = gain / std_err
+        t_stat = t_ratio if math.isfinite(t_ratio) else None
+    if gain <= 0.0:
+        return 0.0, t_stat, r2, std_err
+    if imperfect and (t_stat is None or t_stat < min_t):
+        return 0.0, t_stat, r2, std_err
+    return _clamp(gain, 0.0, max_gain_c), t_stat, r2, std_err
+
+
+def room_compensation_gain(
+    observations: Sequence[tuple[float, float, float]],
+    baseline: Mapping[str, float],
+    *,
+    min_samples: int = ROOM_GAIN_MIN_SAMPLES,
+    min_span_c: float = ROOM_GAIN_MIN_SPAN_C,
+    max_gain_c: float = ROOM_GAIN_MAX_C,
+    min_t: float = ROOM_GAIN_MIN_T,
+) -> float | None:
+    """Identify the pump's room-compensation gain from observed Auto hours.
+
+    ``observations`` are ``(outdoor BT1, cal_heat_temp, indoor − target)``
+    triples measured while the pump followed its own curve. When the firmware
+    adds a room term, the supply residual against the baseline is
+    ``intercept + b1 · outdoor + b2 · (indoor − target)`` with ``b2 = −g``;
+    the residual is fitted against outdoor as well so baseline shape error
+    does not leak into the room slope. Returns ``None`` when there is too
+    little data or the room error barely moved. A slope the noise can explain
+    (``|t| < min_t``) returns 0.0 — the same sentinel as a negative fit: an
+    insignificant slope is not a measurement, and returning ``None`` instead
+    would leave the previously applied gain in place (see the caller).
+    Otherwise the gain is clamped to ``[0, max_gain_c]``.
+    """
+    return _room_compensation_fit(
+        observations,
+        baseline,
+        min_samples=min_samples,
+        min_span_c=min_span_c,
+        max_gain_c=max_gain_c,
+        min_t=min_t,
+    )[0]
+
+
 
 
 @dataclass(frozen=True)

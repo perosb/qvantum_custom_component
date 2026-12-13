@@ -75,9 +75,9 @@ SOLAR_MIN_T_STAT: float = 2.5
 #: Stage-1 (opaque-hours) quality the load term requires before the hourly
 #: fit's ``a``/``c`` may define expected demand. A heuristic, stated as one:
 #: measured live at ``r2_opaque`` 0.032 the fitted ``a`` was 23.6 W/K against
-#: the building's 84, an order of magnitude under this bar — but the field is
-#: not exported, so the pool cannot move it yet. Exporting it (with a schema
-#: bump) is what turns this constant into a fleet-checked one.
+#: the building's 84, an order of magnitude under this bar. Exported since
+#: schema 28 as ``curve.solar_r2_opaque``, so the pool can move this bar
+#: against the fleet instead of one installation.
 SOLAR_MIN_R2_OPAQUE: float = 0.3
 #: Huber-style cutoff for studentised residuals (one robust pass per stage).
 ROBUST_CUTOFF: float = 4.0

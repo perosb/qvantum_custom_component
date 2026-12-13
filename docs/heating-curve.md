@@ -1451,9 +1451,10 @@ expected demand (measured live: `a` 23.6 W/K against the building's 84 at
 belongs to the load term alone: the solar gain itself never reads it.) The
 efficiency coordinator reads these same two models for its solar-gain sensor
 (`efficiency.solar_source` in diagnostics says so) — it fits nothing of its
-own, so the published gain and the applied offset cannot diverge. The 0.3 is
-a named heuristic:
-`r2_opaque` is not exported, so the pool cannot check it yet. The hourly fit
+own, so the published gain and the applied offset cannot diverge. The 0.3 was
+a named heuristic against one installation's 0.032; since schema 28
+`r2_opaque` is exported as `curve.solar_r2_opaque`, so the pool can check the
+bar fleet-wide. The hourly fit
 itself is replaced on every calibration that runs, valid or not — an invalid
 fit switches its consumers off rather than preserving an older aperture
 indefinitely (a fetch failure or too few samples, which run no fit at all,
