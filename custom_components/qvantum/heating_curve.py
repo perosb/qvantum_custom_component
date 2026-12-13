@@ -1374,9 +1374,9 @@ def room_gain_from_active_hours(
         ]
         vector = [sum(a * y for a, y in zip(columns[i], ys, strict=True)) for i in range(n_columns)]
         # One elimination for both the solution and its standard error: the
-        # previous pair (an absolute-pivot solver beside a relative-pivot
-        # inverse) could solve where it could not price uncertainty, and the
-        # NaN standard error then passed the t-gate as False==False.
+        # old pair ran two eliminations with two different singularity
+        # criteria (absolute pivot vs scale-relative), so a design could
+        # solve in one and be refused by its own inverse in the other.
         inverse = invert_square(matrix)
         if inverse is None:
             # The columns move together inside the buckets, so no slope is

@@ -1564,12 +1564,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             ready_since = data.get("ready_since_ts")
             if ready_since is None:
                 self._ready_since_ts = None
-            elif (
-                isinstance(ready_since, (int, float))
-                and not isinstance(ready_since, bool)
-                and math.isfinite(float(ready_since))
+            elif isinstance(ready_since, (int, float)) and not isinstance(
+                ready_since, bool
             ):
-                self._ready_since_ts = float(ready_since)
+                # ``finite`` rather than ``float()`` + ``isfinite``: a huge
+                # hand-edited int (10**400) raises OverflowError in float()
+                # and would fail the whole restore — and with it setup.
+                stamp = finite(ready_since)
+                if stamp is not None:
+                    self._ready_since_ts = stamp
         cap_since = data.get("trim_cap_since")
         if isinstance(cap_since, dict):
             if not isinstance(getattr(self, "_trim_cap_since", None), dict):

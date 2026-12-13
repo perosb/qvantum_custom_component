@@ -5832,6 +5832,7 @@ async def test_ready_streak_restore_tolerates_absent_null_and_garbage() -> None:
         ({"ready_since_ts": 123.5}, 123.5),  # a stamp: restored
         ({"ready_since_ts": True}, 555.0),  # bool: ignored
         ({"ready_since_ts": "soon"}, 555.0),  # string: ignored
+        ({"ready_since_ts": 10**400}, 555.0),  # huge int: ignored, no OverflowError
     ):
         coordinator = make_coordinator(store=FakeStore(data=data))
         coordinator._ready_since_ts = 555.0

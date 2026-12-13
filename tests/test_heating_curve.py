@@ -1935,8 +1935,10 @@ def test_active_room_gain_rejects_a_fit_without_a_standard_error(monkeypatch) ->
 
     The solution and its standard error come from one inverse now, so a
     singular design refuses the fit outright: there is no beta without an
-    SE. (The old pair of eliminations could solve where the inverse failed,
-    and the resulting NaN standard error passed the t-gate as False==False.)
+    SE. (The old pair of eliminations ran two different singularity
+    criteria, so a design could solve in one and be refused by its own
+    inverse in the other; the NaN-SE gate downstream already caught that
+    case, at the cost of carrying a slope with no priceable uncertainty.)
     """
     monkeypatch.setattr(
         "custom_components.qvantum.heating_curve.invert_square",
