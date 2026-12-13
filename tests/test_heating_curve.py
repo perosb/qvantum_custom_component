@@ -1933,10 +1933,10 @@ def test_active_room_gain_refuses_a_window_it_cannot_test() -> None:
 def test_active_room_gain_rejects_a_fit_without_a_standard_error(monkeypatch) -> None:
     """A singular inverse leaves se = NaN, and NaN is not a passing t.
 
-    ``_solve_normal_equations`` and the inverse are different eliminations, so
-    a design can solve in one and not in the other. The old gate evaluated both
-    ``std_err <= 0`` and ``abs(gain / std_err) < min_t`` as False for NaN and
-    published the fit as valid.
+    The solution and its standard error come from one inverse now, so a
+    singular design refuses the fit outright: there is no beta without an
+    SE. (The old pair of eliminations could solve where the inverse failed,
+    and the resulting NaN standard error passed the t-gate as False==False.)
     """
     monkeypatch.setattr(
         "custom_components.qvantum.heating_curve.invert_square",
@@ -1946,7 +1946,7 @@ def test_active_room_gain_rejects_a_fit_without_a_standard_error(monkeypatch) ->
     estimate = room_gain_from_active_hours(active_hours(5.0))
 
     assert not estimate.valid
-    assert "standard error" in estimate.notes
+    assert "does not separate" in estimate.notes
 
 
 def test_active_room_gain_needs_the_room_error_to_move() -> None:
