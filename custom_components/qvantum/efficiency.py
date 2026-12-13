@@ -503,7 +503,7 @@ def cop_heating_low_note(
     gap = finite(buffer_above_circuit_k)
     if value is None or gap is None:
         return None
-    if value <= IMPLIED_COMPRESSOR_COP_FLOOR or value > COP_HEATING_LOW_NOTE_MAX:
+    if value < IMPLIED_COMPRESSOR_COP_FLOOR or value > COP_HEATING_LOW_NOTE_MAX:
         return None
     if gap < COP_HEATING_LOW_NOTE_MIN_GAP_K:
         return None
