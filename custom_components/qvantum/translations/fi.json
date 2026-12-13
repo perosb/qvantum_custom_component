@@ -1003,7 +1003,7 @@
           "modbus_write": "Aktivoimalla Modbus-kirjoituksen hyväksyt täyden vastuun kaikista rajapinnan kautta kirjoitetuista arvoista. Valmistaja ei ole vastuussa virheellisten tai sallitun alueen ulkopuolella olevien arvojen aiheuttamista ongelmista, ja tällaiset toimenpiteet voivat mitätöidä takuun ja/tai vaikuttaa tuotteen käyttöikään ja suorituskykyyn.",
           "scan_interval": "Kuinka usein Qvantum-pilvi-API:a kysellään. Oletus on 120 sekuntia.",
           "external_room_temp_entity": "Anturi, jonka arvo lähetetään lämpöpumpulle ulkoisena huonelämpötilana jokaisella kyselyllä, kun Modbus-kirjoitus on käytössä. Sovelluksen ulkoisen huoneanturin tila edellyttää tätä; jätä tyhjäksi poistaaksesi käytöstä.",
-          "telemetry": "Viikoittainen, tunnisteeton yhteenveto (malli, firmware, asennuksen asetukset, tunnistetut suureet ja muutama laskuri). Ei koskaan lähetä nimiä, entity-id:itä, koordinaatteja, energiasummia tai sarjoja.",
+          "telemetry": "Viiden päivän välein toimitettava tunnisteeton yhteenveto (malli, firmware, asennuksen asetukset, tunnistetut suureet ja muutama laskuri). Ei koskaan lähetä nimiä, entity-id:itä, koordinaatteja, energiasummia tai sarjoja.",
           "curve_solar_term": "Laskee menolämpöä tunnistetulla aurinkotuotolla; tunnistettu ja mitattu, siksi oletuksena päällä.",
           "curve_cop_feedback_term": "Laskee menolämpöä, kun mitattu COP on opitun viitearvon alapuolella",
           "curve_precharge_term": "Nostaa menolämpöä ennustetun kylmäjakson edellä",
@@ -1072,7 +1072,7 @@
     },
     "telemetry_upload": {
       "name": "Lähetä anonyymi yhteenveto nyt",
-      "description": "Lähettää valinnaisen yhteenvedon heti viikoittaista lähetystä odottamatta."
+      "description": "Lähettää valinnaisen yhteenvedon heti odottamatta viiden päivän välein tapahtuvaa lähetystä."
     },
     "telemetry_delete": {
       "name": "Poista lähetetyt yhteenvedot",
@@ -1094,7 +1094,7 @@
         "step": {
           "init": {
             "title": "Jaetaanko anonyymejä käyttötietoja?",
-            "description": "Auta parantamaan mukautuvaa lämmityskäyrää muilla asennuksilla. Kerran viikossa lähetetään pieni, tunnisteeton yhteenveto: pumpun malli ja firmware, asennuksen asetukset, tunnistetut suureet (lämpöhäviö, aikavakio, huonevahvistus, aurinkomalli) sekä muutama laskuri. Mukana ei ole nimiä, entity-id:itä, koordinaatteja, energiasummia tai sarjoja. Mitään ei lähetetä ennen vastaustasi. Voit muuttaa tätä milloin tahansa integraation asetuksissa; pois päältä kytkeminen lopettaa jakamisen. Kieltäytyminen ei vaikuta mukautuvaan käyrään.",
+            "description": "Auta parantamaan mukautuvaa lämmityskäyrää muilla asennuksilla. Viiden päivän välein lähetetään pieni, tunnisteeton yhteenveto: pumpun malli ja firmware, asennuksen asetukset, tunnistetut suureet (lämpöhäviö, aikavakio, huonevahvistus, aurinkomalli) sekä muutama laskuri. Mukana ei ole nimiä, entity-id:itä, koordinaatteja, energiasummia tai sarjoja. Mitään ei lähetetä ennen vastaustasi. Voit muuttaa tätä milloin tahansa integraation asetuksissa; pois päältä kytkeminen lopettaa jakamisen. Kieltäytyminen ei vaikuta mukautuvaan käyrään.",
             "menu_options": {
               "grant": "Osallistu",
               "decline": "Ei kiitos"
@@ -1102,7 +1102,7 @@
           },
           "grant": {
             "title": "Kiitos",
-            "description": "Tästä asennuksesta jaetaan viikoittainen anonyymi yhteenveto. Voit kytkeä sen pois integraation asetuksissa."
+            "description": "Tästä asennuksesta jaetaan anonyymi yhteenveto viiden päivän välein. Voit kytkeä sen pois integraation asetuksissa."
           },
           "decline": {
             "title": "Mitään ei lähetetä",
