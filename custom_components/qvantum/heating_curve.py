@@ -2078,6 +2078,14 @@ def compute_curve(
     ``max_supply_c`` are the pump's effective supply limits, applied instead
     of the register range when known.
     """
+    # The three caller-supplied terms enter the shared total below, where
+    # ``_clamp`` would map a NaN to the maximum raise. A non-finite term is
+    # not measured: it reads as 0.0, like every other term's guard. (Hardening:
+    # the coordinator passes finite values today, but the boundary must not
+    # depend on every caller remembering.)
+    cop_c, precharge_c, room_integral_c = (
+        finite(value) or 0.0 for value in (cop_c, precharge_c, room_integral_c)
+    )
     points = normalize_baseline(baseline)
     now_hour = now_ts - (now_ts % 3600)
     forecast_now = forecast_temperature.get(now_hour)

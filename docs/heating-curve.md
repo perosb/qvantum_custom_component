@@ -1092,7 +1092,9 @@ the registers hold whole degrees:
 
 Control-loop terms beyond the four forecast terms only act while the curve is
 active, and are switched with `qvantum.set_curve_terms` (persisted in the curve
-Store). The **room-error integral** is on by default (its input is the measured
+Store). The three caller-supplied terms (COP feedback, pre-charge, room
+integral) are sanitised at the `compute_curve` boundary: a non-finite value
+reads as 0.0 rather than clamping the shared total to its maximum. The **room-error integral** is on by default (its input is the measured
 room error; see *Room-error integral* above) and the rest are off, because they
 rest on models that are heuristic or identified per installation:
 

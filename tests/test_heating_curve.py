@@ -2275,6 +2275,22 @@ def test_non_finite_inputs_never_become_a_maximum_term() -> None:
         {now: 8.0, now + 3600: float("nan"), now + 7200: 2.0}, now
     ) == pytest.approx(PRECHARGE_MAX_C / 2.0)
 
+    # The same hole at the ``compute_curve`` boundary: the three caller-
+    # supplied terms enter the shared total unsanitised, so one NaN there
+    # clamped the whole adjustment to +TOTAL_MAX_C. Each must read as 0.0,
+    # exactly like passing it explicitly.
+    base_kwargs = dict(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature={BASE_HOUR: 10.0},
+        ghi_by_hour={},
+    )
+    clean = compute_curve(**base_kwargs).adjustment_c
+    for param in ("cop_c", "precharge_c", "room_integral_c"):
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            result = compute_curve(**base_kwargs, **{param: bad})
+            assert result.adjustment_c == pytest.approx(clean), (param, bad)
+
 
 def test_smooth_wind_skips_non_finite_hours() -> None:
     """A corrupt wind hour is missing, not a maximum: smooth_ghi's rule."""
