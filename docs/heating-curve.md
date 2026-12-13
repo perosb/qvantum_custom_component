@@ -1209,7 +1209,13 @@ window halves that disagree on `w` beyond `DAILY_WIND_HALF_BAND` (±50 %; a
 drift rather than a sensitivity), or a solution resting on a single day. The
 collinearity of the interaction column (`wind_vif`) is published with the
 coefficient but not gated: measured 1.6–2.2 on real windows, so it is not what
-breaks such a fit. A `t` that cannot be formed because the standard error is
+breaks such a fit. At a partial R² ≥ 0.999 the column is too collinear to
+quote a VIF for, so the field is `null` rather than infinite — an infinite
+value would make the whole summary row unparseable instead of one field
+missing. The same finiteness rule holds at the curve's other boundaries: a
+non-finite outdoor reading or target gives no deviation, and a restored fit
+whose core fields are non-finite is dropped rather than clamped into
+evidence. A `t` that cannot be formed because the standard error is
 numerically zero is the opposite of a failed gate: the coefficient is exact,
 and both the gate and the shrinkage weight treat it as full evidence.
 

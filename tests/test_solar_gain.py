@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import ast
+import json
 import math
 import random
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -1394,6 +1395,21 @@ def test_wind_coefficient_reports_its_collinearity() -> None:
     assert model.wind_valid is True
     assert model.wind_vif is not None and model.wind_vif < 5.0
     assert model.wind_cold_hours == 30 * 24
+
+
+def test_near_collinear_wind_days_report_no_vif() -> None:
+    """A wind column the other regressors explain >=99.9% of is not quotable.
+
+    The VIF is undefined there, not infinite: an infinite value would travel
+    into the summary export and the diagnostics as a literal no strict-JSON
+    reader can parse. Wind at 5 m/s +-0.01 is that window (partial R^2
+    0.99994 measured), and the fit itself still runs.
+    """
+    days = _wind_days(wind_of_day=lambda index: 5.0 + 0.01 * math.sin(index * 1.7))
+    model = fit_daily_solar_model(days)
+
+    assert model.wind_vif is None
+    assert json.dumps(asdict(model), allow_nan=False)
 
 
 def test_refused_window_still_reports_its_halves_and_jackknife() -> None:

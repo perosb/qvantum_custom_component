@@ -1076,6 +1076,28 @@ def test_the_curve_end_is_reported_as_which_end_and_how_structural():
     assert curve_summary(provider)["baseline_source"] is None
 
 
+def test_number_rejects_non_finite():
+    """inf is not a measurement either, and must not travel as one."""
+    from custom_components.qvantum.summary import _number
+
+    assert _number(float("inf")) is None
+    assert _number(float("-inf")) is None
+    assert _number(float("nan")) is None
+    assert _number(5) == 5
+    assert _number(10**400) == 10**400
+    assert _number(1.23456) == 1.235
+
+
+def test_curve_summary_with_inf_vif_is_json_safe():
+    coordinator = curve_coordinator()
+    coordinator._daily_model.wind_vif = float("inf")
+
+    curve = curve_summary(coordinator)
+
+    assert curve["daily_wind_vif"] is None
+    assert json.dumps(curve, allow_nan=False)
+
+
 def test_a_lost_snapshot_carries_no_point_counts():
     """Absence is neither 0 nor "the limits did not bite"."""
     provider = curve_coordinator()
