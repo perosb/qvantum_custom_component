@@ -1003,7 +1003,7 @@
           "modbus_write": "A Modbus-írás aktiválásával teljes felelősséget vállal a felületen keresztül írt értékekért. A gyártó nem vállal felelősséget a helytelen vagy tartományon kívüli értékek által okozott problémákért, és az ilyen műveletek érvénytelenítheti a garanciát és/vagy befolyásolhatja a termék élettartamát és teljesítményét.",
           "scan_interval": "Milyen gyakran kérdezi le a Qvantum felhő API-t. Alapértelmezés: 120 másodperc.",
           "external_room_temp_entity": "Érzékelő, amelynek értékét a hőszivattyú külső szobahőmérsékletként kapja meg minden lekérdezésnél, ha a Modbus-írás engedélyezve van. Az alkalmazás külső érzékelő módjához szükséges; hagyd üresen a kikapcsoláshoz.",
-          "telemetry": "Heti, azonosító nélküli összefoglaló (modell, firmware, rendszerbeállítások, azonosított értékek és néhány számláló). Soha nem küld neveket, entity-azonosítókat, koordinátákat, energiaösszegeket vagy sorozatokat.",
+          "telemetry": "Öt naponta, azonosító nélküli összefoglaló (modell, firmware, rendszerbeállítások, azonosított értékek és néhány számláló). Soha nem küld neveket, entity-azonosítókat, koordinátákat, energiaösszegeket vagy sorozatokat.",
           "curve_solar_term": "Az azonosított napnyereséggel csökkenti az előremenőt; azonosított és mért, ezért alapértelmezés szerint be.",
           "curve_cop_feedback_term": "Csökkenti az előremenőt, amíg a mért COP a tanult referencia alatt van",
           "curve_precharge_term": "Megemeli az előremenőt a jelzett hidegbetörés előtt",
@@ -1072,7 +1072,7 @@
     },
     "telemetry_upload": {
       "name": "Névtelen összefoglaló küldése most",
-      "description": "Az opcionális összefoglalót azonnal elküldi a heti feltöltésre várás helyett."
+      "description": "Az opcionális összefoglalót azonnal elküldi az öt naponta esedékes feltöltésre várás helyett."
     },
     "telemetry_delete": {
       "name": "Feltöltött összefoglalók törlése",
@@ -1094,7 +1094,7 @@
         "step": {
           "init": {
             "title": "Megoszt névtelen üzemeltetési adatokat?",
-            "description": "Segíts jobbá tenni az adaptív fűtési görbét más rendszereken. Hetente egyszer egy kis, azonosító nélküli összefoglaló kerül elküldésre: szivattyúmodell és firmware, rendszerbeállítások, az azonosított értékek (hőveszteség, időállandó, helyiség-erősítés, napmodell), valamint néhány számláló. Nem tartalmaz neveket, entity-azonosítókat, koordinátákat, energiaösszegeket vagy sorozatokat. A válasz előtt semmi nem kerül elküldésre. Ezt bármikor módosíthatja az integráció beállításaiban; kikapcsolva a megosztás leáll. Az elutasítás nem érinti az adaptív görbét.",
+            "description": "Segíts jobbá tenni az adaptív fűtési görbét más rendszereken. Öt naponta egy kis, azonosító nélküli összefoglaló kerül elküldésre: szivattyúmodell és firmware, rendszerbeállítások, az azonosított értékek (hőveszteség, időállandó, helyiség-erősítés, napmodell), valamint néhány számláló. Nem tartalmaz neveket, entity-azonosítókat, koordinátákat, energiaösszegeket vagy sorozatokat. A válasz előtt semmi nem kerül elküldésre. Ezt bármikor módosíthatja az integráció beállításaiban; kikapcsolva a megosztás leáll. Az elutasítás nem érinti az adaptív görbét.",
             "menu_options": {
               "grant": "Hozzájárulok",
               "decline": "Nem, köszönöm"
@@ -1102,7 +1102,7 @@
           },
           "grant": {
             "title": "Köszönjük",
-            "description": "Hetente egy névtelen összefoglaló kerül megosztásra erről a rendszerről. Az integráció beállításaiban kikapcsolhatja."
+            "description": "Öt naponta egy névtelen összefoglaló kerül megosztásra erről a rendszerről. Az integráció beállításaiban kikapcsolhatja."
           },
           "decline": {
             "title": "Semmi nem kerül elküldésre",

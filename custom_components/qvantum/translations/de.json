@@ -1003,7 +1003,7 @@
           "modbus_write": "Durch die Aktivierung des Modbus-Schreibens übernehmen Sie die volle Verantwortung für alle über die Schnittstelle geschriebenen Werte. Der Hersteller haftet nicht für Probleme, die durch falsche oder außerhalb des Bereichs liegende Werte verursacht werden, und solche Maßnahmen können die Garantie und/oder die Lebensdauer und Leistung des Produkts beeinträchtigen.",
           "scan_interval": "Wie oft die Qvantum-Cloud-API abgefragt wird. Standard sind 120 Sekunden.",
           "external_room_temp_entity": "Sensor, dessen Wert bei aktiviertem Modbus-Schreiben bei jedem Abruf als externe Raumtemperatur an die Wärmepumpe übertragen wird. Erforderlich für den externen Raumtemperaturmodus der App; leer lassen zum Deaktivieren.",
-          "telemetry": "Eine wöchentliche, identifierfreie Zusammenfassung (Modell, Firmware, Anlageneinstellungen, identifizierte Größen und einige Zähler). Sendet nie Namen, Entity-IDs, Koordinaten, Energiesummen oder Reihen.",
+          "telemetry": "Eine alle fünf Tage gesendete, identifierfreie Zusammenfassung (Modell, Firmware, Anlageneinstellungen, identifizierte Größen und einige Zähler). Sendet nie Namen, Entity-IDs, Koordinaten, Energiesummen oder Reihen.",
           "curve_solar_term": "Senkt den Vorlauf um den identifizierten Solarertrag; identifiziert und gemessen, daher standardmäßig aktiv.",
           "curve_cop_feedback_term": "Senkt den Vorlauf, solange die gemessene COP unter ihrer gelernten Referenz liegt",
           "curve_precharge_term": "Hebt den Vorlauf vor einem prognostizierten Kälteeinbruch an",
@@ -1072,7 +1072,7 @@
     },
     "telemetry_upload": {
       "name": "Anonyme Zusammenfassung jetzt senden",
-      "description": "Sendet die optionale Zusammenfassung sofort, statt auf die wöchentliche Übertragung zu warten."
+      "description": "Sendet die optionale Zusammenfassung sofort, statt auf die Übertragung alle fünf Tage zu warten."
     },
     "telemetry_delete": {
       "name": "Hochgeladene Zusammenfassungen löschen",
@@ -1102,7 +1102,7 @@
           },
           "grant": {
             "title": "Danke",
-            "description": "Eine wöchentliche anonyme Zusammenfassung dieser Anlage wird geteilt. Du kannst sie in den Einstellungen der Integration abschalten."
+            "description": "Eine anonyme Zusammenfassung alle fünf Tage dieser Anlage wird geteilt. Du kannst sie in den Einstellungen der Integration abschalten."
           },
           "decline": {
             "title": "Es wird nichts gesendet",

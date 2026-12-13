@@ -1003,7 +1003,7 @@
           "modbus_write": "Door het activeren van Modbus-schrijven aanvaardt u volledige verantwoordelijkheid voor alle waarden die via de interface worden geschreven. De fabrikant is niet aansprakelijk voor problemen veroorzaakt door onjuiste of buiten bereik vallende waarden, en dergelijke acties kunnen de garantie en/of de levensduur en prestaties van het product beïnvloeden.",
           "scan_interval": "Hoe vaak de Qvantum-cloud-API wordt gepolld. Standaard is 120 seconden.",
           "external_room_temp_entity": "Sensor waarvan de waarde bij elke poll als externe kamertemperatuur naar de warmtepomp wordt geschreven wanneer Modbus-schrijven is ingeschakeld. Vereist door de externe sensormodus in de app; leeg laten om uit te schakelen.",
-          "telemetry": "Een wekelijkse samenvatting zonder identificatoren (model, firmware, installatie-instellingen, geïdentificeerde grootheden en enkele tellers). Verstuurt nooit namen, entity-id's, coördinaten, energietotalen of reeksen.",
+          "telemetry": "Een samenvatting zonder identificatoren elke vijf dagen (model, firmware, installatie-instellingen, geïdentificeerde grootheden en enkele tellers). Verstuurt nooit namen, entity-id's, coördinaten, energietotalen of reeksen.",
           "curve_solar_term": "Verlaagt de aanvoer met de geïdentificeerde zonnewinst; geïdentificeerd en gemeten, daarom standaard aan.",
           "curve_cop_feedback_term": "Verlaagt de aanvoer zolang de gemeten COP onder zijn geleerde referentie ligt",
           "curve_precharge_term": "Verhoogt de aanvoer vóór een voorspelde koude-inval",
@@ -1072,7 +1072,7 @@
     },
     "telemetry_upload": {
       "name": "Anonieme samenvatting nu versturen",
-      "description": "Verstuurt de optionele samenvatting meteen in plaats van te wachten op de wekelijkse upload."
+      "description": "Verstuurt de optionele samenvatting meteen in plaats van te wachten op de upload elke vijf dagen."
     },
     "telemetry_delete": {
       "name": "Verstuurde samenvattingen verwijderen",
@@ -1102,7 +1102,7 @@
           },
           "grant": {
             "title": "Bedankt",
-            "description": "Er wordt wekelijks een anonieme samenvatting van deze installatie gedeeld. Je kunt dit uitzetten in de instellingen van de integratie."
+            "description": "Er wordt elke vijf dagen een anonieme samenvatting van deze installatie gedeeld. Je kunt dit uitzetten in de instellingen van de integratie."
           },
           "decline": {
             "title": "Er wordt niets verstuurd",

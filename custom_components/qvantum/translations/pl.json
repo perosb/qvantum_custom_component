@@ -1003,7 +1003,7 @@
           "modbus_write": "Aktywując zapis przez Modbus, bierzesz pełną odpowiedzialność za wszelkie wartości zapisane przez interfejs. Producent nie ponosi odpowiedzialności za problemy spowodowane przez nieprawidłowe lub wykraczające poza zakres wartości, a takie działania mogą unieważnić gwarancję i/lub wpłynąć na żywotność i wydajność produktu.",
           "scan_interval": "Jak często odpytywane jest API chmury Qvantum. Domyślnie 120 sekund.",
           "external_room_temp_entity": "Czujnik, którego wartość jest przesyłana do pompy ciepła jako zewnętrzna temperatura pokojowa przy każdym odpytywaniu, gdy zapis przez Modbus jest włączony. Wymagany przez tryb czujnika zewnętrznego w aplikacji; pozostaw puste, aby wyłączyć.",
-          "telemetry": "Cotygodniowe podsumowanie bez identyfikatorów (model, firmware, ustawienia instalacji, zidentyfikowane wielkości i kilka liczników). Nigdy nie wysyła nazw, identyfikatorów encji, współrzędnych, sum energii ani serii.",
+          "telemetry": "Podsumowanie bez identyfikatorów co pięć dni (model, firmware, ustawienia instalacji, zidentyfikowane wielkości i kilka liczników). Nigdy nie wysyła nazw, identyfikatorów encji, współrzędnych, sum energii ani serii.",
           "curve_solar_term": "Obniża zasilanie o zidentyfikowany zysk słoneczny; zidentyfikowany i zmierzony, dlatego domyślnie włączony.",
           "curve_cop_feedback_term": "Obniża zasilanie, gdy zmierzony COP jest poniżej wyuczonego odniesienia",
           "curve_precharge_term": "Podnosi zasilanie przed prognozowanym spadkiem temperatury",
@@ -1072,7 +1072,7 @@
     },
     "telemetry_upload": {
       "name": "Wyślij anonimowe podsumowanie teraz",
-      "description": "Wysyła opcjonalne podsumowanie natychmiast, zamiast czekać na cotygodniowe wysyłanie."
+      "description": "Wysyła opcjonalne podsumowanie natychmiast, zamiast czekać na wysyłanie co pięć dni."
     },
     "telemetry_delete": {
       "name": "Usuń wysłane podsumowania",
@@ -1094,7 +1094,7 @@
         "step": {
           "init": {
             "title": "Udostępnić anonimowe dane eksploatacyjne?",
-            "description": "Pomóż ulepszyć adaptacyjną krzywą grzewczą w innych instalacjach. Raz w tygodniu wysyłane jest krótkie podsumowanie bez identyfikatorów: model pompy i firmware, ustawienia instalacji, zidentyfikowane wielkości (straty ciepła, stała czasowa, wzmocnienie pomieszczenia, model solarny) oraz kilka liczników. Nie ma w nim nazw, identyfikatorów encji, współrzędnych, sum energii ani serii. Nic nie jest wysyłane przed Twoją odpowiedzią. Możesz to zmienić w dowolnym momencie w ustawieniach integracji; wyłączenie zatrzymuje udostępnianie. Odmowa nie wpływa na adaptacyjną krzywą.",
+            "description": "Pomóż ulepszyć adaptacyjną krzywą grzewczą w innych instalacjach. Co pięć dni wysyłane jest krótkie podsumowanie bez identyfikatorów: model pompy i firmware, ustawienia instalacji, zidentyfikowane wielkości (straty ciepła, stała czasowa, wzmocnienie pomieszczenia, model solarny) oraz kilka liczników. Nie ma w nim nazw, identyfikatorów encji, współrzędnych, sum energii ani serii. Nic nie jest wysyłane przed Twoją odpowiedzią. Możesz to zmienić w dowolnym momencie w ustawieniach integracji; wyłączenie zatrzymuje udostępnianie. Odmowa nie wpływa na adaptacyjną krzywą.",
             "menu_options": {
               "grant": "Wspieram",
               "decline": "Nie, dziękuję"

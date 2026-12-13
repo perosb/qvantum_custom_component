@@ -348,3 +348,59 @@ def test_adaptive_curve_entity_names_share_one_prefix_per_locale():
         if len(prefixes) > 1:
             failures.append(f"{path.name}: {dict(prefixes)}")
     assert not failures, "inconsistent adaptive-curve prefixes: " + "; ".join(failures)
+
+
+#: Week words per locale, matched anywhere in the string: Polish and Dutch
+#: inflect them inside a compound ("Cotygodniowe", "wekelijkse"), which a
+#: leading word boundary would miss. The dict is also the shipped-locale list,
+#: so a new translation has to declare its words instead of silently skipping
+#: the guard.
+_WEEK_WORDS = {
+    "cs": r"týden|týdn",
+    "da": r"ugent",
+    "de": r"woche|wöchent",
+    "en": r"week",
+    "es": r"semana",
+    "fi": r"\bviiko",
+    "fr": r"hebdo",
+    # Hungarian "heti"/"hetente" (weekly) needs the boundary: Finnish "heti"
+    # means *immediately*, so the stem is only read in hu.json.
+    "hu": r"\bheti|\bhetente",
+    "nl": r"wekelij|week",
+    "pl": r"tygodni|tydzie",
+    "sv": r"vecko|vecka",
+}
+
+
+def test_the_telemetry_cadence_is_not_stated_as_weekly():
+    """The upload interval is five days; a locale that says weekly lies.
+
+    #637 moved `UPLOAD_INTERVAL` to five days and updated only English, so ten
+    locales promised a weekly upload. Key parity cannot see this (the keys are
+    identical) and the cadence is prose, so this is the cheap text guard: it
+    does not prove a locale is right, only that the known regression is not
+    back. Scoped to the telemetry strings so an unrelated "week" stays legal.
+    """
+    paths = (
+        ("options", "step", "init", "data_description", "telemetry"),
+        ("services", "telemetry_upload", "description"),
+        ("issues", "telemetry_consent", "fix_flow", "step", "init", "description"),
+        ("issues", "telemetry_consent", "fix_flow", "step", "grant", "description"),
+    )
+    locale_files = sorted(TRANSLATIONS_DIR.glob("*.json"))
+    assert {path.stem for path in locale_files} == set(_WEEK_WORDS), (
+        "a locale was added or removed: declare its week words in _WEEK_WORDS"
+    )
+    for path in locale_files:
+        pattern = re.compile(_WEEK_WORDS[path.stem], re.IGNORECASE)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for keys in paths:
+            node: object = data
+            for key in keys:
+                node = node.get(key) if isinstance(node, dict) else None
+            if not isinstance(node, str):
+                continue
+            assert not pattern.search(node), (
+                f"{path.name} {'.'.join(keys)} still promises a weekly "
+                f"upload: {node!r}"
+            )
