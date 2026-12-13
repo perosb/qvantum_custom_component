@@ -1531,7 +1531,9 @@ saturated for the whole daylight period, which is why the term behaved as a
 switch rather than a proportional correction. Both numbers travel:
 `solar_raw_c` is the request before the clamp and `solar_raw_source` says which
 conversion made it — the two differ by ~3× on a bright hour, so a raw value
-without its source cannot be read.
+without its source cannot be read. `solar_raw_source` is `None` whenever no
+conversion produced the value — no identified aperture, or no gain (GHI 0 at
+night) — because claiming either path would credit a conversion that never ran.
 
 The clamp itself is unchanged: `SOLAR_MAX_C` bounds how far sunlight may pull the
 flow temperature down, and it is deliberately *not* re-derived here. The

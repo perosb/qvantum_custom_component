@@ -667,7 +667,7 @@ def _emitter_gain_w_per_k(
     return SOLAR_EMITTER_EXPONENT * q_actual_w / delta
 
 
-def solar_raw_adjustment_c(
+def solar_raw_adjustment(
     model: SolarModel | None,
     ghi_by_hour: Mapping[int, float],
     now_ts: int,
@@ -678,8 +678,14 @@ def solar_raw_adjustment_c(
     q_actual_w: float | None = None,
     supply_temperature_c: float | None = None,
     room_temperature_c: float | None = None,
-) -> float:
-    """The solar correction the model asks for, **before** ``SOLAR_MAX_C``.
+) -> tuple[float, str | None]:
+    """The solar correction the model asks for, **before** ``SOLAR_MAX_C``, with its source.
+
+    The source is the conversion that produced the value, decided in the same
+    branches that compute it, so it cannot credit a path that never ran:
+    ``None`` when there is no identified aperture and when there is no gain
+    (GHI 0 at night returns before either conversion is consulted), otherwise
+    ``"emitter"`` or ``"curve"``.
 
     Two conversions from the identified gain ``G`` in watts to supply degrees:
 
@@ -704,18 +710,44 @@ def solar_raw_adjustment_c(
     """
     aperture, loss_w_per_k = effective_solar_model(model, daily)
     if aperture <= 0.0 or loss_w_per_k <= 0.0:
-        return 0.0
+        return 0.0, None
     gain_w = solar_gain_w_now(model, daily, ghi_by_hour, now_ts)
     if gain_w <= 0.0:
-        return 0.0
+        return 0.0, None
     emitter_w_per_k = _emitter_gain_w_per_k(
         q_actual_w, supply_temperature_c, room_temperature_c
     )
     if emitter_w_per_k is not None:
-        return -gain_w / emitter_w_per_k
+        return -gain_w / emitter_w_per_k, SOLAR_CONVERSION_EMITTER
     reference = 0.0 if forecast_temperature_c is None else forecast_temperature_c
     slope = curve_slope(points, reference)
-    return slope * (gain_w / loss_w_per_k)
+    return slope * (gain_w / loss_w_per_k), SOLAR_CONVERSION_CURVE
+
+
+def solar_raw_adjustment_c(
+    model: SolarModel | None,
+    ghi_by_hour: Mapping[int, float],
+    now_ts: int,
+    points: Sequence[tuple[float, float]],
+    forecast_temperature_c: float | None,
+    daily: SolarDailyModel | None = None,
+    *,
+    q_actual_w: float | None = None,
+    supply_temperature_c: float | None = None,
+    room_temperature_c: float | None = None,
+) -> float:
+    """The raw value only; :func:`solar_raw_adjustment` also names its source."""
+    return solar_raw_adjustment(
+        model,
+        ghi_by_hour,
+        now_ts,
+        points,
+        forecast_temperature_c,
+        daily,
+        q_actual_w=q_actual_w,
+        supply_temperature_c=supply_temperature_c,
+        room_temperature_c=room_temperature_c,
+    )[0]
 
 
 def smooth_wind(
@@ -2180,7 +2212,10 @@ def compute_curve(
     # how much of the term the bound is eating (`solar_raw_source` says which
     # conversion produced it).
     if solar_enabled:
-        solar_raw_c = solar_raw_adjustment_c(
+        # The source comes from the same function that produced the value, so
+        # it cannot credit a conversion that never ran (no aperture, or no
+        # gain at GHI 0): one definition, not a second copy of the gates.
+        solar_raw_c, solar_raw_source = solar_raw_adjustment(
             model,
             ghi_by_hour,
             now_ts,
@@ -2192,20 +2227,6 @@ def compute_curve(
             room_temperature_c=room_temperature_c,
         )
         solar_c = _clamp(solar_raw_c, -SOLAR_MAX_C, 0.0)
-        # The source names the conversion that produced the raw value. With
-        # no identified aperture neither conversion ran (the raw request is
-        # 0 before the emitter gain is ever consulted), so there is no
-        # source to report — claiming either would credit a path that never
-        # executed. Aperture first, then the emitter-vs-curve choice.
-        if effective_solar_model(model, daily_model)[0] <= 0.0:
-            solar_raw_source = None
-        elif (
-            _emitter_gain_w_per_k(q_actual_w, supply_temperature_c, room_temperature_c)
-            is not None
-        ):
-            solar_raw_source = SOLAR_CONVERSION_EMITTER
-        else:
-            solar_raw_source = SOLAR_CONVERSION_CURVE
     else:
         solar_raw_c = 0.0
         solar_c = 0.0
