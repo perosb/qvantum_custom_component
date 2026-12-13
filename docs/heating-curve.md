@@ -972,8 +972,11 @@ Turning the switch on:
 
 Active cycles write only points that changed by at least
 `MIN_WRITE_DELTA_C` (0.75 K) against the integer the pump holds, one at a
-time with a pause — plus a knot the shape projection has to raise and one
-outside the pump's limits, which are written whatever the dead band says. Any failed write, an out-of-range or non-monotone table, or a lost
+time with a pause — plus a held warm knot that a stale value left breaking
+the table's shape (forced down to its ideal rounding instead of dragging
+the colder knots up to it), a knot the shape projection still has to raise,
+and one outside the pump's limits, which are written whatever the dead band
+says. Any failed write, an out-of-range or non-monotone table, or a lost
 connection writes holding 22 back to Auto and turns the switch off. If the
 pump is instead moved off User defined, the coordinator returns to shadow
 without touching holding 22 and opens the `curve_left_user_defined` repair
@@ -1065,9 +1068,13 @@ the registers hold whole degrees:
   installation, the +10 knot changed 32 times in two days that way, and each
   rewrite of the cold end moved a number no weather could read.
 - **The table the pump will end up with is the one validated.** Holding a stale
-  knot can invert the written table (+30 = 21 beside +20 = 20), so the result is
-  projected onto the non-decreasing shape; a knot the projection has to raise is
-  written even when it is out of reach. A knot left outside the pump's own
+  knot can invert the written table (+30 = 21 beside +20 = 20). When the knot
+  that breaks the shape is a held one — out of reach, still inside the pump's
+  limits — and its ideal rounding is lower, that knot is forced down to its
+  ideal rounding: the warm stale knot is the culprit, not the colder knot it
+  would otherwise drag up with it. Any other inversion is projected onto the
+  non-decreasing shape by raising the colder knot, and a knot the projection
+  has to raise is written even when it is out of reach. A knot left outside the pump's own
   supply limits — a lowered `max_heating_supply` — is brought inside them rather
   than triggering the safety reversion, and an unreadable knot is always
   written. The computed table is validated against the pump's limits and the

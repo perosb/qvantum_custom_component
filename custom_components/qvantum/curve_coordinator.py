@@ -2148,11 +2148,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
            ``MIN_WRITE_DELTA_C`` away from the value on the pump — plain
            rounding would flip a knot sitting on its rounding boundary every
            cycle.
-        3. The result is projected onto the non-decreasing shape, because
-           holding a stale knot can invert the written table even when the
-           computed one is valid. A knot the projection has to raise is written
-           even when it is outside the reachable range: leaving it would put a
-           table on the pump that its own curve guard may refuse.
+        3. Holding a stale knot can invert the written table even when the
+           computed one is valid. If the knot that breaks the shape is a held
+           one (unread out of reach, still in its limits) and its ideal rounding
+           is lower, it is forced down to that rounding: the warm stale knot
+           is the culprit, not the colder knot the shape has to clear. Any
+           other inversion is projected onto the non-decreasing shape by
+           raising the colder knot instead, written even when it is outside
+           the reachable range: leaving it would put a table on the pump that
+           its own curve guard may refuse.
 
         The caller has already validated the computed table, and every target
         here is either one of its rounded points, the pump's own value inside
@@ -2168,8 +2172,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         )
 
         targets: dict[str, int] = {}
+        ideal_rounded: dict[str, int] = {}
+        held: set[str] = set()
         forced: set[str] = set()
         for key, rounded in result.integer_points():
+            ideal_rounded[key] = int(rounded)
             current = self._pump_point(values, key)
             supply = self._numeric(ideal.get(key))
             if supply is None:
@@ -2188,11 +2195,35 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 # Out of reach and still legal under the pump's own limits:
                 # leave it exactly as the pump holds it.
                 targets[key] = current
+                held.add(key)
             else:
                 # The pump's limits moved under a knot the weather cannot
                 # reach; it still has to be brought inside them.
                 targets[key] = int(rounded)
                 forced.add(key)
+
+        # Lower a held warm knot that breaks the shape instead of dragging the
+        # colder knots up to it. Fixing it moves the knot off ``held`` (the
+        # target no longer equals what the pump holds), so each changed sweep
+        # retires at least one held knot and the rescue terminates — the
+        # computed ideals are monotone, so repair converges. Lowering can
+        # invert the pair before it, which the next sweep picks up.
+        for _ in range(len(CURVE_KEYS)):
+            changed = False
+            for index in range(1, len(CURVE_KEYS)):
+                key = CURVE_KEYS[index]
+                previous_key = CURVE_KEYS[index - 1]
+                if (
+                    targets[key] < targets[previous_key]
+                    and previous_key in held
+                    and ideal_rounded[previous_key] < targets[previous_key]
+                ):
+                    targets[previous_key] = ideal_rounded[previous_key]
+                    held.discard(previous_key)
+                    forced.add(previous_key)
+                    changed = True
+            if not changed:
+                break
 
         projected: set[str] = set()
         previous: int | None = None
