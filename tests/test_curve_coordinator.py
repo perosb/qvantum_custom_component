@@ -4557,9 +4557,11 @@ async def test_apply_active_writes_a_knot_past_the_dead_band() -> None:
     assert client.set_heating_curve_point.await_args_list[0].args[2] == 43
 
 
-async def test_apply_active_projects_a_stale_warm_knot_onto_the_shape() -> None:
+async def test_apply_active_lowers_a_stale_warm_knot_to_its_ideal() -> None:
     # The pump holds +30 = 21 from an earlier cycle while +20 sits in its dead
-    # band; writing 20 would put an inverted table on the pump.
+    # band; writing 20 would invert the table. The held warm knot is the
+    # culprit, so it is forced to its ideal (20) rather than the projection
+    # dragging +20 up to the stale value.
     current = {**BASELINE, "curve_30": 21, "curve_20": 20}
     target = {**BASELINE, "curve_30": 20.0, "curve_20": 20.4}
     coordinator, client = make_writable_coordinator(
@@ -4571,8 +4573,88 @@ async def test_apply_active_projects_a_stale_warm_knot_onto_the_shape() -> None:
         await coordinator._async_apply_active(make_result(target))
 
     written = [call.args[1] for call in client.set_heating_curve_point.call_args_list]
-    assert written == ["curve_20"]
-    assert client.set_heating_curve_point.await_args_list[0].args[2] == 21
+    assert written == ["curve_30"]
+    assert client.set_heating_curve_point.await_args_list[0].args[2] == 20
+
+
+async def test_apply_active_forces_a_stale_warm_knot_down_instead_of_raising_colder_knots() -> None:
+    # A +30 knot left at 50 while the ideal is 25 and the forecast is 5 °C:
+    # the projection used to drag curve_20…curve_minus_10 up to 50 one knot at
+    # a time. The held knot is forced to its ideal; no colder knot moves.
+    current = {**BASELINE, "curve_30": 50}
+    coordinator, client = make_writable_coordinator(
+        points=BASELINE, settings={"curve_type_heating": 1, **current}
+    )
+    coordinator._mode = "active"
+    coordinator._forecast = make_forecast(temperature=5.0)
+
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        await coordinator._async_apply_active(make_result())
+
+    written = [call.args[1] for call in client.set_heating_curve_point.call_args_list]
+    assert written == ["curve_30"]
+    assert client.set_heating_curve_point.await_args_list[0].args[2] == 25
+    # No colder knot was dragged up to the stale value.
+    assert coordinator._main.data["values"]["curve_20"] == 30.0
+    assert coordinator._main.data["values"]["curve_10"] == 36.0
+
+
+async def test_apply_active_lowers_stacked_held_warm_knots() -> None:
+    # Three held warm knots all stale at 50 (ideals 20/21/24) with a cold
+    # forecast that cannot reach any of them: lowering +10 (the one the
+    # reachable +0 pair exposes) leaves +20 as the next culprit, then +30 —
+    # the rescue needs one sweep per knot, retiring it from ``held`` each time.
+    current = {
+        **BASELINE,
+        "curve_30": 50,
+        "curve_20": 50,
+        "curve_10": 50,
+    }
+    target = {**BASELINE, "curve_30": 20.0, "curve_20": 21.0, "curve_10": 24.0}
+    coordinator, client = make_writable_coordinator(
+        points=target,
+        settings={"curve_type_heating": 1, "bt1": -5.0, **current},
+    )
+    coordinator._mode = "active"
+    coordinator._forecast = make_forecast(temperature=-5.0)
+
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        await coordinator._async_apply_active(make_result(target))
+
+    assert coordinator._write_scope == ("curve_0", "curve_minus_10", "curve_minus_20")
+    written = [call.args[1] for call in client.set_heating_curve_point.call_args_list]
+    assert written == ["curve_30", "curve_20", "curve_10"]
+    values = [call.args[2] for call in client.set_heating_curve_point.await_args_list]
+    assert values == [20, 21, 24]
+    assert coordinator._main.data["values"]["curve_0"] == 42.0
+
+
+async def test_apply_active_projects_when_the_culprit_is_not_held() -> None:
+    # The warm culprit sits *inside* reach and inside its dead band (ideal
+    # 29.4 against the pump's 30), so it is not a held knot and the rescue
+    # must not touch it: the colder knot is projected up to its value
+    # instead, exactly as before the rescue existed.
+    current = {**BASELINE, "curve_30": 30, "curve_20": 36, "curve_10": 36}
+    target = {
+        **BASELINE,
+        "curve_30": 29.4,
+        "curve_20": 29.4,
+        "curve_10": 30.0,
+    }
+    coordinator, client = make_writable_coordinator(
+        points=target,
+        settings={"curve_type_heating": 1, "bt1": 25.0, **current},
+    )
+    coordinator._mode = "active"
+    coordinator._forecast = make_forecast(temperature=25.0)
+
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        await coordinator._async_apply_active(make_result(target))
+
+    written = [call.args[1] for call in client.set_heating_curve_point.call_args_list]
+    assert written == ["curve_20", "curve_10"]
+    values = [call.args[2] for call in client.set_heating_curve_point.await_args_list]
+    assert values == [30, 30]
 
 
 async def test_apply_active_always_writes_an_unreadable_knot() -> None:
