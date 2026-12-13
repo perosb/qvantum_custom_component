@@ -13,7 +13,6 @@ from custom_components.qvantum.heating_curve import (
     BASELINE_MIN_CORRECTION_C,
     CAP_EPSILON_C,
     COP_FEEDBACK_MAX_C,
-    CURVE_KEYS,
     INDOOR_CAP_C,
     LOAD_MAX_C,
     MAX_SUPPLY_C,
@@ -2575,9 +2574,10 @@ def test_compute_curve_applies_solar_only_when_enabled() -> None:
 class TestPointsInReach:
     """Which knots the write path may skip: the reach of the forecast."""
 
-    def test_no_forecast_and_no_outdoor_writes_everything(self):
-        assert points_in_reach({}) == CURVE_KEYS
-        assert points_in_reach({0: None, 3600: "x"}, outdoor_c=None) == CURVE_KEYS
+    def test_no_forecast_and_no_outdoor_writes_nothing(self):
+        assert points_in_reach({}) == ()
+        assert points_in_reach({0: None, 3600: "x"}, outdoor_c=None) == ()
+        assert points_in_reach({}, outdoor_c=float("nan")) == ()
 
     def test_a_cold_hour_that_already_happened_is_not_reachable(self):
         # The payload carries the last hours too; a cold one behind us cannot
@@ -2597,7 +2597,7 @@ class TestPointsInReach:
 
     def test_a_forecast_entirely_behind_is_the_same_as_no_forecast(self):
         now = 1_800_000_000
-        assert points_in_reach({now - 3600: -20.0}, now_ts=now + 60) == CURVE_KEYS
+        assert points_in_reach({now - 3600: -20.0}, now_ts=now + 60) == ()
 
     def test_a_mild_forecast_leaves_the_cold_end_alone(self):
         # 3.4 … 14.1 °C uses the 10→20, 10→0 and 0→−10 segments; −20 and −30

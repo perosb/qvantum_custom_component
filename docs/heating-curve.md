@@ -1082,8 +1082,10 @@ the registers hold whole degrees:
   overshoot only moves the pump onto a flatter, lower part of the curve that the
   supply floor already covers. The scope needs a reading, not a forecast: with
   no forecast it follows the measured outdoor temperature alone (a bracket
-  around that reading), and only when neither exists are all seven knots in
-  scope. A sensor can therefore show the ideal value for a knot the pump holds
+  around that reading), and when neither exists the scope is empty — no knot
+  is rewritten for weather's sake and no curve-end counter day is marked,
+  while a knot that must be written anyway (unreadable, or outside the pump's
+  own limits) is still forced. A sensor can therefore show the ideal value for a knot the pump holds
   older — `write_scope` in the diagnostics lists the knots of the last active
   cycle.
 - **A dead band per knot** (`MIN_WRITE_DELTA_C` = 0.75 K). A knot is rewritten
