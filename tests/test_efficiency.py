@@ -333,6 +333,18 @@ class TestCopHeatingLowNote:
     def test_a_below_floor_ratio_is_never_labelled(self):
         assert cop_heating_low_note(0.6, 18.0, True) is None
 
+    def test_exactly_the_floor_is_the_bottom_of_the_band(self):
+        """1.0 publishes, so it carries the marker like any low ratio.
+
+        The floor is the boundary of possible, not a machine limit:
+        ``heating_ratio_below_floor`` is strict, so exactly 1.0 is published
+        and a hot buffer at that ratio is the same measured regime as at 1.05.
+        Excluding it was an artefact of the ``<=`` that keeps sub-floor ratios
+        out; 0.99 stays unlabelled.
+        """
+        assert cop_heating_low_note(1.0, 18.0, True) == "buffer_above_circuit"
+        assert cop_heating_low_note(0.99, 18.0, True) is None
+
     def test_a_thin_window_is_not_evidence_about_the_machine(self):
         assert cop_heating_low_note(1.4, 18.0, False) is None
 
