@@ -4815,6 +4815,84 @@ async def test_apply_active_reverts_on_invalid_points() -> None:
     assert client.set_heating_curve_point.await_args_list == []
 
 
+async def test_apply_active_reverts_when_a_write_is_not_applied() -> None:
+    """A transport answer without APPLIED reverts under ``write_not_applied``."""
+    coordinator, client = make_writable_coordinator(
+        points={**BASELINE, "curve_0": 43.0},
+        settings={"curve_type_heating": 1, **BASELINE},
+    )
+    coordinator._mode = "active"
+    client.set_heating_curve_point.return_value = {}
+
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        await coordinator._async_apply_active(
+            make_result({**BASELINE, "curve_0": 43.0})
+        )
+
+    assert not coordinator.active
+    assert coordinator._counters["revert_reasons"]["write_not_applied"] == 1
+    assert client.set_curve_type_heating.await_args_list[-1].args == (
+        "test_device_123",
+        0,
+    )
+
+
+async def test_apply_active_reverts_when_writes_are_disabled() -> None:
+    """An unwritable transport reverts under ``writes_disabled`` and latches."""
+    coordinator, client = make_writable_coordinator(settings={"curve_type_heating": 1})
+    coordinator._mode = "active"
+    client.writable = False
+
+    await coordinator._async_apply_active(make_result())
+
+    assert not coordinator.active
+    assert coordinator._counters["revert_reasons"]["writes_disabled"] == 1
+    # The Auto hand-back could not be written either, so it stays owed.
+    assert coordinator._revert_pending is True
+    assert client.set_heating_curve_point.await_args_list == []
+
+
+async def test_apply_active_reverts_without_a_device_id() -> None:
+    """No pump device id reverts under ``no_device_id`` and latches."""
+    coordinator, client = make_writable_coordinator(settings={"curve_type_heating": 1})
+    coordinator._mode = "active"
+    coordinator._main.device_id = None
+
+    await coordinator._async_apply_active(make_result())
+
+    assert not coordinator.active
+    assert coordinator._counters["revert_reasons"]["no_device_id"] == 1
+    assert coordinator._revert_pending is True
+    assert client.set_heating_curve_point.await_args_list == []
+
+
+async def test_activation_reverts_when_the_readback_cannot_be_verified() -> None:
+    """An unreadable readback after the point writes reverts (``points_unverified``).
+
+    The coordinator never became active, so no revert is *counted* — but the
+    safety path still writes Auto back before the activation fails.
+    """
+    coordinator, client = make_writable_coordinator(settings={"curve_type_heating": 0})
+    payload = client.get_settings.return_value
+    client.get_settings.side_effect = [payload, RuntimeError("readback down")]
+
+    with (
+        patch.object(cc.asyncio, "sleep", AsyncMock()),
+        pytest.raises(HomeAssistantError, match="Could not verify curve points"),
+    ):
+        await coordinator._async_activate()
+
+    assert not coordinator.active
+    assert client.set_heating_curve_point.await_count == len(BASELINE)
+    assert client.set_curve_type_heating.await_args_list[-1].args == (
+        "test_device_123",
+        0,
+    )
+    assert coordinator._counters.get("revert_reasons", {}).get(
+        "points_unverified", 0
+    ) == 0
+
+
 async def test_restore_loads_control_mode() -> None:
     store = FakeStore(
         {"baseline": BASELINE, "mode": "active", "revert_pending": True}
