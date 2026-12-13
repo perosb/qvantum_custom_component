@@ -1502,7 +1502,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         Three gates, all of which a dump can re-derive: the seed must be
         **fresh** (``TRIM_SEED_MAX_AGE_DAYS``: the house's need changes with a
         season, and a stale seed is worse than zero because the loop has to
-        undo it), it must have been learned against **this** baseline (a knot
+        undo it — and known to be fresh, because a seed restored without its
+        stamp has an unknown age, which is not a young age), it must have been
+        learned against **this** baseline (a knot
         the learning or the app moved would get a correction that belongs to
         the old shape), and it must not overwrite trims that already exist (a
         reload while active restores those, and they are newer).
@@ -1513,7 +1515,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return False
         if self._baseline is None:
             return False
-        if self._trim_seed_ts is not None and (
+        if self._trim_seed_ts is None:
+            _LOGGER.debug("Trim seed not applied: the seed carries no timestamp")
+            return False
+        if (
             dt_util.utcnow().timestamp() - self._trim_seed_ts
             > TRIM_SEED_MAX_AGE_DAYS * 86400.0
         ):
@@ -2597,28 +2602,35 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         A completed attempt (fit accepted or rejected) waits the full refresh
         interval: the inputs cannot change within the hour. An attempt that
         could not fetch them retries after :data:`CALIBRATION_RETRY_HOURS`,
-        so one transient network failure does not cost a day of staleness.
+        so one transient network failure does not cost a day of staleness. A
+        stamp with no outcome (``None``) is an attempt that never finished —
+        the process died between the stamp and the result — so it retries on
+        the short interval too; only a recorded success waits the day.
         """
         if self._last_calibration_ts is None:
             return True
         interval = (
             CALIBRATION_REFRESH_HOURS
-            if self._last_calibration_ok is not False
+            if self._last_calibration_ok is True
             else CALIBRATION_RETRY_HOURS
         )
         return now_ts - self._last_calibration_ts >= interval * 3600
 
     async def _async_calibrate(self, now_ts: float) -> None:
+        latitude = self.hass.config.latitude
+        longitude = self.hass.config.longitude
+        if latitude is None or longitude is None:
+            # A permanently missing location is not an attempt: stamping it
+            # would leave a stamp with no outcome. With no stamp the throttle
+            # already reports due, so a location configured later calibrates
+            # on the next cycle either way.
+            return
         # Record the attempt before any IO: an attempt that cannot fetch its
         # inputs (fresh install, no history, network) must not re-fetch 60 days
         # of archive plus statistics on every 15-minute cycle.
         self._last_calibration_ts = now_ts
         self._last_calibration_ok = None
         await self._async_persist()
-        latitude = self.hass.config.latitude
-        longitude = self.hass.config.longitude
-        if latitude is None or longitude is None:
-            return
         try:
             today = dt_util.utcnow().date()
             history = await fetch_weather_history(
