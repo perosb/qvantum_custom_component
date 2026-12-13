@@ -799,7 +799,10 @@ The rules that must not drift:
   `wind_adjustment_c` blends the local relative pair (w/a) with
   `WIND_RELATIVE_PRIOR_PER_MS` by `t²/(t²+4)` — the fleet identifies it
   (2.06 ± 0.56 %/ms, t 3.68), a house cannot. The winter pair is evidence even
-  when its own gate refused it (that gate says "may act alone").
+  when its own gate refused it for significance (that gate says "may act
+  alone") — but a pair refused for **instability** (`wind_winter_unstable`:
+  halves/jackknife disagreement, or a half too short to check) is not
+  evidence at any weight and never reaches the shrinkage.
 - The wind coefficient is identified **twice**, and from v26 both of them feed
   `wind_c` — only through the shrinkage above, never at face value: the coupled
   four-column fit (`wind_valid`) and a **winter** fit without the GHI column

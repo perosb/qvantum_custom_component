@@ -285,6 +285,7 @@ def _solar_daily_model() -> SolarDailyModel:
         a_w_per_k_winter=150.0,
         wind_winter_vif=1.4,
         wind_winter_valid=True,
+        wind_winter_unstable=True,
         wind_winter_notes="cold_hours=612 w=1.60 t=2.80",
         a_w_per_k_cop=93.9,
         b_m2_cop=2.71,
@@ -868,6 +869,7 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     # `a`/`b` — neither of them applied, which `valid` and `b_m2` above prove.
     assert curve["model_daily"]["w_per_ms_winter"] == pytest.approx(1.6)
     assert curve["model_daily"]["wind_winter_valid"] is True
+    assert curve["model_daily"]["wind_winter_unstable"] is True
     assert curve["model_daily"]["a_w_per_k_cop"] == pytest.approx(93.9)
     assert curve["model_daily"]["b_m2_cop"] == pytest.approx(2.71)
     assert curve["model_daily"]["cop_days"] == 25

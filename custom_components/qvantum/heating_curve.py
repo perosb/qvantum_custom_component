@@ -734,6 +734,25 @@ def smooth_wind(
     return sum(values) / len(values)
 
 
+def _wind_physical_relative(w: float | None, a: float | None) -> float | None:
+    """The relative coefficient, or ``None`` when the pair is unphysical.
+
+    Sign and the a-relative bound are re-checked here because a refused fit
+    still publishes its numbers: ``w < 0``, ``a <= 0`` (the winter fit runs on
+    the windows whose balance was refused for exactly that) and an oversized
+    ``w`` all leave the coefficients in the export with a note. Two negatives
+    divide to a positive ratio, so a truthiness test would hand the term a
+    coefficient from a balance the model itself calls unphysical. Shared by
+    ``wind_relative_per_ms`` and ``wind_evidence`` so the reported supplier
+    cannot drift from the pair that supplied the coefficient.
+    """
+    if w is None or a is None or w <= 0.0 or a <= 0.0:
+        return None
+    if w > a * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS:
+        return None
+    return w / a
+
+
 def wind_relative_per_ms(
     daily: SolarDailyModel | None,
 ) -> tuple[float, float | None] | None:
@@ -743,42 +762,35 @@ def wind_relative_per_ms(
     **winter** pair — the same interaction fitted without the GHI column — is the
     evidence, because that is the fit that exists in a window whose solar
     balance was refused, which is the common case. Its numbers are used whether
-    or not its own gate passed: that gate answers "may this act alone", and the
-    caller's weight answers "how much of it acts". Each is divided by its *own*
+    or not its own gate passed *for significance*: that gate answers "may this
+    act alone", and the caller's weight answers "how much of it acts". A pair
+    refused for *instability* (``wind_winter_unstable``) is the exception — it
+    is not evidence at any weight, so it never reaches the shrinkage. Each is
+    divided by its *own*
     loss coefficient: an aperture is only meaningful with the ``a`` it was
     fitted against, and so is a wind coefficient.
 
     ``None`` when neither pair carries a positive coefficient.
     """
-    def physical(w: float | None, a: float | None) -> float | None:
-        """The relative coefficient, or ``None`` when the pair is unphysical.
-
-        Sign and the a-relative bound are re-checked here because a refused fit
-        still publishes its numbers: ``w < 0``, ``a <= 0`` (this fit runs on the
-        windows whose balance was refused for exactly that) and an oversized
-        ``w`` all leave the coefficients in the export with a note. Two
-        negatives divide to a positive ratio, so a truthiness test would hand
-        the term a coefficient from a balance the model itself calls unphysical.
-        """
-        if w is None or a is None or w <= 0.0 or a <= 0.0:
-            return None
-        if w > a * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS:
-            return None
-        return w / a
-
     if daily is None:
         return None
     if daily.wind_valid:
-        relative = physical(daily.w_per_ms, daily.a_w_per_k)
+        relative = _wind_physical_relative(daily.w_per_ms, daily.a_w_per_k)
         if relative is not None:
             return relative, daily.w_t_stat
-    relative = physical(daily.w_per_ms_winter, daily.a_w_per_k_winter)
-    if relative is not None:
-        # ``wind_winter_valid`` is deliberately not required: it says whether the
-        # pair may act *alone*, and the shrinkage weight is what decides how much
-        # of it acts. On the pool no winter pair is valid (0 of 9) while four
-        # carry the numbers, so requiring it would keep the term dead everywhere.
-        return relative, daily.w_t_stat_winter
+    if not daily.wind_winter_unstable:
+        relative = _wind_physical_relative(
+            daily.w_per_ms_winter, daily.a_w_per_k_winter
+        )
+        if relative is not None:
+            # ``wind_winter_valid`` is deliberately not required: it says whether
+            # the pair may act *alone*, and the shrinkage weight is what decides
+            # how much of it acts. On the pool no winter pair is valid (0 of 9)
+            # while four carry the numbers, so requiring it would keep the term
+            # dead everywhere. Instability is the one refusal that does block:
+            # a pair its own halves or jackknife disown carries no weight at
+            # any shrinkage setting.
+            return relative, daily.w_t_stat_winter
     return None
 
 
@@ -809,14 +821,20 @@ def wind_applied_relative_per_ms(daily: SolarDailyModel | None) -> float | None:
 
 
 def wind_evidence(daily: SolarDailyModel | None) -> str | None:
-    """Which fit supplied the coefficient: ``coupled``, ``winter`` or nothing."""
-    if daily is None:
+    """Which fit supplied the coefficient: ``coupled``, ``winter`` or nothing.
+
+    Mirrors ``wind_relative_per_ms`` precedence exactly, physical gates
+    included: a coupled pair that passed its gates but is unphysical or
+    oversized against its own loss coefficient falls through to the winter
+    pair, and must not be reported as the supplier.
+    """
+    if daily is None or wind_relative_per_ms(daily) is None:
         return None
-    if daily.wind_valid and daily.w_per_ms and daily.a_w_per_k:
-        return "coupled" if wind_relative_per_ms(daily) else None
-    if wind_relative_per_ms(daily) is not None:
-        return "winter"
-    return None
+    if daily.wind_valid and _wind_physical_relative(
+        daily.w_per_ms, daily.a_w_per_k
+    ) is not None:
+        return "coupled"
+    return "winter"
 
 
 def wind_adjustment_c(

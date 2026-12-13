@@ -1536,7 +1536,97 @@ def test_winter_wind_needs_its_own_significance() -> None:
     model = fit_daily_solar_model(_winter_days(w=0.02, noise=400.0))
 
     assert model.wind_winter_valid is False
+    # A t-refusal is low significance, not instability: the pair may still
+    # contribute through the shrinkage, so the flag stays clear.
+    assert model.wind_winter_unstable is False
     assert "t " in model.wind_winter_notes and "< " in model.wind_winter_notes
+
+
+def test_winter_wind_halves_disagreeing_marks_the_pair_unstable(monkeypatch) -> None:
+    """A drift between halves refuses the pair and marks it unstable.
+
+    ``w`` is still published (the refusal must stay diagnosable), but the flag
+    is what keeps ``wind_relative_per_ms`` from applying it through shrinkage.
+    Driven through the row fit directly: a window generated with two true
+    half-coefficients trips the full fit's t-gate first (the misspecified
+    residuals inflate its standard error), so the halves gate itself is only
+    reachable when the halves disagree without wrecking the pooled fit.
+    """
+    from custom_components.qvantum import solar_gain as sg
+
+    calls = 0
+
+    def fake(_days):
+        nonlocal calls
+        calls += 1
+        # Call 1 is the full fit; calls 2-3 are its two halves.
+        w = {1: 2.0, 2: 1.0}.get(calls, 6.0)
+        return 150.0, 0.0, w, 0.1, 20.0, 0.9
+
+    monkeypatch.setattr(sg, "_fit_winter_wind_rows", fake)
+    model = fit_daily_solar_model(_winter_days())
+
+    assert model.wind_winter_valid is False
+    assert model.wind_winter_unstable is True
+    assert model.w_per_ms_winter == pytest.approx(2.0)
+    assert "halves disagree" in model.wind_winter_notes
+
+
+def test_winter_wind_half_too_short_to_check_marks_the_pair_unstable() -> None:
+    """Unverifiable stability is not stability: a too-short half is unstable."""
+    days = [
+        replace(day, cold_wind_hours=24)
+        for day in _winter_days(n_days=14)
+    ]
+    model = fit_daily_solar_model(days)
+
+    assert model.wind_winter_valid is False
+    assert model.wind_winter_unstable is True
+    assert "half too short" in model.wind_winter_notes
+
+
+def test_winter_wind_jackknife_outlier_marks_the_pair_unstable(monkeypatch) -> None:
+    """One influential day carrying the estimate is instability, not evidence."""
+    from custom_components.qvantum import solar_gain as sg
+
+    calls = 0
+
+    def fake(_days):
+        nonlocal calls
+        calls += 1
+        # Calls 1-3 are the full fit and its two halves; call 4 is the first
+        # leave-one-out refit, which disagrees with the point estimate.
+        w = 12.0 if calls == 4 else 2.0
+        return 150.0, 0.0, w, 0.1, 20.0, 0.9
+
+    monkeypatch.setattr(sg, "_fit_winter_wind_rows", fake)
+    model = fit_daily_solar_model(_winter_days())
+
+    assert model.wind_winter_valid is False
+    assert model.wind_winter_unstable is True
+    assert model.w_per_ms_winter == pytest.approx(2.0)
+    assert "jackknife" in model.wind_winter_notes
+
+
+def test_winter_wind_jackknife_failure_marks_the_pair_unstable(monkeypatch) -> None:
+    """A leave-one-out refit that cannot run leaves stability unproven."""
+    from custom_components.qvantum import solar_gain as sg
+
+    calls = 0
+
+    def fake(_days):
+        nonlocal calls
+        calls += 1
+        if calls == 4:
+            raise ValueError("singular")
+        return 150.0, 0.0, 2.0, 0.1, 20.0, 0.9
+
+    monkeypatch.setattr(sg, "_fit_winter_wind_rows", fake)
+    model = fit_daily_solar_model(_winter_days())
+
+    assert model.wind_winter_valid is False
+    assert model.wind_winter_unstable is True
+    assert "jackknife fit failed" in model.wind_winter_notes
 
 
 def test_cop_pair_degrades_to_none_when_the_design_is_singular() -> None:

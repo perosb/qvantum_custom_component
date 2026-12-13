@@ -686,6 +686,7 @@ def _curve_daily_model_diagnostics(model: Any) -> dict[str, Any] | None:
         "a_w_per_k_winter": getattr(model, "a_w_per_k_winter", None),
         "wind_winter_vif": getattr(model, "wind_winter_vif", None),
         "wind_winter_valid": getattr(model, "wind_winter_valid", None),
+        "wind_winter_unstable": getattr(model, "wind_winter_unstable", None),
         "wind_winter_notes": getattr(model, "wind_winter_notes", None),
         "a_w_per_k_cop": getattr(model, "a_w_per_k_cop", None),
         "b_m2_cop": getattr(model, "b_m2_cop", None),

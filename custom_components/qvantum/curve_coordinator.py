@@ -832,6 +832,7 @@ def _daily_to_state(model: SolarDailyModel | None) -> dict[str, Any] | None:
         "a_winter": model.a_w_per_k_winter,
         "wind_winter_vif": model.wind_winter_vif,
         "wind_winter_valid": model.wind_winter_valid,
+        "wind_winter_unstable": model.wind_winter_unstable,
         "wind_winter_notes": model.wind_winter_notes,
         "a_cop": model.a_w_per_k_cop,
         "b_cop": model.b_m2_cop,
@@ -849,6 +850,18 @@ def _daily_from_state(state: Any) -> SolarDailyModel | None:
     if not isinstance(state, dict):
         return None
 
+    # A state written before the instability flag existed derives it from the
+    # persisted note: absence is not False, or a stored unstable pair would be
+    # applied through shrinkage again after a restart until the next
+    # calibration. The prefixes are unique to the winter fit's refusals.
+    _unstable_raw = state.get("wind_winter_unstable")
+    if _unstable_raw is None:
+        _notes = str(state.get("wind_winter_notes", ""))
+        wind_winter_unstable = _notes.startswith(
+            ("halves disagree", "winter jackknife", "window half too short")
+        )
+    else:
+        wind_winter_unstable = bool(_unstable_raw)
     try:
         return SolarDailyModel(
             a_w_per_k=float(state["a"]),
@@ -887,6 +900,7 @@ def _daily_from_state(state: Any) -> SolarDailyModel | None:
             a_w_per_k_winter=finite(state.get("a_winter")),
             wind_winter_vif=finite(state.get("wind_winter_vif")),
             wind_winter_valid=bool(state.get("wind_winter_valid", False)),
+            wind_winter_unstable=wind_winter_unstable,
             wind_winter_notes=str(state.get("wind_winter_notes", "")),
             a_w_per_k_cop=finite(state.get("a_cop")),
             b_m2_cop=finite(state.get("b_cop")),

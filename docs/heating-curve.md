@@ -1232,12 +1232,16 @@ Here as in every gate below, a `t` that cannot be formed because the standard
 error is numerically zero counts as exact evidence, not as a failed gate.
 
 `w_per_ms_winter`, `w_t_stat_winter`, `a_w_per_k_winter`, `wind_winter_vif`,
-`wind_winter_valid` and `wind_winter_notes` sit beside the coupled pair.
-`wind_winter_valid` says whether the pair could act **alone**, and it almost
+`wind_winter_valid`, `wind_winter_unstable` and `wind_winter_notes` sit beside
+the coupled pair. `wind_winter_valid` says whether the pair could act
+**alone**, and it almost
 never does (0 of 9 pool rows) — but from v26 the winter pair is the applied
 term's *evidence* whenever the coupled fit failed, because that is the fit that
 exists in a window whose solar balance was refused. It acts through the
-shrinkage described above, never at its own face value. Measured on this window
+shrinkage described above, never at its own face value. One refusal is
+excepted: a pair refused for *instability* — halves or jackknife disagreement,
+or a half too short to check (`wind_winter_unstable`) — is not evidence at
+any weight and never reaches the shrinkage. A t-refused pair still does. Measured on this window
 the decoupled fit gives `w = 0.71 ± 1.37` (`t 0.52`, VIF 1.40); that is below
 every t-gate, and it is exactly why the term needs the fleet prior rather than a
 local decision.
@@ -1308,8 +1312,11 @@ day-block fit gave 1.39 W/K per m/s and a night/constant-temperature fit of the
 t 1.34 and 1.17 respectively. The fleet identifies it: four winter pairs pool
 to 2.06 ± 0.56 %/ms at t 3.68 with no detectable heterogeneity (Q 2.17 on 3 df),
 so a local pair refines the prior instead of replacing it. The winter pair is
-used as evidence whenever it carries numbers — its own `wind_winter_valid` says
-whether it may act *alone*, and the weight is what decides how much of it acts.
+used as evidence whenever it carries numbers and is not unstable — its own
+`wind_winter_valid` says whether it may act *alone*, and the weight is what
+decides how much of it acts. An unstable pair (`wind_winter_unstable`) is
+excluded outright: shrinkage weights evidence, it does not rehabilitate a
+pair its own halves disown.
 It is one-sided and bounded, folded into the shared adjustment, and still subject
 to the indoor cap and the total clamp. A payload without wind, no pair at all,
 or an indoor target at or below the outdoor temperature yields 0. The config-entry diagnostics report `forecast_wind_ms` (the
