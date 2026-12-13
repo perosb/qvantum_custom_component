@@ -813,10 +813,43 @@ def test_corrected_baseline_fits_a_tilt_inside_the_span_only() -> None:
     assert learned["curve_10"] == pytest.approx(BASELINE["curve_10"] - 2.0, abs=0.1)
     assert learned["curve_0"] == pytest.approx(BASELINE["curve_0"], abs=0.1)
     # +30 and −30 are 10 K outside the span: more than TRIM_MAX_DISTANCE_C, so
-    # the slope contributes nothing and the cached shape is unchanged.
+    # the slope contributes nothing and both far knots carry the span-centre
+    # value (−2 at the 10 °C centre) — the measured offset, not the cached
+    # table and not the 0 °C intercept.
     assert learned["curve_30"] < learned["curve_minus_30"]
-    assert learned["curve_minus_30"] == pytest.approx(BASELINE["curve_minus_30"])
-    assert learned["curve_30"] == pytest.approx(BASELINE["curve_30"])
+    assert learned["curve_minus_30"] == pytest.approx(
+        BASELINE["curve_minus_30"] - 2.0, abs=0.1
+    )
+    assert learned["curve_30"] == pytest.approx(BASELINE["curve_30"] - 2.0, abs=0.1)
+
+
+def test_corrected_baseline_anchors_the_damping_at_the_span_centre() -> None:
+    """Outside the span the correction rests at the centre value, not the intercept.
+
+    Span −20…−10 with residual ``2 + 0.3·outdoor``: the intercept at 0 °C is
+    +2 (extrapolated well outside the window that measured it), the centre
+    value at −15 °C is −2.5. Damped to zero slope, the far knots must carry
+    the centre value — that is the measured offset — not the intercept.
+    Inside the span both parameterisations are algebraically identical.
+    """
+    base = normalize_baseline(BASELINE)
+    observations = [
+        (
+            float(outdoor),
+            interpolate_supply(base, float(outdoor)) + 2.0 + 0.3 * outdoor,
+        )
+        for outdoor in range(-20, -9)
+        for _ in range(3)
+    ]
+
+    learned = corrected_baseline(BASELINE, observations)
+
+    assert learned is not None
+    # Inside the span: unchanged identity (2 + 0.3·outdoor).
+    assert learned["curve_minus_10"] == pytest.approx(BASELINE["curve_minus_10"] - 1.0, abs=0.1)
+    assert learned["curve_minus_20"] == pytest.approx(BASELINE["curve_minus_20"] - 4.0, abs=0.1)
+    # Far outside: the centre value −2.5, not the 0 °C intercept +2.
+    assert learned["curve_30"] == pytest.approx(BASELINE["curve_30"] - 2.5, abs=0.1)
 
 
 def test_corrected_baseline_damps_only_the_slope() -> None:
@@ -1139,6 +1172,28 @@ def test_trim_residuals_maps_indoor_error_to_supply() -> None:
     warm = trim_residuals(BASELINE, _trim_observations(1.0), BASE_HOUR)
     assert warm is not None
     assert warm["curve_10"] == pytest.approx(-0.2)
+
+
+def test_trim_residuals_weights_buckets_by_evidence() -> None:
+    """A 159-hour bucket must outweigh a 6-hour bucket in the fitted line.
+
+    Three buckets with values +0.6 / −0.6 / +0.6 (slope −0.6 × error ∓1) and
+    counts 6 / 159 / 6: unweighted, the line is flat at +0.2 (the two thin
+    buckets outvote the thick one two-to-one); evidence-weighted it sits at
+    the thick bucket's −0.52. Live shape of the bug: ``curve_0`` with 159 h
+    of evidence and ``curve_10`` with 27 h pulled the line equally.
+    """
+    observations = (
+        [(BASE_HOUR, -10.0, -1.0)] * 6
+        + [(BASE_HOUR, 0.0, 1.0)] * 159
+        + [(BASE_HOUR, 10.0, -1.0)] * 6
+    )
+
+    trims = trim_residuals(BASELINE, observations, BASE_HOUR)
+
+    assert trims is not None
+    assert trims["curve_0"] == pytest.approx(-0.52, abs=0.05)
+    assert trims["curve_0"] < 0.0
 
 
 def test_trim_residuals_needs_evidence_and_clamps() -> None:
