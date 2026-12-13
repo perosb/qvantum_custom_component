@@ -99,13 +99,14 @@ def make_model(
     c: float = 300.0,
     trust: float = 1.0,
     valid: bool = True,
+    r2_opaque: float = 0.9,
 ) -> SolarModel:
     return SolarModel(
         a_w_per_k=a,
         b_m2=b,
         c_w=c,
         trust=trust,
-        r2_opaque=0.9,
+        r2_opaque=r2_opaque,
         r2_solar=0.9,
         b_std_err=0.01,
         n_opaque=100,
@@ -420,6 +421,24 @@ def test_load_adjustment_reduces_when_pump_coasts() -> None:
     # Too little predicted demand to define a ratio.
     tiny = make_model(a=10.0, c=0.0)
     assert load_adjustment_c(tiny, 0.0, 21.0, 20.0, {}, BASE_HOUR) == 0.0
+
+
+def test_load_adjustment_refuses_a_stage1_poor_opaque_fit() -> None:
+    """The load term's premise needs a stage-1 fit that explains the opaque hours.
+
+    Measured live: ``r2_opaque`` 0.032 with ``a`` 23.6 W/K against the
+    building's 84 — the expected demand ``a·ΔT + c`` was fiction, so every
+    coasting pump read as a shortfall. The gate sits in the load term, not in
+    ``valid``: the aperture's own evidence (t) is a separate question.
+    """
+    expected = 161.0 * 21.0 + 300.0
+    poor = make_model(r2_opaque=0.032)
+    assert load_adjustment_c(poor, expected * 0.5, 21.0, 0.0, {}, BASE_HOUR) == 0.0
+    # Exactly at the bar the fit is admitted.
+    at_bar = make_model(r2_opaque=0.3)
+    assert load_adjustment_c(
+        at_bar, expected * 0.5, 21.0, 0.0, {}, BASE_HOUR
+    ) == pytest.approx(-LOAD_MAX_C)
 
 
 def test_cop_feedback_only_reduces_below_trigger() -> None:

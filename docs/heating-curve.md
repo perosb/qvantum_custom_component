@@ -1369,10 +1369,13 @@ low-sun hours), which is why the day block is the smallest window used.
 The day-block model is **gated**: at least 20 usable days (≥ 20 h of data and
 ≥ 5 heating hours each), a positive loss coefficient and aperture, `b`'s
 t-statistic ≥ 2.5 (a `t` that cannot be formed from a numerically zero standard
-error is exact evidence, not a missing one), R² ≥ 0.85, and a leave-one-day-out check that no single day
+error is exact evidence, not a missing one), R² ≥ 0.85, a leave-one-day-out check that no single day
 moves `b` by more than ±50 % **and that no refit leaves the plausible range
 `(0, 10]` m²** — the bound the point estimate is held to applies to the string
-too. When a gate fails the model is *invalid*: it
+too — and a **sign check on the two window halves**: both must be positive,
+and an unfittable half refuses too. Sign only, no magnitude band: the older
+half of a shoulder-season window is routinely low-information, so a band
+would refuse most windows; what a drift breaks is the sign. When a gate fails the model is *invalid*: it
 returns zero coefficients, contributes nothing, and never preserves an older
 aperture. The solar term does not then go to zero — it **falls back to the
 hourly fit** (below), and is 0 only when that fit is unusable too. Because the
@@ -1415,7 +1418,16 @@ models in that sample, not one.
 
 When the day-block model is valid it is the one the term uses (its `b` and its
 `a` are converted with each other); the hourly fit remains as the fallback and
-still feeds the load term's demand estimate. Both are visible in diagnostics
+still feeds the load term's demand estimate — but only when its stage-1
+(opaque-hours) fit explains at least 30 % of the weighted variance
+(`r2_opaque ≥ SOLAR_MIN_R2_OPAQUE`). Below that, its `a`/`c` do not define
+expected demand (measured live: `a` 23.6 W/K against the building's 84 at
+`r2_opaque` 0.032) and the load term stays at 0. The 0.3 is a named heuristic:
+`r2_opaque` is not exported, so the pool cannot check it yet. The hourly fit
+itself is replaced on every calibration that runs, valid or not — an invalid
+fit switches its consumers off rather than preserving an older aperture
+indefinitely (a fetch failure or too few samples, which run no fit at all,
+still preserve it). Both are visible in diagnostics
 (`curve.model` and `curve.model_daily`) and on the solar-model sensor.
 
 An aperture refused on **sign or size** is also reported from the
