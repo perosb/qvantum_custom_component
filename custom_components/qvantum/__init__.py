@@ -426,7 +426,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
     # coordinator they never block setup: the first refresh degrades to an
     # empty snapshot when the recorder or history is unavailable.
     efficiency_coordinator = QvantumEfficiencyCoordinator(
-        hass, config_entry, coordinator
+        hass, config_entry, coordinator, curve_coordinator
     )
     try:
         await efficiency_coordinator.async_restore()

@@ -418,6 +418,21 @@ def _efficiency_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         block[f"eta_s_percent{suffix}"] = eta_s
         block[f"eu_class{suffix}"] = eu_class
     block["updated_at"] = getattr(snapshot, "updated_at", None)
+    # The solar models are the curve coordinator's, read through delegation:
+    # a dump must be able to say which identification the gain figure came
+    # from (and that there is no second, divergent fit behind it).
+    solar_model = getattr(coordinator, "solar_model", None)
+    solar_daily = getattr(coordinator, "solar_daily", None)
+    block["solar_source"] = (
+        "curve" if getattr(coordinator, "_curve", None) is not None else None
+    )
+    block["solar_b_m2"] = getattr(solar_model, "b_m2", None)
+    block["solar_trust"] = getattr(solar_model, "trust", None)
+    block["solar_valid"] = getattr(solar_model, "valid", None)
+    block["daily_solar_b_m2"] = getattr(solar_daily, "b_m2", None)
+    block["daily_solar_trust"] = getattr(solar_daily, "trust", None)
+    block["daily_solar_valid"] = getattr(solar_daily, "valid", None)
+    block["daily_solar_n_days"] = getattr(solar_daily, "n_days", None)
     components = getattr(snapshot, "efficiency_health_components", None)
     components = components if isinstance(components, dict) else {}
     # The dict *and* the flat names the export uses: the dict is what the sensor

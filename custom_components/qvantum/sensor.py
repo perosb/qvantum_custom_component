@@ -1973,8 +1973,9 @@ class QvantumDhwHeatMeterSensor(QvantumEfficiencySensorEntity):
 class QvantumSolarGainSensor(QvantumEfficiencySensorEntity):
     """Modelled solar gain, plus which identification produced it.
 
-    The day-block aperture is what the curve's solar term uses when it passed
-    its gates, so the figure and the applied offset cannot drift apart.
+    Both coordinators read the curve coordinator's models (the efficiency
+    coordinator fits nothing of its own), so the figure and the applied
+    offset come from the same identification and cannot drift apart.
     """
 
     @property
