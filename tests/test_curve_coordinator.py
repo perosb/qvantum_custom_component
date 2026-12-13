@@ -6023,6 +6023,53 @@ class TestCurveCounters:
         assert coordinator.counters["days_extrapolated"] == 1
         assert coordinator.counters["days_at_curve_end"] == 1
 
+    async def test_snapshot_carries_whether_the_last_baseline_attempt_corrected(self):
+        """Attempted hours alone cannot tell a refused fit from an applied one.
+
+        Live shape: 148 learned hours published beside ``corrected: false`` —
+        the hours count attempts either way, so the snapshot must carry the
+        verdict beside them (without changing what the hours mean).
+        """
+        coordinator, _client = make_writable_coordinator()
+        coordinator._mode = "active"
+        coordinator._async_apply_active = AsyncMock()
+        coordinator._async_update_trims = AsyncMock()
+        coordinator._async_calibrate = AsyncMock()
+        coordinator._async_fetch_forecast = AsyncMock(
+            return_value=make_forecast(temperature=5.0)
+        )
+        coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+        coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+        coordinator._daylight = MagicMock(return_value=None)
+
+        coordinator._baseline_stats = {
+            "hours": 148,
+            "min_c": -3.0,
+            "max_c": 7.0,
+            "corrected": False,
+        }
+        snapshot = await coordinator._async_compute_snapshot()
+        assert snapshot.baseline_learned_hours == 148
+        assert snapshot.baseline_corrected is False
+
+        coordinator._baseline_stats = {
+            "hours": 148,
+            "min_c": -3.0,
+            "max_c": 7.0,
+            "corrected": True,
+        }
+        snapshot = await coordinator._async_compute_snapshot()
+        assert snapshot.baseline_corrected is True
+
+    def test_baseline_stats_values_without_the_corrected_key(self):
+        """A stats dict from before the key existed reads as not corrected."""
+        coordinator = make_coordinator()
+        coordinator._baseline_stats = {"hours": 10, "min_c": 0.0, "max_c": 5.0}
+        assert coordinator._baseline_stats_values() == (10, 0.0, 5.0, False)
+
+        coordinator._baseline_stats = None
+        assert coordinator._baseline_stats_values() == (None, None, None, None)
+
     async def test_shadow_does_not_mark_a_day(self):
         """In shadow the table never reaches the pump, so nothing is lived."""
         coordinator, _client = make_writable_coordinator()
