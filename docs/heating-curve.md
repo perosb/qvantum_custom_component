@@ -1542,11 +1542,13 @@ measurement that decides whether it should move is the distribution of
 
 `diagnostics.curve` mirrors the `CurveSnapshot`/`CurveResult` state, so a new
 snapshot or persisted field has to be added there in the same PR — a field
-missing from the dump cannot be read from a user's report. That rule is now a
-test, not a sentence: `tests/test_curve_coordinator.py` compares the keys of
-`_state_payload()` against the dump, so a persisted field fails until it is
-either dumped (under its own name or via the documented map) or excluded with a
-stated reason. It carries
+missing from the dump cannot be read from a user's report. That rule is now
+two tests, not a sentence: `tests/test_curve_coordinator.py` compares the keys
+of `_state_payload()` against the dump (a persisted field fails until it is
+either dumped, under its own name or via the documented map, or excluded with
+a stated reason), and `tests/test_diagnostics.py` iterates
+`dataclasses.fields(CurveSnapshot)` the same way, so a snapshot field the dump
+cannot show fails CI until it is dumped or mapped. It carries
 `write_scope` (the knots of the last active cycle), `forecast_ok`, `forecast_reused` and `forecast_now_c` (the forecast hour's air
 temperature — `outdoor_c` beside it is the **term** in kelvin, clamped ±1.0, and
 comparing the two is a category error), `forecast_wind_ms`/`forecast_wind_available`, the load term's
