@@ -161,8 +161,7 @@ jobs:
           # be checked against exactly the commits the diff was built from.
           PI_REVIEW_BASE: ${{ steps.pr.outputs.base_sha }}
           PI_REVIEW_HEAD: ${{ steps.pr.outputs.head_sha }}
-          # One model for every size: the full `opencode-go/glm-5.3`, never a
-          # cheaper tier picked from the diff. A review's spend is the number
+          # A review's spend is the number
           # of lookup calls, and that barely moves with the size of the diff —
           # the reviewer reads the neighbourhood of every changed line either
           # way — so a cheaper tier buys latency, not tokens, while a finding it
@@ -174,7 +173,7 @@ jobs:
           # z-ai/glm-5.3-flash). Catalogued on `opencode-go` with
           # `low`/`high`/`max` in its thinking map, so the `--thinking high`
           # below reaches the provider instead of being dropped.
-          PI_MODEL: 'opencode-go/glm-5.3'
+          PI_MODEL: ${{ vars.PI_REVIEW_MODEL }}
           # Opt-in progress log: set the repository variable PI_REVIEW_LOG=1 to
           # stream the reviewer's thinking, tool calls, usage and retries into
           # the Actions log. Unset (default) keeps this step as quiet as before.
