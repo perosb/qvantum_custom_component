@@ -842,6 +842,11 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "room_integral": getattr(coordinator, "_room_integral", None),
         "room_integral_samples": getattr(coordinator, "_indoor_margin_samples", None),
         "load_c": getattr(snapshot, "load_c", None),
+        # The two heuristic terms, off by default: they enter the shared sum
+        # that TOTAL_MAX_C clamps and the indoor cap then tests, so a non-zero
+        # value is invisible in a dump without its own key.
+        "cop_c": getattr(snapshot, "cop_c", None),
+        "precharge_c": getattr(snapshot, "precharge_c", None),
         "capped_by_indoor": getattr(snapshot, "capped_by_indoor", None),
         # The band the adjustment was tested against, and the input it came
         # from. "The cap was binding" without these cannot be checked: a clamp

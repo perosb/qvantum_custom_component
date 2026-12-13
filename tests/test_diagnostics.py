@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import deque
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.qvantum.curve_coordinator import CurveSnapshot
 from custom_components.qvantum.diagnostics import (
     TO_REDACT,
+    _curve_diagnostics,
     _efficiency_diagnostics,
     async_get_config_entry_diagnostics,
 )
@@ -107,6 +108,8 @@ def _curve_coordinator() -> SimpleNamespace:
         solar_raw_c=-3.2,
         solar_raw_source="curve",
         load_c=0.3,
+        cop_c=-0.25,
+        precharge_c=0.4,
         capped_by_indoor=False,
         deviation_c=0.2,
         ready=True,
@@ -799,6 +802,8 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["night_day_c"] == 0.3
     assert curve["solar_c"] == 0.5
     assert curve["load_c"] == 0.3
+    assert curve["cop_c"] == -0.25
+    assert curve["precharge_c"] == 0.4
     assert curve["capped_by_indoor"] is False
     assert curve["clamped"] is True
     assert curve["clamped_points"] == ["curve_minus_30"]
@@ -926,6 +931,41 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["load_power_coverage_hours"] is None
     assert curve["write_scope"] == ["curve_10", "curve_0"]
     json.dumps(result)
+
+
+def test_every_curve_snapshot_field_reaches_the_dump() -> None:
+    """A CurveSnapshot field the dump cannot show cannot be read from a report.
+
+    The persisted-state half of this rule is pinned in
+    ``test_curve_coordinator.py`` against ``_state_payload()``; this is the
+    snapshot half. A field reaches the dump either under its own name at the
+    top level or via the rename map below — the only second spelling allowed,
+    so a new field fails here until somebody decides where it is dumped.
+    """
+    dump = _curve_diagnostics(_curve_coordinator())
+    assert dump is not None
+    renamed = {
+        "daily_model": "model_daily",
+        "room_gain_c": "room_gain",
+        "room_gain_measured_c_per_c": "room_gain_active.gain_c_per_c",
+        "room_gain_measured_age_hours": "room_gain_active.age_hours",
+        "room_error_median_abs_c": "room_error.median_abs_c",
+        "room_error_median_c": "room_error.median_c",
+        "room_error_p90_abs_c": "room_error.p90_abs_c",
+        "room_error_samples": "room_error.samples",
+        "room_error_source": "room_error.source",
+    }
+    missing: list[str] = []
+    for snapshot_field in fields(CurveSnapshot):
+        if snapshot_field.name in dump:
+            continue
+        node: object = dump
+        for part in (renamed.get(snapshot_field.name) or "").split("."):
+            if not isinstance(node, dict) or part not in node:
+                missing.append(snapshot_field.name)
+                break
+            node = node[part]
+    assert missing == []
 
 
 @pytest.mark.asyncio
