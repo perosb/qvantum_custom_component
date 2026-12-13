@@ -50,6 +50,7 @@ from .const import (
 from .coordinator import transport_kind
 from .efficiency import SCOP_DELTA_KEYS
 from .heating_curve import measured_age_hours
+from .numeric import finite
 from .plant_analytics import HEALTH_COMPONENT_KEYS, eu_label
 from .statistics import (
     INDOOR_METRIC_KEYS,
@@ -551,9 +552,12 @@ def _number(value: Any) -> float | int | None:
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if isinstance(value, float) and value != value:  # NaN
-        return None
-    return round(value, 3) if isinstance(value, float) else value
+    if isinstance(value, int):
+        return value
+    # Only the float branch goes through ``finite``: it float-converts its
+    # input, so an int must never reach it (``10**400`` would become None).
+    numeric = finite(value)
+    return round(numeric, 3) if numeric is not None else None
 
 
 def _boolean(value: Any) -> bool | None:

@@ -542,13 +542,15 @@ def curve_deviation_c(
     cal_heat_temp_c: float | None,
 ) -> float | None:
     """Computed supply at the measured outdoor minus the pump's value."""
-    if outdoor_c is None or cal_heat_temp_c is None:
+    outdoor = finite(outdoor_c)
+    target = finite(cal_heat_temp_c)
+    if outdoor is None or target is None:
         return None
     try:
         pairs = normalize_baseline(points)
     except ValueError:
         return None
-    return interpolate_supply(pairs, outdoor_c) - cal_heat_temp_c
+    return interpolate_supply(pairs, outdoor) - target
 
 
 def points_within_limits(
@@ -567,10 +569,11 @@ def points_within_limits(
         return False
     previous: float | None = None
     for key in CURVE_KEYS:  # +30 … −30: supply must be non-decreasing
-        value = points[key]
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
+        # NaN would pass every comparison below (all false), so a non-finite
+        # point must be refused explicitly rather than read as in-limits.
+        value = finite(points[key])
+        if value is None:
             return False
-        value = float(value)
         if value < min_supply_c - 1e-9 or value > max_supply_c + 1e-9:
             return False
         if previous is not None and value < previous - 1e-9:
@@ -846,6 +849,22 @@ def _daily_to_state(model: SolarDailyModel | None) -> dict[str, Any] | None:
     }
 
 
+def _required_finite(
+    state: Mapping[str, Any], key: str, default: float | None = None
+) -> float:
+    """A core field that must be stored as a finite number, or the state is unusable.
+
+    ``float()`` alone lets a stored NaN through, and the clamp in
+    ``effective_b_m2`` would turn a NaN trust into full trust — the strongest
+    possible evidence from the weakest possible input. Raising ``ValueError``
+    is caught by the caller, which drops the whole model.
+    """
+    numeric = finite(state.get(key, default))
+    if numeric is None:
+        raise ValueError(key)
+    return numeric
+
+
 def _daily_from_state(state: Any) -> SolarDailyModel | None:
     if not isinstance(state, dict):
         return None
@@ -864,15 +883,15 @@ def _daily_from_state(state: Any) -> SolarDailyModel | None:
         wind_winter_unstable = bool(_unstable_raw)
     try:
         return SolarDailyModel(
-            a_w_per_k=float(state["a"]),
-            b_m2=float(state["b"]),
-            c_w=float(state["c"]),
-            trust=float(state.get("trust", 0.0)),
+            a_w_per_k=_required_finite(state, "a"),
+            b_m2=_required_finite(state, "b"),
+            c_w=_required_finite(state, "c"),
+            trust=_required_finite(state, "trust", 0.0),
             # Absent (a state written before v26) is None, not 0.0: the
             # tri-state is "no fit" versus a computed value, and the next
             # calibration fills it without inventing evidence.
             trust_provisional=finite(state.get("trust_provisional")),
-            r2=float(state.get("r2", 0.0)),
+            r2=_required_finite(state, "r2", 0.0),
             n_days=int(state.get("n_days", 0)),
             b_std_err=finite(state.get("b_std_err")),
             t_stat=finite(state.get("t_stat")),
@@ -957,11 +976,11 @@ def _active_gain_from_state(state: Any) -> ActiveRoomGain | None:
 
     try:
         return ActiveRoomGain(
-            gain_c_per_c=float(state["gain"]),
+            gain_c_per_c=_required_finite(state, "gain"),
             source=str(state["source"]) if state.get("source") else None,
             hours=int(state.get("hours", 0)),
             buckets=int(state.get("buckets", 0)),
-            span_c=float(state.get("span", 0.0)),
+            span_c=_required_finite(state, "span", 0.0),
             std_err_c_per_c=finite(state.get("std_err")),
             r2=finite(state.get("r2")),
             residual_std_c=finite(state.get("residual")),
@@ -982,17 +1001,13 @@ def _model_from_state(state: Any) -> SolarModel | None:
         return None
     try:
         return SolarModel(
-            a_w_per_k=float(state["a"]),
-            b_m2=float(state["b"]),
-            c_w=float(state["c"]),
-            trust=float(state["trust"]),
-            r2_opaque=float(state.get("r2_opaque", 0.0)),
-            r2_solar=float(state.get("r2_solar", 0.0)),
-            b_std_err=(
-                None
-                if state.get("b_std_err") is None
-                else float(state["b_std_err"])
-            ),
+            a_w_per_k=_required_finite(state, "a"),
+            b_m2=_required_finite(state, "b"),
+            c_w=_required_finite(state, "c"),
+            trust=_required_finite(state, "trust"),
+            r2_opaque=_required_finite(state, "r2_opaque", 0.0),
+            r2_solar=_required_finite(state, "r2_solar", 0.0),
+            b_std_err=finite(state.get("b_std_err")),
             n_opaque=int(state.get("n_opaque", 0)),
             n_solar=int(state.get("n_solar", 0)),
             valid=bool(state.get("valid", False)),

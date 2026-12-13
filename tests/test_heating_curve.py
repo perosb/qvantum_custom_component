@@ -209,6 +209,8 @@ def test_diurnal_swing_c_measures_range() -> None:
     assert diurnal_swing_c({}, BASE_HOUR) is None
     assert diurnal_swing_c(forecast_map(None), BASE_HOUR) is None
     assert diurnal_swing_c({BASE_HOUR: float("nan"), BASE_HOUR + 3600: 5.0}, BASE_HOUR) is None
+    assert diurnal_swing_c({BASE_HOUR: True, BASE_HOUR + 3600: 5.0}, BASE_HOUR) is None
+    assert diurnal_swing_c({BASE_HOUR: "x", BASE_HOUR + 3600: 5.0}, BASE_HOUR) is None
 
 
 def test_night_day_adjustment_follows_sun() -> None:

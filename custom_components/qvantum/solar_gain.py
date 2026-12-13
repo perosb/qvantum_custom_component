@@ -49,7 +49,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .numeric import invert_square, median
+from .numeric import finite, invert_square, median
 
 #: Recency half-life for the exponential weights (effective memory ≈ 60 days).
 HALF_LIFE_DAYS: float = 30.0
@@ -192,7 +192,11 @@ class SolarModel:
     @property
     def effective_b_m2(self) -> float:
         """``b`` shrunk by ``trust``; what actually drives the solar offset."""
-        return self.b_m2 * max(0.0, min(1.0, self.trust))
+        trust = finite(self.trust)
+        if trust is None:
+            return 0.0
+        return self.b_m2 * max(0.0, min(1.0, trust))
+
 
 def build_samples(
     q_by_hour: Mapping[int, float],
@@ -672,7 +676,10 @@ class SolarDailyModel:
     @property
     def effective_b_m2(self) -> float:
         """``b`` shrunk by ``trust``; what actually drives the solar offset."""
-        return self.b_m2 * max(0.0, min(1.0, self.trust))
+        trust = finite(self.trust)
+        if trust is None:
+            return 0.0
+        return self.b_m2 * max(0.0, min(1.0, trust))
 
 
 def aggregate_days(
@@ -921,7 +928,10 @@ def _variance_inflation(
     except ValueError:
         return None
     if partial_r2 >= 0.999:
-        return float("inf")
+        # Too collinear to quote. ``None`` is "not identified", which is what
+        # this is; an infinite VIF would travel into the summary export and
+        # the diagnostics as a number no strict-JSON reader can parse.
+        return None
     return 1.0 / (1.0 - partial_r2)
 
 

@@ -26,6 +26,9 @@ from custom_components.qvantum.curve_coordinator import (
     TRIM_UPDATE_GAIN,
     CurveSnapshot,
     QvantumCurveCoordinator,
+    _active_gain_from_state,
+    _daily_from_state,
+    _daily_to_state,
     _model_from_state,
     _model_to_state,
     assess_readiness,
@@ -2187,6 +2190,13 @@ def test_curve_deviation_uses_interpolated_supply() -> None:
     assert curve_deviation_c({"curve_0": 42.0}, 10.0, 37.5) is None
 
 
+def test_curve_deviation_c_rejects_non_finite_inputs() -> None:
+    assert curve_deviation_c(BASELINE, float("nan"), 37.5) is None
+    assert curve_deviation_c(BASELINE, float("inf"), 37.5) is None
+    assert curve_deviation_c(BASELINE, 10.0, float("nan")) is None
+    assert curve_deviation_c(BASELINE, 10.0, float("inf")) is None
+
+
 def test_model_state_roundtrip() -> None:
     model = make_model()
 
@@ -2198,6 +2208,19 @@ def test_model_state_roundtrip() -> None:
     assert _model_from_state(None) is None
     assert _model_from_state({"a": 1.0}) is None
     assert _model_from_state({**state, "a": "abc"}) is None
+
+
+def test_restore_drops_a_non_finite_trust() -> None:
+    """A stored NaN trust must not become full trust through the clamp."""
+    daily_state = _daily_to_state(make_daily_model())
+    assert daily_state is not None
+    assert _daily_from_state({**daily_state, "trust": float("nan")}) is None
+
+    model_state = _model_to_state(make_model())
+    assert model_state is not None
+    assert _model_from_state({**model_state, "trust": float("nan")}) is None
+
+    assert _active_gain_from_state({"gain": float("nan"), "span": 5.0}) is None
 
 
 async def test_snapshot_shadow_freezes_baseline_and_reports_blocker() -> None:
@@ -4247,6 +4270,9 @@ def test_points_within_limits_validation() -> None:
         {key: value for key, value in BASELINE.items() if key != "curve_0"}
     )
     assert not points_within_limits({**BASELINE, "curve_0": True})
+    # NaN passes every comparison, so it must be refused explicitly.
+    assert not points_within_limits({**BASELINE, "curve_0": float("nan")})
+    assert not points_within_limits({**BASELINE, "curve_0": float("inf")})
 
     # Effective pump limits are tighter than the register range.
     assert not points_within_limits(BASELINE, max_supply_c=45.0)

@@ -575,10 +575,10 @@ def diurnal_swing_c(
     values: list[float] = []
     for step in range(max(1, horizon_hours) + 1):
         value = forecast_temperature.get(now_hour + step * 3600)
-        if value is None:
-            continue
-        numeric = float(value)
-        if math.isfinite(numeric):
+        # ``finite`` rejects bools and non-numeric strings as missing hours
+        # instead of counting ``True`` as 1.0 or raising into compute_curve.
+        numeric = finite(value)
+        if numeric is not None:
             values.append(numeric)
     if len(values) < 2:
         return None
