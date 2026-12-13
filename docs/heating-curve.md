@@ -395,11 +395,18 @@ so changing `room_comp_factor` from 5 to 3 takes effect within one cycle and
 needs no re-identification. The fit's window (`ROOM_GAIN_MIN_SAMPLES` = 24 heating hours, the curve off,
 holding 22 on Auto, since active control ended, room error moved ≥ 0.3 °C) gates
 the fallback and the diagnostics-only `fitted` slope — nothing that is applied
-while a factor exists. Because the *current* gain is applied retroactively to every
+while a factor exists. On top of the window the slope must be significant
+(`t ≥ ROOM_GAIN_MIN_T` = 4.0, from the same regression sums): noise-only Auto
+hours otherwise fit a phantom gain (seeded simulation: 1.06 °C/°C at t ≈ 2)
+that readiness and the room integral would apply. There is deliberately no
+R² gate — on this three-parameter fit R² measures noise and baseline shape
+error, and refuses a true gain of 5 (R² ≈ 0.51 at σ = 2 K, t ≈ 13.7). Because the *current* gain is applied retroactively to every
 hour of the readiness window, a factor change moves the reported `deviation` and
 `median_abs_c`; that is the correction following the pump, not a reset.
-A **negative** room slope is noise, not a cooling loop, and the fit clamps it to
-zero to mean "no correction". That clamp is not a measurement: the diagnostics
+A **negative or insignificant** room slope is noise, not a cooling loop, and
+the fit returns zero for both to mean "no correction" — the same sentinel,
+because returning "no fit" instead would leave a previously applied phantom
+gain in place instead of overwriting it with 0.0. That clamp is not a measurement: the diagnostics
 store null instead, so a rejected fit cannot travel as `valid: true` at 0.00
 beside a configured factor it never disagreed with — three of seven pooled Auto
 fits were exactly 0.00 for that reason.

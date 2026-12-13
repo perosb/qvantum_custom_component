@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import random
 import time
 from collections import deque
 from dataclasses import replace
@@ -482,7 +483,10 @@ async def test_learn_baseline_throttles_and_swallows_failures() -> None:
     assert coordinator.baseline == BASELINE
 
 
-def _room_statistics(gain: float, *, power: float = 900.0) -> dict:
+def _room_statistics(
+    gain: float, *, power: float = 900.0, noise: float = 0.0, noise_seed: int = 0
+) -> dict:
+    rng = random.Random(noise_seed)
     base = normalize_baseline(BASELINE)
     rows: dict[str, list] = {
         "sensor.t": [],
@@ -497,7 +501,9 @@ def _room_statistics(gain: float, *, power: float = 900.0) -> dict:
             rows["sensor.s"].append(
                 {
                     "start": ts,
-                    "mean": interpolate_supply(base, float(outdoor)) - gain * error,
+                    "mean": interpolate_supply(base, float(outdoor))
+                    - gain * error
+                    + (rng.gauss(0.0, noise) if noise else 0.0),
                 }
             )
             rows["sensor.r"].append({"start": ts, "mean": 20.0 + error})
@@ -528,6 +534,42 @@ async def test_room_gain_identifies_from_statistics() -> None:
 
     # The gain travels with the indoor sensor it was fitted against.
     assert identified == (pytest.approx(7.0), "room_temp_external")
+
+
+async def test_room_gain_insignificant_fit_from_statistics_applies_no_correction() -> None:
+    """Noise-only statistics fit a phantom gain; the t-gate must refuse it.
+
+    Seed 12 pinned: ungated, this noise (σ = 2 K on the supply series) fits
+    1.698 °C/°C. After the gate the fit reports the 0.0 sentinel, refresh
+    clears a previously applied phantom gain, and nothing is stored as a
+    fitted measurement.
+    """
+    coordinator = make_coordinator(
+        values={**VALUES, "sensor_mode": 4, "indoor_temperature_target": 20.0},
+        settings=SETTINGS,
+    )
+    coordinator._baseline = dict(BASELINE)
+    coordinator._resolve_statistic_ids = MagicMock(
+        return_value={
+            "bt1": "sensor.t",
+            "cal_heat_temp": "sensor.s",
+            "room_temp_external": "sensor.r",
+            "heatingpower": "sensor.q",
+        }
+    )
+    coordinator._async_statistics = AsyncMock(
+        return_value=_room_statistics(0.0, noise=2.0, noise_seed=12)
+    )
+    coordinator._async_persist = AsyncMock()
+    coordinator._room_gain = 1.02
+
+    identified = await coordinator._async_room_gain()
+    assert identified == (0.0, "room_temp_external")
+
+    await coordinator._async_refresh_room_gain(coordinator._main_values())
+
+    assert coordinator._room_gain == pytest.approx(0.0)
+    assert coordinator._room_gain_fitted is None
     statistic_ids = coordinator._async_statistics.call_args.args[0]
     assert statistic_ids == {"sensor.t", "sensor.s", "sensor.r", "sensor.q"}
 
