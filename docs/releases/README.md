@@ -6,7 +6,7 @@ link added to the GitHub release body.
 
 | Version | Released | Highlights |
 | --- | --- | --- |
-| [2026.12.5](2026.12.5.md) | 2026-12-12 | More reliable heating efficiency readings |
+| [2026.12.6](2026.12.6.md) | 2026-12-13 | More trustworthy heating efficiency readings |
 | [2026.12.4](2026.12.4.md) | 2026-12-09 | More cautious solar calibration |
 | [2026.12.3](2026.12.3.md) | 2026-12-07 | More accurate heating-curve guidance |
 | [2026.12.2](2026.12.2.md) | 2026-12-04 | More accurate pump information |
