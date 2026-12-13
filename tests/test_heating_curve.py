@@ -1614,6 +1614,32 @@ def test_compute_curve_solar_lowers_points() -> None:
     assert result.as_dict()["curve_minus_30"] == 58.0
 
 
+def test_solar_raw_source_is_none_when_no_model_produced_the_raw_value() -> None:
+    """No identified aperture means no conversion happened — say so.
+
+    With neither model present the raw request is 0 because nothing produced
+    it; reporting ``curve`` would claim a conversion that never ran. With an
+    hourly model the curve-slope conversion is the path, as before.
+    """
+    without_model = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(),
+    )
+    assert without_model.solar_raw_c == 0.0
+    assert without_model.solar_raw_source is None
+
+    with_model = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(),
+        model=make_model(),
+    )
+    assert with_model.solar_raw_source == "curve"
+
+
 def test_compute_curve_night_setback() -> None:
     result = compute_curve(
         baseline=BASELINE,

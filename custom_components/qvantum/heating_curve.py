@@ -2145,14 +2145,19 @@ def compute_curve(
             room_temperature_c=room_temperature_c,
         )
         solar_c = _clamp(solar_raw_c, -SOLAR_MAX_C, 0.0)
-        solar_raw_source = (
-            SOLAR_CONVERSION_EMITTER
-            if _emitter_gain_w_per_k(
-                q_actual_w, supply_temperature_c, room_temperature_c
-            )
+        # The source names the conversion that produced the raw value. With
+        # no identified aperture neither conversion ran (the raw request is
+        # 0), so there is no source to report — claiming "curve" would
+        # credit a path that never executed.
+        if (
+            _emitter_gain_w_per_k(q_actual_w, supply_temperature_c, room_temperature_c)
             is not None
-            else SOLAR_CONVERSION_CURVE
-        )
+        ):
+            solar_raw_source = SOLAR_CONVERSION_EMITTER
+        elif effective_solar_model(model, daily_model)[0] > 0.0:
+            solar_raw_source = SOLAR_CONVERSION_CURVE
+        else:
+            solar_raw_source = None
     else:
         solar_raw_c = 0.0
         solar_c = 0.0

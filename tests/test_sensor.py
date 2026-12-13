@@ -981,8 +981,8 @@ class TestQvantumCurveSensors:
         attributes = entity.extra_state_attributes
         assert attributes["valid"] is False
         assert attributes["evidence"] == "winter"
-        assert attributes["relative_per_ms"] == pytest.approx(1.04, abs=0.01)
-        assert attributes["prior_per_ms"] == pytest.approx(2.06, abs=0.01)
+        assert attributes["relative_percent_per_ms"] == pytest.approx(1.04, abs=0.01)
+        assert attributes["prior_percent_per_ms"] == pytest.approx(2.06, abs=0.01)
         # The strength figures are the evidence pair's, not the coupled column's:
         # reading the coupled fields left these null on exactly the rows a winter
         # pair was acting on (measured live 2026-12-09).

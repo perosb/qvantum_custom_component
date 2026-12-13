@@ -2057,8 +2057,12 @@ async def test_snapshot_lists_extrapolated_points() -> None:
     assert snapshot.baseline_outdoor_max_c == pytest.approx(14.1)
     # The trims' span is 2…8 °C, so curve_0 and curve_10 are interpolated while
     # both ends are outside their reach — and of those, the forecast reaches
-    # curve_20 and curve_minus_10.
+    # curve_20 and curve_minus_10. The unreachable far knots (curve_30,
+    # curve_minus_20/30) carry no evidence either but are *not* listed: the
+    # set is reach-filtered, so absence here means "not reached", not
+    # "measured".
     assert snapshot.extrapolated_points == ("curve_20", "curve_minus_10")
+    assert "curve_30" not in snapshot.extrapolated_points
 
 
 async def test_snapshot_without_trim_evidence_claims_no_extrapolation() -> None:
