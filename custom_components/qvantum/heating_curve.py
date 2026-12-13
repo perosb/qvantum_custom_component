@@ -478,8 +478,11 @@ def points_in_reach(
 
     A reading is enough, a forecast is not required: without one the scope
     follows ``outdoor_c`` alone, so it is the bracket around that temperature.
-    Only when neither the forecast nor ``outdoor_c`` is usable is every knot
-    returned — nothing is known then, so nothing may be skipped.
+    When neither the forecast nor ``outdoor_c`` is usable the reach is empty:
+    nothing is known about the weather, so no knot is in scope for a weather
+    rewrite (and no curve-end counter day is marked). A knot that must be
+    written anyway — unreadable, or outside the pump's own limits — is forced
+    by the caller, never by widening the scope to the whole table.
     """
     reachable: list[float] = []
     now_hour = None if now_ts is None else int(now_ts) - (int(now_ts) % 3600)
@@ -497,7 +500,7 @@ def points_in_reach(
         if math.isfinite(numeric):
             reachable.append(numeric)
     if not reachable:
-        return CURVE_KEYS
+        return ()
 
     temps = [HEATING_CURVE_OUTDOOR_TEMPS[key] for key in CURVE_KEYS]
 

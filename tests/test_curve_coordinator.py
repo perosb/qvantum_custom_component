@@ -6299,8 +6299,33 @@ def test_the_reach_is_one_definition_for_the_writes_and_the_counters() -> None:
     assert "curve_10" in reach
     assert "curve_0" in reach
     assert "curve_minus_30" not in reach
-    # No forecast and no reading: nothing is known, so nothing may be skipped.
-    assert coordinator._points_in_reach({}) == frozenset(CURVE_KEYS)
+    # No forecast and no reading: nothing is known, so nothing is in scope.
+    assert coordinator._points_in_reach({}) == frozenset()
+
+
+def test_an_empty_reach_writes_only_forced_knots() -> None:
+    """No weather knowledge writes nothing — except what must be written anyway.
+
+    An unreadable knot has to be written to exist, and a knot outside the
+    pump's own limits has to come back inside them; every other knot is held
+    exactly as the pump holds it when the reach is empty.
+    """
+    current = {key: int(value) for key, value in BASELINE.items()}
+    del current["curve_0"]  # unreadable knot
+    current["curve_minus_30"] = 5  # outside the pump's limits
+    coordinator = make_coordinator(values=current)  # no bt1, no forecast
+    target = {key: value + 1.0 for key, value in BASELINE.items()}
+
+    planned = dict(
+        coordinator._plan_point_writes(make_result(target), current, 10.0, 80.0)
+    )
+
+    assert coordinator._write_scope == ()
+    assert set(planned) == {"curve_0", "curve_minus_30"}
+    # ``_plan_point_writes`` returns only the keys it intends to write, so a
+    # held knot is proven held by its absence, not by reading ``planned``.
+    assert "curve_10" not in planned
+    assert "curve_30" not in planned
 
 
 async def test_a_clamped_knot_outside_reach_marks_no_day() -> None:

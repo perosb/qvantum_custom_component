@@ -2210,6 +2210,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         they only agree while the arguments are built in one place. The snapshot
         already holds the same mapping, so it passes it in instead of asking the
         forecast twice.
+
+        An empty reach (no usable forecast and no usable reading) writes
+        nothing for weather's sake and marks no counter day; knots that must
+        be written anyway — unreadable, or outside the pump's limits — still
+        go through the forced path in ``_plan_point_writes``.
         """
         if forecast_temperature is None:
             forecast_temperature = (
