@@ -72,6 +72,13 @@ MIN_FIT_ROWS: int = 3
 #: coefficient stays in the diagnostics (``b_m2``, ``b_std_err``) with
 #: ``trust = 0``, so the term is off without hiding what was fitted.
 SOLAR_MIN_T_STAT: float = 2.5
+#: Stage-1 (opaque-hours) quality the load term requires before the hourly
+#: fit's ``a``/``c`` may define expected demand. A heuristic, stated as one:
+#: measured live at ``r2_opaque`` 0.032 the fitted ``a`` was 23.6 W/K against
+#: the building's 84, an order of magnitude under this bar — but the field is
+#: not exported, so the pool cannot move it yet. Exporting it (with a schema
+#: bump) is what turns this constant into a fleet-checked one.
+SOLAR_MIN_R2_OPAQUE: float = 0.3
 #: Huber-style cutoff for studentised residuals (one robust pass per stage).
 ROBUST_CUTOFF: float = 4.0
 #: Median absolute deviation → Gaussian-consistent scale.
@@ -425,8 +432,9 @@ def fit_solar_model(
     A fitted ``b`` is only applied when it clears :data:`SOLAR_MIN_T_STAT`:
     below the bar ``trust`` is 0, so the term is off while ``b`` and its
     standard error stay readable in the diagnostics. The opaque ``a``/``c``
-    pair is untouched — the load term uses it whether or not the aperture is
-    applied.
+    pair is untouched by that gate — the load term uses it whether or not the
+    aperture is applied, but only when the stage-1 fit itself explains the
+    opaque hours (:data:`SOLAR_MIN_R2_OPAQUE`, enforced in the load term).
     """
     # One corrupt (NaN/inf) sensor hour must never poison the fit: a non-finite
     # row would make the LS sums non-finite and slip past the a <= 0 gate (or
@@ -1504,6 +1512,22 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
     if not all(band * b <= value <= (1.0 + band) * b for value in jackknife):
         return refused(
             f"jackknife {min(jackknife):.2f}-{max(jackknife):.2f} m² vs {b:.2f} m²",
+            measured,
+        )
+    # Sign only, no magnitude band: the older half of a shoulder-season window
+    # is routinely low-information (see DAILY_JACKKNIFE_BAND), so a ±50% band
+    # here would refuse most windows. What a drift breaks is the sign — a
+    # pooled aperture whose halves disagree on sign describes neither half.
+    # An unfittable half refuses too: unverifiable stability is not stability.
+    # Placed after the jackknife band so a single swinging day is still named
+    # as such, not as a window drift.
+    first_half, second_half = b_halves
+    if first_half is None or second_half is None:
+        return refused("half fit failed", measured)
+    if first_half <= 0.0 or second_half <= 0.0:
+        return refused(
+            f"halves disagree on sign: {first_half:.2f}/{second_half:.2f} m² "
+            f"vs {b:.2f}",
             measured,
         )
 

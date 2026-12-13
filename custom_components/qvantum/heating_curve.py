@@ -46,6 +46,7 @@ from .numeric import finite, invert_square, median
 from .solar_gain import (
     DAILY_MAX_WIND_FRACTION,
     DAILY_WIND_REFERENCE_MS,
+    SOLAR_MIN_R2_OPAQUE,
     SolarDailyModel,
     SolarModel,
     effective_solar_model,
@@ -904,6 +905,15 @@ def load_adjustment_c(
     never re-identified for this term.
     """
     if model is None or not model.valid:
+        return 0.0
+    # The expected demand below is ``a·ΔT + c`` from stage 1 alone. When that
+    # fit explains almost none of the opaque hours its ``a``/``c`` are fiction
+    # (measured live: ``a`` 23.6 W/K against the building's 84 at
+    # ``r2_opaque`` 0.032), and every coasting pump reads as a shortfall. The
+    # gate sits here, not in ``valid``: the aperture's own t-evidence is a
+    # separate question, and a restored model carries ``r2_opaque`` in store,
+    # so this applies to preserved fits without recalibration.
+    if model.r2_opaque < SOLAR_MIN_R2_OPAQUE:
         return 0.0
     # A non-finite reading is not a reading. ``_clamp`` maps NaN to its upper
     # bound, so without this an unusable sensor value would ask for the maximum

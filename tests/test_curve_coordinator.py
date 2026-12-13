@@ -3251,11 +3251,18 @@ async def test_calibrate_skips_when_too_few_samples() -> None:
     assert coordinator.model is None
 
 
-async def test_calibrate_keeps_previous_model_on_invalid_fit() -> None:
+async def test_calibrate_replaces_previous_model_on_invalid_fit() -> None:
+    """A kept model is a stale aperture no gate ever re-examines: replace it.
+
+    The invalid fit switches the term off (``valid`` false, no calibration
+    timestamp) instead of preserving an older model indefinitely — the same
+    rule the day-block model already follows.
+    """
     now_ts = time.time()
-    coordinator = make_coordinator()
+    coordinator = make_coordinator(store=FakeStore())
     previous = make_model()
     coordinator._model = previous
+    coordinator._calibrated_at = "2026-01-01T00:00:00+00:00"
     q = {int(now_ts) - index * 3600: 1000.0 for index in range(100)}
     coordinator._async_hourly_maps = AsyncMock(
         return_value={
@@ -3267,7 +3274,11 @@ async def test_calibrate_keeps_previous_model_on_invalid_fit() -> None:
     with patch.object(cc, "fetch_weather_history", AsyncMock(return_value=WeatherHistory({ts: 0.0 for ts in q}, {}))):
         await coordinator._async_calibrate(now_ts)
 
-    assert coordinator.model is previous
+    assert coordinator.model is not None
+    assert coordinator.model is not previous
+    assert not coordinator.model.valid
+    assert coordinator._calibrated_at is None
+    assert coordinator._store.saved["model"]["valid"] is False
 
 
 async def test_failed_fetch_is_retried_within_the_hour() -> None:

@@ -834,6 +834,55 @@ def test_daily_fit_records_halves_and_jackknife() -> None:
     assert model.r2 >= DAILY_MIN_R2
 
 
+def test_daily_model_refuses_opposite_sign_halves(monkeypatch) -> None:
+    """A pooled aperture whose halves disagree on sign is a drift, refused.
+
+    Driven through the row fit: a window generated with genuinely different
+    half-coefficients trips the pooled t-gate first (the misspecified
+    residuals inflate the standard error), so a sign disagreement that
+    survives t/R²/jackknife — e.g. a low-information older half whose noisy
+    estimate lands negative while the pooled fit is dominated by the newer
+    half — is only reachable with the pooled fit held sound. The halves stay
+    published as diagnostics on the refusal.
+    """
+    from custom_components.qvantum import solar_gain as sg
+
+    calls = 0
+
+    def fake(_rows):
+        nonlocal calls
+        calls += 1
+        # Call 1 pooled, 2-3 the halves, then the jackknife refits.
+        b = {2: 3.0, 3: -1.0}.get(calls, 2.0)
+        return 150.0, b, -300.0, 0.08, 25.0, 0.95
+
+    monkeypatch.setattr(sg, "_fit_daily_rows", fake)
+    model = fit_daily_solar_model(make_daily_rows())
+
+    assert model.b_first_half_m2 == pytest.approx(3.0)
+    assert model.b_second_half_m2 == pytest.approx(-1.0)
+    assert model.valid is False
+    assert "halves disagree on sign" in model.notes
+
+
+def test_daily_model_refuses_when_a_half_cannot_be_fitted(monkeypatch) -> None:
+    """An unfittable half is unverifiable stability, and refuses like the wind fit."""
+    from custom_components.qvantum import solar_gain as sg
+
+    original = sg._fit_daily_rows
+
+    def fake(rows):
+        if len(rows) == 13:  # the two halves of a 26-day window
+            raise ValueError("singular half")
+        return original(rows)
+
+    monkeypatch.setattr(sg, "_fit_daily_rows", fake)
+    model = fit_daily_solar_model(make_daily_rows())
+
+    assert model.valid is False
+    assert "half fit failed" in model.notes
+
+
 def test_daily_fit_rejects_singular_and_short_designs() -> None:
     flat = make_daily_rows(
         mutate=lambda row, index: replace(

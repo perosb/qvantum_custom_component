@@ -2579,6 +2579,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         else:
             model = fit_solar_model(samples, now_ts=int(now_ts))
             if not model.valid:
+                # Replace, do not preserve: a kept model is a stale aperture
+                # that no gate ever re-examines, applied indefinitely. The
+                # day-block model above already follows this rule; the cost
+                # is real — it has the hourly fit as fallback beneath it and
+                # this fit has nothing beneath it, so one bad window switches
+                # the term fully off — but "off" is honest where a stale
+                # ``a``/``b`` is not. (A fetch failure or too few samples
+                # never reaches here and still preserves the old model.)
+                self._model = model
+                self._calibrated_at = None
                 _LOGGER.debug("Solar calibration rejected: %s", model.notes)
             else:
                 self._model = model
