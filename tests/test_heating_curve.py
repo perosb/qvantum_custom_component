@@ -1656,6 +1656,32 @@ def test_solar_raw_source_is_none_when_no_model_produced_the_raw_value() -> None
     )
     assert with_model.solar_raw_source == "curve"
 
+    # GHI 0 with an identified model: the gain is 0 and the conversion
+    # returns before either path is chosen, so at night no conversion ran
+    # and neither source may be claimed — with or without emitter inputs.
+    night = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(0.0),
+        model=make_model(),
+        q_actual_w=2000.0,
+        supply_temperature_c=35.0,
+        room_temperature_c=21.0,
+    )
+    assert night.solar_raw_c == 0.0
+    assert night.solar_raw_source is None
+
+    night_curve = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(0.0),
+        model=make_model(),
+    )
+    assert night_curve.solar_raw_c == 0.0
+    assert night_curve.solar_raw_source is None
+
 
 def test_compute_curve_night_setback() -> None:
     result = compute_curve(
