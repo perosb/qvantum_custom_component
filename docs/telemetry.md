@@ -168,9 +168,9 @@ pool question can be asked of `normal` rows alone.
 
 ### Fixtures move with the schema
 
-`tests/data/pool_rows.json` holds one row per interesting generation — currently
-8, 13, 14, 16, 19, 20, 21, 22, 24, 25, 26 and 27 — and `tests/test_pool_rows.py` compares the current one against
-the live export block by block. **A bump therefore needs a fixture row**, and the
+`tests/data/pool_rows.json` holds one row per interesting generation (its keys
+are the list, so there is no snapshot here to drift), and `tests/test_pool_rows.py`
+compares the current one against the live export block by block. **A bump therefore needs a fixture row**, and the
 test fails until it exists: two shapes wearing one version number is exactly what
 the pool cannot detect on its own, so the contract is enforced in CI instead.
 
