@@ -5100,6 +5100,57 @@ async def test_the_wind_column_round_trips_with_the_daily_model() -> None:
     assert wind.w_second_half_ms == pytest.approx(2.7)
 
 
+async def test_the_winter_instability_flag_round_trips_with_the_daily_model() -> None:
+    """The flag is part of the identification: a restart must not clear it.
+
+    A stored unstable pair whose flag was dropped would be applied through
+    shrinkage again until the next calibration (up to 24 h).
+    """
+    model = make_daily_model(
+        w_per_ms_winter=2.0,
+        w_t_stat_winter=10.0,
+        a_w_per_k_winter=100.0,
+        wind_winter_valid=False,
+        wind_winter_unstable=True,
+        wind_winter_notes="halves disagree: 1.00/4.00 W/K per m/s vs 2.00",
+    )
+    coordinator = make_coordinator(store=FakeStore())
+    coordinator._daily_model = model
+    payload = coordinator._state_payload()
+
+    restored = make_coordinator(store=FakeStore(data=payload))
+    await restored.async_restore()
+
+    assert restored.daily_model is not None
+    assert restored.daily_model.wind_winter_unstable is True
+
+
+async def test_a_legacy_state_without_the_flag_derives_it_from_the_notes() -> None:
+    """Absence is not False: an old store derives instability from its note.
+
+    The notes are persisted beside the flag's predecessors, and the
+    instability prefixes are unique to the winter fit, so a state written
+    before the flag existed still blocks the pair it refused.
+    """
+    model = make_daily_model(
+        w_per_ms_winter=2.0,
+        w_t_stat_winter=10.0,
+        a_w_per_k_winter=100.0,
+        wind_winter_valid=False,
+        wind_winter_notes="halves disagree: 1.00/4.00 W/K per m/s vs 2.00",
+    )
+    coordinator = make_coordinator(store=FakeStore())
+    coordinator._daily_model = model
+    payload = coordinator._state_payload()
+    payload["daily_model"].pop("wind_winter_unstable", None)
+
+    restored = make_coordinator(store=FakeStore(data=payload))
+    await restored.async_restore()
+
+    assert restored.daily_model is not None
+    assert restored.daily_model.wind_winter_unstable is True
+
+
 async def test_a_store_without_the_wind_column_still_restores() -> None:
     """An older payload has no wind keys: that is "no term", not a crash."""
     coordinator = make_coordinator(store=FakeStore())

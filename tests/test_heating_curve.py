@@ -65,6 +65,8 @@ from custom_components.qvantum.heating_curve import (
     trim_extrapolated_points,
     trim_residuals,
     wind_adjustment_c,
+    wind_applied_relative_per_ms,
+    wind_evidence,
     wind_relative_per_ms,
 )
 from custom_components.qvantum.solar_gain import SolarDailyModel, SolarModel
@@ -1918,6 +1920,7 @@ def make_wind_model(
     winter_w: float | None = None,
     winter_a: float = 55.0,
     winter_t: float | None = 1.17,
+    winter_unstable: bool = False,
 ) -> SolarDailyModel:
     return SolarDailyModel(
         a_w_per_k=a,
@@ -1936,6 +1939,7 @@ def make_wind_model(
         w_t_stat_winter=winter_t if winter_w is not None else None,
         a_w_per_k_winter=winter_a if winter_w is not None else None,
         wind_winter_valid=False,
+        wind_winter_unstable=winter_unstable,
     )
 
 
@@ -2086,6 +2090,48 @@ def test_an_unphysical_winter_pair_never_becomes_the_applied_coefficient() -> No
     ) is None
     # A coupled pair that passed its gates but is unphysical is refused too.
     assert wind_relative_per_ms(make_wind_model(w=-2.5, a=152.0)) is None
+
+
+def test_an_unstable_winter_pair_never_becomes_the_applied_coefficient() -> None:
+    """Instability is not low significance: shrinkage must not launder it.
+
+    ``_fit_winter_wind`` refuses halves/jackknife-disagreeing pairs but still
+    publishes ``w``/``t``; with ``t = 10`` the shrinkage would apply 96 % of
+    the local pair. An unstable pair is not evidence at any weight.
+    """
+    points = normalize_baseline(BASELINE)
+    conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
+    daily = make_wind_model(
+        wind_valid=False, winter_w=2.0, winter_a=100.0, winter_t=10.0,
+        winter_unstable=True,
+    )
+
+    assert wind_relative_per_ms(daily) is None
+    assert wind_applied_relative_per_ms(daily) is None
+    assert wind_adjustment_c(daily, conditions, BASE_HOUR, points, 0.0, 20.0) == 0.0
+    assert wind_evidence(daily) is None
+
+
+def test_wind_evidence_names_the_pair_that_supplied_the_coefficient() -> None:
+    """Evidence follows precedence: a physical coupled pair, else the winter one.
+
+    A coupled pair that passed its gates but is oversized against its own loss
+    coefficient cannot supply the term; saying ``coupled`` while the winter
+    pair supplied the number would misdirect a support report.
+    """
+    usable_winter = dict(winter_w=1.276, winter_a=55.0, winter_t=1.07)
+    # Oversized coupled w (bound is a/5 = 30.4): winter supplies it.
+    assert wind_evidence(
+        make_wind_model(w=100.0, a=152.0, **usable_winter)
+    ) == "winter"
+    # A physical coupled pair still wins.
+    assert wind_evidence(make_wind_model(**usable_winter)) == "coupled"
+    # A t-refused winter pair is still evidence (shrinkage weights it).
+    assert wind_evidence(
+        make_wind_model(wind_valid=False, **usable_winter)
+    ) == "winter"
+    # No usable pair, no evidence.
+    assert wind_evidence(make_wind_model(wind_valid=False)) is None
 
 
 def test_wind_pair_without_a_t_stat_gets_full_weight() -> None:

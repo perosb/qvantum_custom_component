@@ -625,6 +625,13 @@ class SolarDailyModel:
     a_w_per_k_winter: float | None = None
     wind_winter_vif: float | None = None
     wind_winter_valid: bool = False
+    #: The winter pair was refused for *instability* (halves or jackknife
+    #: disagreement, or a half too short to check), as opposed to low
+    #: significance. The distinction matters at the point of use: a
+    #: t-refused pair still contributes through the shrinkage in
+    #: :func:`heating_curve.wind_adjustment_c`, an unstable one never does —
+    #: instability is not evidence at any weight.
+    wind_winter_unstable: bool = False
     wind_winter_notes: str = ""
     #: The three-column balance with the pump's daily COP as a fourth column.
     #: Reported, never applied: `valid`, `b_m2` and `solar_c` come from the
@@ -1135,6 +1142,7 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
         "a_w_per_k_winter": None,
         "wind_winter_vif": None,
         "wind_winter_valid": False,
+        "wind_winter_unstable": False,
         "wind_winter_notes": "",
     }
     wind_hours = sum(day.wind_hours for day in days)
@@ -1209,12 +1217,14 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
     for value in halves:
         if value is None:
             fields["wind_winter_notes"] = "window half too short to check w"
+            fields["wind_winter_unstable"] = True
             return fields
         if value <= 0.0 or not (band * w <= value <= (1.0 + band) * w):
             fields["wind_winter_notes"] = (
                 f"halves disagree: {halves[0]:.2f}/{halves[1]:.2f} W/K per m/s "
                 f"vs {w:.2f}"
             )
+            fields["wind_winter_unstable"] = True
             return fields
 
     jackknife: list[float] = []
@@ -1230,12 +1240,14 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
             jackknife.append(float("nan"))
     if not all(math.isfinite(value) for value in jackknife):
         fields["wind_winter_notes"] = "winter jackknife fit failed"
+        fields["wind_winter_unstable"] = True
         return fields
     band = DAILY_WIND_JACKKNIFE_BAND
     if not all(band * w <= value <= (1.0 + band) * w for value in jackknife):
         fields["wind_winter_notes"] = (
             f"winter jackknife {min(jackknife):.2f}-{max(jackknife):.2f} vs {w:.2f}"
         )
+        fields["wind_winter_unstable"] = True
         return fields
 
     fields["wind_winter_valid"] = True
