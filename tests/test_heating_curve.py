@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 
 import pytest
 
@@ -904,6 +905,46 @@ def test_room_compensation_gain_rejects_thin_or_flat_data() -> None:
     assert room_compensation_gain(
         _room_observations(200.0), BASELINE
     ) == pytest.approx(ROOM_GAIN_MAX_C)
+
+
+def _noisy_room_observations(seed: int, true_gain: float):
+    """180 observations: outdoor grid × room errors, residual noise σ = 2 K."""
+    rng = random.Random(seed)
+    base = normalize_baseline(BASELINE)
+    return [
+        (
+            float(outdoor),
+            interpolate_supply(base, float(outdoor))
+            - true_gain * error
+            + rng.gauss(0.0, 2.0),
+            error,
+        )
+        for outdoor in range(60)
+        for error in (-0.5, 0.0, 0.5)
+    ]
+
+
+def test_room_compensation_gain_rejects_a_slope_the_noise_can_explain() -> None:
+    """Noise-only Auto hours must not produce an applied gain.
+
+    Seed 113 pinned: on the ungated fit it returns 1.057 °C/°C — a correction
+    the readiness window and the room integral would then apply as if the
+    pump's room term had been measured. Its t is ~2, far below the gate.
+    """
+    assert room_compensation_gain(_noisy_room_observations(113, 0.0), BASELINE) == 0.0
+
+
+def test_room_compensation_gain_keeps_a_true_gain_against_noise() -> None:
+    """Strength counterpart: a true gain 5 at the same noise survives t ≥ 4.
+
+    This passes before the gate as well (the clamp accepts any positive
+    slope); it exists to catch a future gate that is too harsher — an
+    R² ≥ 0.80 gate, for instance, refuses this fit (R² ≈ 0.51 at σ = 2)
+    while its t ≈ 13.7 is unambiguous evidence.
+    """
+    assert room_compensation_gain(
+        _noisy_room_observations(126, 5.0), BASELINE
+    ) == pytest.approx(5.0, abs=0.35)
 
 
 def test_room_compensation_gain_needs_span_above_threshold() -> None:

@@ -3242,8 +3242,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return
         gain, gain_source = identified
         # A gain of exactly zero is the *clamp*, not a measurement:
-        # ``room_compensation_gain`` clamps a negative room slope — "noise, not
-        # a cooling loop" in its own words — to 0.0. Storing that would export a
+        # ``room_compensation_gain`` clamps a negative **or insignificant**
+        # slope — "noise, not a cooling loop" in its own words — to 0.0.
+        # Storing that would export a
         # rejected fit as a valid one at 0.00, which a reader compares against
         # the configured factor as if the two disagreed.
         if gain <= 0.0:

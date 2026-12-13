@@ -153,6 +153,12 @@ ROOM_GAIN_MIN_SAMPLES = 24
 ROOM_GAIN_MIN_SPAN_C = 0.3
 #: Upper bound on the identified gain (supply °C per °C room error).
 ROOM_GAIN_MAX_C = 25.0
+#: Significance the Auto-hour fallback slope must clear before it is applied
+#: or stored as a measurement. Deliberately separate from
+#: ``ROOM_GAIN_ACTIVE_MIN_T``: same value today, different regression (the
+#: active fit's R² comes from bucket dummies this fit does not have), so the
+#: two calibrations must be free to move independently.
+ROOM_GAIN_MIN_T = 4.0
 
 #: Outdoor bucket width for the active-hour measurement. Wide enough that a
 #: bucket holds several hours, narrow enough that the table's own slope inside
@@ -1058,6 +1064,7 @@ def room_compensation_gain(
     min_samples: int = ROOM_GAIN_MIN_SAMPLES,
     min_span_c: float = ROOM_GAIN_MIN_SPAN_C,
     max_gain_c: float = ROOM_GAIN_MAX_C,
+    min_t: float = ROOM_GAIN_MIN_T,
 ) -> float | None:
     """Identify the pump's room-compensation gain from observed Auto hours.
 
@@ -1067,8 +1074,11 @@ def room_compensation_gain(
     ``intercept + b1 · outdoor + b2 · (indoor − target)`` with ``b2 = −g``;
     the residual is fitted against outdoor as well so baseline shape error
     does not leak into the room slope. Returns ``None`` when there is too
-    little data or the room error barely moved, and clamps the gain to
-    ``[0, max_gain_c]`` (a negative fit is noise, not a cooling loop).
+    little data or the room error barely moved. A slope the noise can explain
+    (``|t| < min_t``) returns 0.0 — the same sentinel as a negative fit: an
+    insignificant slope is not a measurement, and returning ``None`` instead
+    would leave the previously applied gain in place (see the caller).
+    Otherwise the gain is clamped to ``[0, max_gain_c]``.
     """
     try:
         base = normalize_baseline(baseline)
@@ -1108,12 +1118,39 @@ def room_compensation_gain(
         (error - mean_error) * (residual - mean_residual)
         for error, residual in zip(errors, residuals, strict=True)
     )
+    s_rr = sum((residual - mean_residual) ** 2 for residual in residuals)
     determinant = s_oo * s_ee - s_oe * s_oe
     if abs(determinant) <= 1e-12:
         return None
     # b2 is the room slope; g = −b2.
     slope_error = (s_oo * s_er - s_oe * s_or) / determinant
-    return _clamp(-slope_error, 0.0, max_gain_c)
+    gain = -slope_error
+    if gain <= 0.0:
+        return 0.0
+    # Significance from the same sums: with both slopes fitted,
+    # RSS = s_rr − b1·s_or − b2·s_er and Var(b2) = σ²·s_oo/determinant.
+    # No R² gate: on this three-parameter fit R² mostly measures noise and
+    # baseline shape error, and refuses true gains (R² ≈ 0.51 for a true 5 at
+    # σ = 2 K, where t ≈ 13.7). The active fit's high R² comes from bucket
+    # dummies this regression does not have.
+    slope_outdoor = (s_ee * s_or - s_oe * s_er) / determinant
+    rss = s_rr - slope_outdoor * s_or - slope_error * s_er
+    if rss > 1e-9 * s_rr:
+        # An imperfect fit: the slope must be distinguishable from noise.
+        # A perfect fit (RSS ≈ 0, se = 0) skips the division entirely —
+        # ``gain / se`` would raise ZeroDivisionError, not yield infinity.
+        degrees = len(clean) - 3
+        if degrees <= 0:
+            return 0.0
+        factor = s_oo / determinant
+        if not math.isfinite(factor) or factor < 0.0:
+            return 0.0
+        std_err = math.sqrt(rss / degrees * factor)
+        if not math.isfinite(std_err) or std_err <= 0.0:
+            return 0.0
+        if gain / std_err < min_t:
+            return 0.0
+    return _clamp(gain, 0.0, max_gain_c)
 
 
 @dataclass(frozen=True)
