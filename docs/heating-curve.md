@@ -283,7 +283,10 @@ the baseline from observed `(BT1, cal_heat_temp)` hours (heating hours only,
 after the last time active control ended, from recorder statistics), fitting
 the residual `observed − interpolated`. The fitted **offset** applies to every
 knot — a house that needs more supply than the cached table in the weather it
-was watched in needs it in the weather it was not — while the fitted **slope**
+was watched in needs it in the weather it was not — carried at the **centre
+of the observed span**, so the damped slope rotates around what was measured
+rather than around a 0 °C intercept a cold-season span never reached. The
+fitted **slope**
 is damped to zero `TRIM_MAX_DISTANCE_C` outside the observed span, the same
 rule the trims use. A rotation measured across the ten or fifteen kelvin a
 season offers says nothing about the far end of a 60 K table: before the
@@ -537,7 +540,9 @@ Enough observations that the fit refuses (fewer than two qualifying buckets) is 
 measurement that indicates nothing, and clears it.
 
 **The indicated residual is a line, not a bucket.** `trim_residuals` fits a
-straight line through the median of each qualifying outdoor bucket and reads it
+straight line through the median of each qualifying outdoor bucket — weighted
+by each bucket's evidence mass (its recency weights summed), so a 159-hour
+bucket does not pull equally with a 6-hour one — and reads it
 at **every** point, so a point outside the observed span gets an extrapolation.
 `max_residual_c` (currently `TRIM_MAX_C`) first caps a single residual at the
 same value as the accumulated trim; the result is then **discounted linearly
@@ -676,17 +681,20 @@ curve when the house is warm, and the trims read the pump's supply.
   below its target with nothing left to remove it;
 - **dead-banded** at `ROOM_INTEGRAL_DEADBAND_C` (0.3 K): below it there is
   nothing separable from the pump's own proportional band and sensor noise;
-- **rate-limited** to `ROOM_INTEGRAL_MAX_STEP_PER_DAY_C` (0.5 K/day), so no day
-  can cross a knot's 0.75 K write dead band on its own;
+- **rate-limited**: the step is
+  `min(ROOM_INTEGRAL_GAIN · gain · (|mean error| − 0.3 K), ROOM_INTEGRAL_MAX_STEP_PER_DAY_C)`
+  per day, pro-rated over the elapsed hours — at most 0.5 K/day, and less
+  when the error is small, so no day can cross a knot's 0.75 K write dead
+  band on its own;
 - **bounded** at `ROOM_INTEGRAL_MAX_C` (2 K), the same authority as
   `TRIM_MAX_C`, so neither integrator can outvote the other;
 - fed by the cap's own 24 h mean within the current setpoint regime, and only
   with at least `ROOM_INTEGRAL_MIN_SAMPLES` samples behind it;
 - **one cycle behind** the table, like every other term, and it advances under
   the control lock beside the trims;
-- **symmetric in motion, one-sided in effect**: the same 0.3 K/day walks it down
-  while the house is warm and back up while it is cold, so it converges from
-  either side and can never end up as a permanent cut.
+- **symmetric in motion, one-sided in effect**: the same formula walks it
+  down while the house is warm and back up while it is cold, so it converges
+  from either side and can never end up as a permanent cut.
 
 It is added to the shared total **before** `TOTAL_MAX_C` and the indoor cap, for
 two reasons: the protective floor must be able to lift it (the floor raises the
@@ -737,7 +745,11 @@ Entities:
   the computed shadow points, numbered 1–7 (+30 … −30) like the pump's own
   curve numbers so they sort together, with `baseline`, `adjustment`, `trim`,
   `evidence_hours`, `indicated_c`, `indicated_age_hours`, `extrapolated`,
-  `clamped`, `near_floor` and `floor_pinned` attributes. `evidence_hours` is how many hours the
+  `clamped`, `near_floor` and `floor_pinned` attributes. `extrapolated` is
+  reach-filtered, like the snapshot's `extrapolated_points`: true only for a
+  knot the forecast can reach whose trim span does not cover it — a knot
+  outside the forecast's reach with zero evidence does **not** report it.
+  `evidence_hours` is how many hours the
   trim window holds near that outdoor temperature: **0 means the point gets no
   new correction** — no evidence, no correction — and **not** that its trim is 0,
   because the trims have no leak. `indicated_c` is the correction the fit
@@ -751,7 +763,7 @@ Entities:
   `SOLAR_MAX_C` — and `solar_raw_source`, `emitter` or `curve`), `outdoor_temp_c`
   (the measured air temperature; `outdoor_c` is the *term*, in kelvin and
   clamped ±1 K, so the two must not be read as each other), `load_c`, `cop_c`, `precharge_c`,
-  `wind_c`, `terms` (which of the four are switched on), `wind_valid` (the
+  `wind_c`, `terms` (which of the five are switched on), `wind_valid` (the
   coupled fit), `wind_identifiable` (any usable coefficient at all, which is
   what the card needs since a winter pair can act while `wind_valid` is false), the
   evidence counts `wind_cold_hours` / `wind_required_cold_hours` and
@@ -855,8 +867,8 @@ Entities:
   "no wind effect", which is a different answer). Attributes: `valid` (may the
   evidence pair act alone? — the pair named by `evidence`, not always the
   coupled one), `winter_valid` (the winter pair's own verdict), `evidence`
-  (`coupled`/`winter`), `relative_per_ms`,
-  `prior_per_ms`, `term_enabled`, `applied_c`, `cold_hours` /
+  (`coupled`/`winter`), `relative_percent_per_ms`,
+  `prior_percent_per_ms`, `term_enabled`, `applied_c`, `cold_hours` /
   `required_cold_hours`, `wind_hours`, and `t_stat`/`std_err`/`vif` **from the
   pair that supplied the evidence** — reading the coupled fields
   unconditionally left them null on exactly the rows a winter pair was acting
@@ -1563,6 +1575,10 @@ with the season is the shared adjustment and the trims:
 Once the switch is on, no user action is needed; the module adapts by itself.
 `baseline_learned_hours` and the observed outdoor span on the deviation sensor
 show how much of the curve the baseline fit has actually seen.
+`baseline_corrected` on the snapshot (and in diagnostics) says whether the
+last attempt applied its correction or was refused — the hours count
+attempted hours either way, so without it a refused fit and an applied one
+read identically.
 
 ## Practical notes
 

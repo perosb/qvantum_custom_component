@@ -1776,8 +1776,11 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
             # describes the other fit and would contradict the notes below.
             "valid": daily.wind_winter_valid if winter else daily.wind_valid,
             "evidence": snapshot.wind_evidence,
-            "prior_per_ms": round(WIND_RELATIVE_PRIOR_PER_MS * 100.0, 2),
-            "relative_per_ms": (
+            # Percent per (m/s), named as such: the diagnostics dump carries
+            # the same coefficients as fractions, and the bare name invited
+            # reading these ×100 values as the fraction itself.
+            "prior_percent_per_ms": round(WIND_RELATIVE_PRIOR_PER_MS * 100.0, 2),
+            "relative_percent_per_ms": (
                 None
                 if snapshot.wind_relative_per_ms is None
                 else round(snapshot.wind_relative_per_ms * 100.0, 2)

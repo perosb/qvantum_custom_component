@@ -954,15 +954,33 @@ def load_adjustment_c(
     return -LOAD_MAX_C * _clamp(shortfall / LOAD_SPAN, 0.0, 1.0)
 
 
-def _fit_line(x: Sequence[float], y: Sequence[float]) -> tuple[float, float]:
-    """Ordinary least squares ``y ≈ slope·x + intercept``."""
+def _fit_line(
+    x: Sequence[float],
+    y: Sequence[float],
+    *,
+    weights: Sequence[float] | None = None,
+) -> tuple[float, float]:
+    """(Weighted) least squares ``y ≈ slope·x + intercept``.
+
+    ``weights=None`` is the plain unweighted fit, bit for bit. With weights,
+    each point carries its evidence mass: a bucket of 159 hours does not fit
+    on equal terms with a bucket of 6.
+    """
     n = len(x)
-    mean_x = sum(x) / n
-    mean_y = sum(y) / n
-    sxx = sum((xi - mean_x) ** 2 for xi in x)
+    wts = [1.0] * n if weights is None else list(weights)
+    total_w = sum(wts)
+    if total_w <= 0.0:
+        wts = [1.0] * n
+        total_w = float(n)
+    mean_x = sum(w * xi for w, xi in zip(wts, x, strict=True)) / total_w
+    mean_y = sum(w * yi for w, yi in zip(wts, y, strict=True)) / total_w
+    sxx = sum(w * (xi - mean_x) ** 2 for w, xi in zip(wts, x, strict=True))
     if sxx <= 1e-12:
         return 0.0, mean_y
-    sxy = sum((xi - mean_x) * (yi - mean_y) for xi, yi in zip(x, y, strict=True))
+    sxy = sum(
+        w * (xi - mean_x) * (yi - mean_y)
+        for w, xi, yi in zip(wts, x, y, strict=True)
+    )
     slope = sxy / sxx
     return slope, mean_y - slope * mean_x
 
@@ -988,7 +1006,10 @@ def corrected_baseline(
 
     The fitted **offset** applies to every knot: a house that needs more or
     less supply than the cached table at the weather it was watched in needs it
-    in the weather it was not. The fitted **slope** is damped linearly to zero
+    in the weather it was not. The offset is carried at the **centre of the
+    observed span** (the value the window measured), so the damped slope
+    rotates around what was seen, not around an intercept at 0 °C the window
+    may never have reached. The fitted **slope** is damped linearly to zero
     ``max_distance_c`` outside the observed span, the same rule the trims use
     (:func:`trim_residuals`): a rotation measured across the ten or fifteen
     kelvin a season actually offers says nothing about the far end of a 60 K
@@ -1029,6 +1050,13 @@ def corrected_baseline(
 
     span_low = float(bucket_x[0])
     span_high = float(bucket_x[-1])
+    # Anchor the damping at the centre of the measured span: outside it the
+    # correction rests at the centre value — the offset the window actually
+    # measured — not at the 0 °C intercept, which for a cold-season span is
+    # itself an extrapolation. Inside the span the two parameterisations are
+    # algebraically identical.
+    centre = (span_low + span_high) / 2.0
+    centre_value = intercept + slope * centre
     correction: dict[str, float] = {}
     for key, outdoor in HEATING_CURVE_OUTDOOR_TEMPS.items():
         distance = max(0.0, span_low - outdoor, outdoor - span_high)
@@ -1042,7 +1070,7 @@ def corrected_baseline(
         # exactly 1.0, so the correction there is bit for bit what it was
         # before the slope was damped.
         correction[key] = _clamp(
-            intercept + factor * slope * outdoor,
+            centre_value + factor * slope * (outdoor - centre),
             -max_correction_c,
             max_correction_c,
         )
@@ -1723,9 +1751,15 @@ def trim_residuals(
     if len(qualifying) < 2:
         return None
     bucket_x = sorted(qualifying)
+    # Each bucket enters with its evidence mass (the sum of its recency
+    # weights), not one vote per bucket: a 6-hour bucket and a 159-hour
+    # bucket used to pull the line equally.
     slope, intercept = _fit_line(
         [float(x) for x in bucket_x],
         [_weighted_median(qualifying[x]) for x in bucket_x],
+        weights=[
+            sum(weight for _value, weight in qualifying[x]) for x in bucket_x
+        ],
     )
 
     span = trim_evidence_span(observations, min_bucket_hours=min_bucket_hours)
@@ -2111,14 +2145,20 @@ def compute_curve(
             room_temperature_c=room_temperature_c,
         )
         solar_c = _clamp(solar_raw_c, -SOLAR_MAX_C, 0.0)
-        solar_raw_source = (
-            SOLAR_CONVERSION_EMITTER
-            if _emitter_gain_w_per_k(
-                q_actual_w, supply_temperature_c, room_temperature_c
-            )
+        # The source names the conversion that produced the raw value. With
+        # no identified aperture neither conversion ran (the raw request is
+        # 0 before the emitter gain is ever consulted), so there is no
+        # source to report — claiming either would credit a path that never
+        # executed. Aperture first, then the emitter-vs-curve choice.
+        if effective_solar_model(model, daily_model)[0] <= 0.0:
+            solar_raw_source = None
+        elif (
+            _emitter_gain_w_per_k(q_actual_w, supply_temperature_c, room_temperature_c)
             is not None
-            else SOLAR_CONVERSION_CURVE
-        )
+        ):
+            solar_raw_source = SOLAR_CONVERSION_EMITTER
+        else:
+            solar_raw_source = SOLAR_CONVERSION_CURVE
     else:
         solar_raw_c = 0.0
         solar_c = 0.0

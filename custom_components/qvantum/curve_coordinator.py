@@ -354,6 +354,13 @@ class CurveSnapshot:
     clamped_floor_points: tuple[str, ...] = ()
     clamped_ceiling_points: tuple[str, ...] = ()
     baseline_learned_hours: int | None = None
+    #: Whether the last baseline-learn attempt actually corrected (applied)
+    #: the baseline. ``baseline_learned_hours`` counts attempted hours either
+    #: way — a refused fit still reports its window — so without this a
+    #: refused attempt and an applied correction read identically (live:
+    #: 148 attempted hours beside ``corrected: false``). ``None`` when no
+    #: attempt was ever recorded.
+    baseline_corrected: bool | None = None
     baseline_outdoor_min_c: float | None = None
     baseline_outdoor_max_c: float | None = None
     #: Identified pump room-compensation gain (supply °C per °C room error).
@@ -2415,8 +2422,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             values.get("min_heating_supply"), values.get("max_heating_supply")
         )
 
-    def _baseline_stats_values(self) -> tuple[int | None, float | None, float | None]:
-        """Validated ``(hours, outdoor min, outdoor max)`` from the last fit."""
+    def _baseline_stats_values(
+        self,
+    ) -> tuple[int | None, float | None, float | None, bool | None]:
+        """Validated ``(hours, outdoor min, outdoor max, corrected)`` from the last fit.
+
+        ``corrected`` is the attempt's verdict: False for a refused fit (and
+        for a stats dict written before the key existed), True only when the
+        correction was applied, ``None`` when no attempt was ever recorded.
+        """
         stats = self._baseline_stats or {}
         hours = stats.get("hours")
         outdoor_min = stats.get("min_c")
@@ -2438,7 +2452,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             and not isinstance(outdoor_max, bool)
             else None
         )
-        return valid_hours, valid_min, valid_max
+        corrected_value = stats.get("corrected")
+        corrected = (
+            corrected_value
+            if isinstance(corrected_value, bool)
+            else (False if stats else None)
+        )
+        return valid_hours, valid_min, valid_max, corrected
 
     def _lift_baseline_to_floor(self, values: Mapping[str, Any]) -> bool:
         """Raise warm-end baseline points below the pump's supply floor.
@@ -4122,7 +4142,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
         points = result.as_dict() if result is not None else {}
         baseline = dict(self._baseline) if self._baseline else {}
-        learned_hours, learned_min, learned_max = self._baseline_stats_values()
+        learned_hours, learned_min, learned_max, learned_corrected = (
+            self._baseline_stats_values()
+        )
         # Only the knots the weather can actually reach count as a day the
         # installation lived with its curve's end. Every knot is computed
         # whatever the outdoor temperature is, so counting the whole table let a
@@ -4219,6 +4241,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             if result is None
             else getattr(result, "clamped_ceiling_points", ()),
             baseline_learned_hours=learned_hours,
+            baseline_corrected=learned_corrected,
             baseline_outdoor_min_c=learned_min,
             baseline_outdoor_max_c=learned_max,
             room_gain_c=self._room_gain,

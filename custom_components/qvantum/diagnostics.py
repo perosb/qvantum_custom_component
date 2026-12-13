@@ -898,6 +898,7 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "p95_abs_c": getattr(snapshot, "p95_abs_c", None),
         "window_hours": getattr(snapshot, "window_hours", None),
         "baseline_learned_hours": getattr(snapshot, "baseline_learned_hours", None),
+        "baseline_corrected": getattr(snapshot, "baseline_corrected", None),
         "baseline_outdoor_min_c": getattr(snapshot, "baseline_outdoor_min_c", None),
         "baseline_outdoor_max_c": getattr(snapshot, "baseline_outdoor_max_c", None),
         # The points the weather reaches beyond the trims' own reach: the

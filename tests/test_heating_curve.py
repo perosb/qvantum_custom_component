@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import statistics
 
 import pytest
 
@@ -813,10 +814,43 @@ def test_corrected_baseline_fits_a_tilt_inside_the_span_only() -> None:
     assert learned["curve_10"] == pytest.approx(BASELINE["curve_10"] - 2.0, abs=0.1)
     assert learned["curve_0"] == pytest.approx(BASELINE["curve_0"], abs=0.1)
     # +30 and −30 are 10 K outside the span: more than TRIM_MAX_DISTANCE_C, so
-    # the slope contributes nothing and the cached shape is unchanged.
+    # the slope contributes nothing and both far knots carry the span-centre
+    # value (−2 at the 10 °C centre) — the measured offset, not the cached
+    # table and not the 0 °C intercept.
     assert learned["curve_30"] < learned["curve_minus_30"]
-    assert learned["curve_minus_30"] == pytest.approx(BASELINE["curve_minus_30"])
-    assert learned["curve_30"] == pytest.approx(BASELINE["curve_30"])
+    assert learned["curve_minus_30"] == pytest.approx(
+        BASELINE["curve_minus_30"] - 2.0, abs=0.1
+    )
+    assert learned["curve_30"] == pytest.approx(BASELINE["curve_30"] - 2.0, abs=0.1)
+
+
+def test_corrected_baseline_anchors_the_damping_at_the_span_centre() -> None:
+    """Outside the span the correction rests at the centre value, not the intercept.
+
+    Span −20…−10 with residual ``2 + 0.3·outdoor``: the intercept at 0 °C is
+    +2 (extrapolated well outside the window that measured it), the centre
+    value at −15 °C is −2.5. Damped to zero slope, the far knots must carry
+    the centre value — that is the measured offset — not the intercept.
+    Inside the span both parameterisations are algebraically identical.
+    """
+    base = normalize_baseline(BASELINE)
+    observations = [
+        (
+            float(outdoor),
+            interpolate_supply(base, float(outdoor)) + 2.0 + 0.3 * outdoor,
+        )
+        for outdoor in range(-20, -9)
+        for _ in range(3)
+    ]
+
+    learned = corrected_baseline(BASELINE, observations)
+
+    assert learned is not None
+    # Inside the span: unchanged identity (2 + 0.3·outdoor).
+    assert learned["curve_minus_10"] == pytest.approx(BASELINE["curve_minus_10"] - 1.0, abs=0.1)
+    assert learned["curve_minus_20"] == pytest.approx(BASELINE["curve_minus_20"] - 4.0, abs=0.1)
+    # Far outside: the centre value −2.5, not the 0 °C intercept +2.
+    assert learned["curve_30"] == pytest.approx(BASELINE["curve_30"] - 2.5, abs=0.1)
 
 
 def test_corrected_baseline_damps_only_the_slope() -> None:
@@ -1141,6 +1175,28 @@ def test_trim_residuals_maps_indoor_error_to_supply() -> None:
     assert warm["curve_10"] == pytest.approx(-0.2)
 
 
+def test_trim_residuals_weights_buckets_by_evidence() -> None:
+    """A 159-hour bucket must outweigh a 6-hour bucket in the fitted line.
+
+    Three buckets with values +0.6 / −0.6 / +0.6 (slope −0.6 × error ∓1) and
+    counts 6 / 159 / 6: unweighted, the line is flat at +0.2 (the two thin
+    buckets outvote the thick one two-to-one); evidence-weighted it sits at
+    the thick bucket's −0.52. Live shape of the bug: ``curve_0`` with 159 h
+    of evidence and ``curve_10`` with 27 h pulled the line equally.
+    """
+    observations = (
+        [(BASE_HOUR, -10.0, -1.0)] * 6
+        + [(BASE_HOUR, 0.0, 1.0)] * 159
+        + [(BASE_HOUR, 10.0, -1.0)] * 6
+    )
+
+    trims = trim_residuals(BASELINE, observations, BASE_HOUR)
+
+    assert trims is not None
+    assert trims["curve_0"] == pytest.approx(-0.52, abs=0.05)
+    assert trims["curve_0"] < 0.0
+
+
 def test_trim_residuals_needs_evidence_and_clamps() -> None:
     assert trim_residuals(BASELINE, _trim_observations(-1.0, count=3), BASE_HOUR) is None
     one_bucket = [
@@ -1197,6 +1253,99 @@ def test_a_bucket_of_corrupt_errors_is_not_evidence() -> None:
     assert trims["curve_minus_10"] == 0.0
     assert trims["curve_minus_20"] == 0.0
     assert trims["curve_0"] != 0.0
+
+
+def _simulate_house(offset_c: float, *, seed: int = 7, days: int = 60):
+    """Closed loop: trims + room integral + indoor cap against a house.
+
+    The house needs ``BASELINE + offset_c`` supply to hold 21 °C; its room
+    integrates the supply deficit at 72 h/K, and the pump adds its
+    proportional room term (gain 5) on top of the controlled table — the
+    same decomposition the coordinator assumes. The controller is the real
+    one at pure-math level: ``compute_curve`` hourly with the cap fed by the
+    24 h mean error, ``room_integral_step`` daily, and the coordinator's own
+    trim accumulation (``old + 0.3 · indicated``, clamped) daily over the
+    last 7 days of observations.
+    """
+    rng = random.Random(seed)
+    target = 21.0
+    room_gain = 5.0
+    base_points = normalize_baseline(BASELINE)
+    room = target
+    integral = 0.0
+    trims: dict[str, float] = {}
+    observations: list[tuple[int, float, float]] = []
+    errors: list[float] = []
+    start = BASE_HOUR
+    for hour in range(days * 24):
+        ts = start + hour * 3600
+        diurnal = 3.0 * ((hour % 24) - 14) / 10.0
+        outdoor = 4.0 - 6.0 * (hour / 24.0 / days) + diurnal + rng.gauss(0, 0.8)
+        margin = (
+            statistics.fmean(e for _, _, e in observations[-24:])
+            if len(observations) >= 24
+            else None
+        )
+        result = compute_curve(
+            baseline=BASELINE,
+            now_ts=ts,
+            forecast_temperature={ts: outdoor, ts + 3600: outdoor},
+            ghi_by_hour={},
+            indoor_target_c=target,
+            indoor_margin_c=margin,
+            point_trims=trims or None,
+            room_integral_c=integral,
+        )
+        table_supply = interpolate_supply(
+            normalize_baseline(dict(result.points)), outdoor
+        )
+        error = room - target
+        delivered = table_supply - room_gain * error
+        needed = interpolate_supply(base_points, outdoor) + offset_c
+        room += (delivered - needed) / 72.0
+        observations.append((ts, outdoor, room - target))
+        errors.append(room - target)
+        if (hour + 1) % 24 == 0:
+            integral = room_integral_step(
+                integral,
+                statistics.fmean(e for _, _, e in observations[-24:]),
+                gain_c_per_c=room_gain,
+                elapsed_hours=24.0,
+            )
+            indicated = trim_residuals(BASELINE, observations[-168:], ts)
+            if indicated:
+                for key, value in indicated.items():
+                    stepped = trims.get(key, 0.0) + 0.3 * value
+                    trims[key] = max(-TRIM_MAX_C, min(TRIM_MAX_C, stepped))
+    return errors, integral, trims
+
+
+def test_closed_loop_trims_integral_and_cap_converge_without_oscillation() -> None:
+    """Sixty simulated days in both directions: the loop must settle, not hunt.
+
+    A cold house (offset +2.5) is the trims' and the cap's job — the integral
+    is one-sided and must stay at 0 there. A warm house (offset −2.5) is
+    where the integral earns its place: it walks down and stays in bound.
+    Measured on this seed: median |error| falls 0.46 → 0.19 K (cold) and
+    0.37 → 0.09 K (warm), with no daily-mean sign flips in the last fortnight.
+    """
+    for offset, expected_integral in ((2.5, 0.0), (-2.5, -0.76)):
+        errors, integral, trims = _simulate_house(offset)
+
+        first = statistics.median(abs(e) for e in errors[: 7 * 24])
+        last = statistics.median(abs(e) for e in errors[-7 * 24:])
+        assert last < first * 0.6, (offset, first, last)
+        assert last < 0.35, (offset, last)
+        assert integral == pytest.approx(expected_integral, abs=0.1), offset
+        assert -2.0 <= integral <= 0.0
+        assert all(abs(v) <= TRIM_MAX_C for v in trims.values())
+        daily_means = [
+            statistics.fmean(errors[d * 24 : (d + 1) * 24]) for d in range(60)
+        ]
+        flips = sum(
+            1 for a, b in zip(daily_means[-14:], daily_means[-13:], strict=False) if a * b < 0
+        )
+        assert flips == 0, (offset, daily_means[-14:])
 
 
 def test_trim_residuals_discounts_extrapolation_by_its_distance() -> None:
@@ -1463,6 +1612,47 @@ def test_compute_curve_solar_lowers_points() -> None:
     assert result.solar_raw_c <= result.solar_c <= 0.0
     assert result.as_dict()["curve_30"] == 23.0
     assert result.as_dict()["curve_minus_30"] == 58.0
+
+
+def test_solar_raw_source_is_none_when_no_model_produced_the_raw_value() -> None:
+    """No identified aperture means no conversion happened — say so.
+
+    With neither model present the raw request is 0 because nothing produced
+    it; reporting ``curve`` would claim a conversion that never ran. With an
+    hourly model the curve-slope conversion is the path, as before.
+    """
+    without_model = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(),
+    )
+    assert without_model.solar_raw_c == 0.0
+    assert without_model.solar_raw_source is None
+
+    # Usable emitter inputs change nothing without an aperture: the raw
+    # request returns 0 before the emitter gain is consulted, so the source
+    # must not claim the emitter path either.
+    emitter_ready = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(),
+        q_actual_w=2000.0,
+        supply_temperature_c=35.0,
+        room_temperature_c=21.0,
+    )
+    assert emitter_ready.solar_raw_c == 0.0
+    assert emitter_ready.solar_raw_source is None
+
+    with_model = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature=forecast_map(10.0),
+        ghi_by_hour=ghi_flat(),
+        model=make_model(),
+    )
+    assert with_model.solar_raw_source == "curve"
 
 
 def test_compute_curve_night_setback() -> None:
