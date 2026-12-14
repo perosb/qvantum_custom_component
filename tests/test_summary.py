@@ -191,6 +191,10 @@ def efficiency_snapshot():
         dhw_standing_episodes=3,
         dhw_standing_hours=21.5,
         compressor_starts_per_hour=1.2,
+        # The subtrahend behind that rate (schema 29): completed defrosts in
+        # the same 24 h. Filled beside its rate, not left null — a ratio is
+        # auditable only beside its inputs.
+        defrosts_24h=28.0,
         # The degree-hours and the ratio over them: the 30-day electricity
         # (176.4 + 12.8 = 189.2 kWh) divided by the same window's heating
         # demand, 5000 K·h → 37.84 Wh/K·h. Filled so the fixture row carries the

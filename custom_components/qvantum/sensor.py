@@ -343,6 +343,9 @@ _EFFICIENCY_SENSOR_CONFIG: dict[str, dict[str, object]] = {
         "precision": 2,
         "diagnostic": True,
     },
+    # "1/h" is per *running* hour over the last 24 h (the translations say so
+    # in full), net of post-defrost restarts since schema 29 — the unit alone
+    # reads as per clock hour, which it is not.
     "compressor_starts_per_hour": {
         "icon": "mdi:restart",
         "unit": "1/h",

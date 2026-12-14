@@ -87,12 +87,24 @@ def starts_per_hour(
     starts_delta: object,
     run_hours_delta: object,
     *,
+    defrost_delta: object = None,
     min_run_hours: float = MIN_RUN_HOURS,
 ) -> float | None:
     """Compressor starts per running hour over the window.
 
-    ``None`` when either counter delta is missing, negative (reset), or there
-    was too little running time for the rate to mean anything.
+    ``defrost_delta`` is the number of completed defrosts in the same
+    window: each one stops the compressor and the restart after it counts
+    as a start, so on a frosty week nearly every start is a defrost
+    restart (measured 2026-12-07..14: 210 defrosts against 198 starts on
+    a live QE-6) and the raw rate measures the frost-protection cadence,
+    not compressor cycling. The defrosts are therefore subtracted, and
+    the result clamped at zero — the defrost counter counts cycle
+    *requests*, so it can exceed starts. A missing, non-finite or
+    negative defrost delta subtracts nothing: no series, no correction.
+
+    ``None`` when either counter delta is missing, negative (reset — the
+    *raw* starts delta, checked before the subtraction), or there was too
+    little running time for the rate to mean anything.
     """
     starts = finite(starts_delta)
     run_hours = finite(run_hours_delta)
@@ -100,6 +112,9 @@ def starts_per_hour(
         return None
     if starts < 0.0 or run_hours < min_run_hours:
         return None
+    defrosts = finite(defrost_delta)
+    if defrosts is not None and defrosts >= 0.0:
+        starts = max(0.0, starts - defrosts)
     value = starts / run_hours
     return value if math.isfinite(value) and value >= 0.0 else None
 

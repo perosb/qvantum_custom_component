@@ -101,8 +101,11 @@ BUILDING_KEYS = ("bt1", "bt2", "room_temp_external", "room_temp_ext", "heatingpo
 #: Compressor cycling counters. Modbus reads inputs 88/89; the cloud's own
 #: ``/values`` answers ``compressor``/``compressorstart`` for installations
 #: that expose them (2026-11-20). A cloud device that does not answer them has
-#: no series — which is not the same as an idle compressor.
-CYCLING_KEYS = ("compressor_starts", "compressor_run_time")
+#: no series — which is not the same as an idle compressor. ``defrost_count``
+#: is the derived completed-defrosts counter (falling edge of input 67):
+#: its one-day delta is subtracted from the starts delta before the rate,
+#: because a post-defrost restart is frost protection, not cycling.
+CYCLING_KEYS = ("compressor_starts", "compressor_run_time", "defrost_count")
 #: Rolling window for the cycling rate and operating point.
 CYCLING_WINDOW_DAYS = 1
 #: Operating-point series (hourly means while the unit is running).
@@ -220,6 +223,10 @@ class EfficiencySnapshot:
     dhw_standing_episodes: int | None = None
     dhw_standing_hours: float | None = None
     compressor_starts_per_hour: float | None = None
+    #: Completed defrosts in the cycling window — the subtrahend behind
+    #: ``compressor_starts_per_hour`` (schema 29). ``None`` when the cycling
+    #: series is unusable or stalled; a flat 0.0 is a measured zero defrosts.
+    defrosts_24h: float | None = None
     compressor_run_hours_24h: float | None = None
     #: ``True`` when the run-time counter is flat while the compressor's energy
     #: counter moved. ``False`` when the cycling series is usable (including a
@@ -750,14 +757,22 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             cycling_energy_delta,
             run_coverage_days,
         )
+        defrost_delta, _ = _window_delta(
+            cycling_series.get("defrost_count", []),
+            now_ts,
+            CYCLING_WINDOW_DAYS,
+        )
         if cycling_stalled is True:
             # The run-time series is flat while the compressor's energy moved:
             # the values are not a zero duty cycle, they are not a measurement.
             # Keep the verdict in the row and publish the fields as missing.
             starts_delta = None
             run_hours_delta = None
+            defrost_delta = None
             run_coverage_days = 0.0
-        cycling_rate = starts_per_hour(starts_delta, run_hours_delta)
+        cycling_rate = starts_per_hour(
+            starts_delta, run_hours_delta, defrost_delta=defrost_delta
+        )
         operating_start = now_ts - CYCLING_WINDOW_DAYS * 86400.0
         speed_avg = mean_while_running(
             mean_series.get("compressormeasuredspeed", []),
@@ -816,6 +831,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             dhw_standing_episodes=getattr(self, "_dhw_standing_episodes", None),
             dhw_standing_hours=getattr(self, "_dhw_standing_hours", None),
             compressor_starts_per_hour=cycling_rate,
+            defrosts_24h=defrost_delta,
             compressor_run_hours_24h=run_hours_delta,
             cycling_counter_stalled=cycling_stalled,
             compressor_speed_avg=speed_avg,
