@@ -384,6 +384,7 @@ _EFFICIENCY_FIELDS = (
     "dhw_heat_meter_deviation_recent",
     "dhw_heat_meter_deviation_prior",
     "compressor_starts_per_hour",
+    "defrosts_24h",
     "compressor_run_hours_24h",
     "compressor_duty_cycle",
     "efficiency_health_grade",

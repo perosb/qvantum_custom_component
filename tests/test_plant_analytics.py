@@ -40,6 +40,25 @@ class TestStartsPerHour:
         assert starts_per_hour("x", 3.0) is None
         assert starts_per_hour(3.0, math.nan) is None
 
+    def test_defrost_restarts_are_subtracted(self):
+        # Measured 2026-12-07..14 on a live QE-6: 210 defrosts against 198
+        # starts in 7.4 days (a 24 h window reads ~27 starts, ~28 defrosts,
+        # ~10 run-hours). Nearly every start is a post-defrost restart, so
+        # the frost-protection cadence must not read as compressor cycling.
+        assert starts_per_hour(198.0, 77.0, defrost_delta=210.0) == 0.0
+        assert starts_per_hour(27.0, 10.0, defrost_delta=28.0) == 0.0
+        assert starts_per_hour(28.0, 10.0, defrost_delta=26.0) == pytest.approx(0.2)
+
+    def test_a_missing_defrost_delta_keeps_the_raw_rate(self):
+        # No defrost series (a cloud payload without the flag, or the counter
+        # not recorded yet): the figure is exactly what it was before.
+        assert starts_per_hour(6.0, 3.0, defrost_delta=None) == pytest.approx(2.0)
+        assert starts_per_hour(6.0, 3.0, defrost_delta=-5.0) == pytest.approx(2.0)
+        assert starts_per_hour(6.0, 3.0, defrost_delta="x") == pytest.approx(2.0)
+        # A negative raw delta is a counter reset, not "fewer starts than
+        # defrosts": it stays unmeasured whatever the defrost series says.
+        assert starts_per_hour(-1.0, 3.0, defrost_delta=1.0) is None
+
 
 class TestMeanWhileRunning:
     def test_excludes_zero_idle_and_invalid_hours(self):

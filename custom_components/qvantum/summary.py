@@ -413,7 +413,17 @@ _ENTITY_PREFIXES = (
 #: fitted slope's own `t_stat`/`r2`/`std_err_c_per_c` under `room_gain.fitted`
 #: (previously always `null` there, so an Auto cross-check could not be
 #: weighed the way an active-hour measurement can).
-SUMMARY_SCHEMA_VERSION = 28
+#: v29 redefines `fitted.compressor_starts_per_hour`: it is now starts per
+#: *running* hour over the last 24 h **net of defrost restarts** (the
+#: completed-defrosts delta is subtracted before the division, clamped at
+#: zero, because the defrost counter counts cycle requests and can exceed
+#: starts). The raw figure measured the pump's frost-protection cadence —
+#: measured live 2026-12-07..14, 210 defrosts against 198 starts — and fed
+#: the health grade's cycling component, so a healthy pump in frosty
+#: weather scored as a short-cycling one. Rows at schema ≤ 28 carry the raw
+#: rate. `fitted.defrosts_24h` travels beside it: the subtrahend, so the
+#: correction is auditable from the row.
+SUMMARY_SCHEMA_VERSION = 29
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -485,7 +495,10 @@ FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     # is the same whether it rests on one tank-cooling night or twenty.
     "dhw_standing_episodes",
     "dhw_standing_hours",
+    # Starts per *running* hour over 24 h, net of defrost restarts (v29;
+    # ≤ v28 is the raw rate). `defrosts_24h` is the subtrahend beside it.
     "compressor_starts_per_hour",
+    "defrosts_24h",
     "compressor_run_hours_24h",
     "compressor_duty_cycle",
     "scop_total",

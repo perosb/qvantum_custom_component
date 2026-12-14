@@ -761,6 +761,16 @@ review has to catch:
   points over a shared span, the curve coordinator differences them into hourly
   energy. Do not give either its own point reader; the measurement behind it
   lives in `docs/derived-metrics.md`.
+- The cycling rate (`compressor_starts_per_hour`, starts per **running** hour
+  over 24 h) is **net of defrost restarts** since schema 29: the one-day
+  `defrost_count` delta is subtracted from the starts delta in
+  `efficiency_coordinator` before `starts_per_hour`, clamped at zero (the
+  defrost counter counts cycle *requests* and can exceed starts — measured
+  210 defrosts against 198 starts in 7.4 days on a live QE-6). Never feed
+  the health grade's `cycling` component the raw starts rate: in frosty
+  weather it measures the pump's frost-protection cadence (~every 50 min),
+  not short-cycling. `defrosts_24h` is the subtrahend and travels beside the
+  rate in the summary and the diagnostics `efficiency` block.
 - A new COP-store field belongs in the diagnostics `cop` block in the same PR.
 - The two tap-water comfort sensors are **estimates** from a tank model
   (`tap_water_minutes`, `tap_water_cap`), never a volume, an energy or the

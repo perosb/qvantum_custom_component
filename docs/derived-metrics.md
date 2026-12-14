@@ -409,7 +409,7 @@ A letter from three components, `health_grade` in `plant_analytics.py`:
 |---|---:|---|
 | `scop` | 0.5 | 2.0 → 0.0, 5.0 → 1.0 |
 | `aux_share` | 0.25 | lower is better |
-| `cycling` | 0.25 | starts/hour |
+| `cycling` | 0.25 | starts per running hour (24 h), net of defrost restarts |
 
 Missing components are excluded and the remaining weights renormalise, so
 `coverage` says how much of the picture a letter rests on; nothing available
@@ -472,6 +472,22 @@ starts fields are `null`. A missing series (a cloud installation whose
 `compressor`/`compressorstart` values do not resolve) is also `null`, with the
 flag `null`; it must not be read as a zero. This is independent of
 `compressor_counter_stalled`, which checks the 30-day energy counters.
+
+**The rate is defrost-corrected (schema 29).** Every completed defrost stops
+the compressor and the restart after it counts as a start, so in frosty
+weather nearly every start is a post-defrost restart and the raw rate
+measures the pump's frost-protection cadence, not cycling: measured
+2026-12-07..14 on a live QE-6, 210 defrosts against 198 starts in 7.4 days,
+timestamps coinciding — a defrost every ~50 minutes while the compressor ran
+near-continuously. The one-day delta of `defrost_count` (see *The defrost
+count* below) is therefore subtracted from the starts delta before the
+division, clamped at zero: the defrost counter counts cycle *requests*, so
+it can exceed starts, and a clamped 0.0 publishes as measured rather than
+`null` (which would drop the component and renormalise the letter downward
+for a healthy pump). A missing series subtracts nothing — a cloud payload
+without the flag never advances the counter, so the rate keeps its pre-v29
+meaning there. `defrosts_24h` travels beside the rate in the export and the
+diagnostics dump: a ratio is auditable only beside its inputs.
 
 **This letter is not the EU energy label's letter.** The EU label declares a
 heat pump's class from its **seasonal space heating energy efficiency**
@@ -681,7 +697,10 @@ truth (264 defrosts), found **15 of 264 (6 %)**.
 **How to read it.** It is `total_increasing`, persisted in the COP store and
 restored on start, so its **hourly statistics delta is the defrosts per hour** —
 which is what makes an hour comparable: a window containing a defrost is not
-comparable with one that does not.
+comparable with one that does not. The one-day delta also feeds the cycling
+rate: it is subtracted from the compressor-starts delta before
+`starts_per_hour`, so a defrost restart does not read as compressor cycling
+(schema 29; see *The efficiency health grade*).
 
 Two limits worth knowing:
 

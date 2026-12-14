@@ -630,6 +630,56 @@ class TestCyclingAndHealth:
         assert snapshot.efficiency_health_score == pytest.approx(1.0)
         assert snapshot.efficiency_health_coverage == pytest.approx(0.25)
         assert snapshot.efficiency_health_components == {"cycling": 1.0}
+        # No defrost series resolved: nothing to subtract, nothing published.
+        assert snapshot.defrosts_24h is None
+
+    async def test_defrost_restarts_do_not_read_as_cycling(self):
+        """Post-defrost restarts are the pump's frost protection, not cycling.
+
+        Measured live 2026-12-07..14: defrosts every ~50 minutes against
+        almost as many compressor starts, timestamps coinciding. In a 24 h
+        window that is ~28 defrosts and ~27 starts over ~10 run-hours; the
+        defrost counter counts cycle *requests*, so it can exceed starts.
+        """
+        coordinator = make_coordinator()
+        now_ts = int(datetime.now(UTC).timestamp())
+        hours = 24
+
+        def fake_resolve(hass, device_id, keys):
+            if tuple(keys) in (ec.COUNTER_KEYS, ec.BUILDING_KEYS):
+                return {}
+            return {
+                "compressor_starts": "sensor.starts",
+                "compressor_run_time": "sensor.run",
+                "defrost_count": "sensor.defrosts",
+            }
+
+        rows = {
+            "sensor.starts": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 1.0}
+                for index in range(hours)
+            ],
+            "sensor.run": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+            "sensor.defrosts": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": 312 + index * 1.0}
+                for index in range(hours)
+            ],
+        }
+        with (
+            patch.object(ec, "resolve_statistic_entity_ids", fake_resolve),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        # 23 starts, all of them post-defrost restarts: rate 0.0, best score.
+        assert snapshot.compressor_starts_per_hour == 0.0
+        assert snapshot.defrosts_24h == pytest.approx(23.0)
+        assert snapshot.efficiency_health_components == {"cycling": 1.0}
 
     async def test_flat_run_time_with_moving_energy_is_flagged(self):
         """A flat run-time is not 0 % duty when the compressor used energy."""
