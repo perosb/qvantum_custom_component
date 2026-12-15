@@ -179,6 +179,7 @@ def _curve_coordinator() -> SimpleNamespace:
             "curve_minus_10": 16,
             "curve_minus_30": 0,
         },
+        _active_segments=[(1758790800.0, 1758794400.0), (1758794400.0, None)],
         _trim_seed={"curve_30": 1.4, "curve_0": 0.9},
         _trim_seed_baseline={
             "curve_30": 28.0,
@@ -832,6 +833,12 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     # measured against this one, and the two routinely differ.
     assert curve["trim_span_low_c"] == -10.0
     assert curve["trim_span_high_c"] == 15.0
+    # Every recorded active segment, [started, ended-or-null]: which hours
+    # the readiness correction may treat as following our table.
+    assert curve["active_segments"] == [
+        [1758790800.0, 1758794400.0],
+        [1758794400.0, None],
+    ]
     assert curve["extrapolated_points"] == ["curve_minus_20", "curve_minus_30"]
     assert curve["room_gain"] == 1.8
     assert curve["room_gain_source"] == "room_temp_external"

@@ -190,6 +190,7 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._last_baseline_learn_ts = float("inf")
     coordinator._last_active_ts = None
     coordinator._active_since_ts = None
+    coordinator._active_segments = []
     coordinator._trims = {}
     coordinator._trim_evidence = {}
     coordinator._trim_extrapolated = frozenset()
@@ -977,6 +978,57 @@ async def test_readiness_room_correction_only_inside_active_segments() -> None:
     )
 
 
+async def test_readiness_room_correction_covers_an_earlier_active_period() -> None:
+    """A second activation inside the window must not orphan the first.
+
+    The pair-only reading corrected only the *last* period: hours from an
+    earlier activation in the same 3-day window kept the pump's room term in
+    their deviation and could fail the gate on the room term alone.
+    """
+    values = {**VALUES, "sensor_mode": 4, "indoor_temperature_target": 20.0}
+    hours = [100 + index * 3600 for index in range(cc.INDOOR_METRIC_MIN_HOURS)]
+    raw = pytest.approx(36.0 - 40.0)
+    corrected = pytest.approx(36.0 - 40.0 - 9.0 * 1.0)
+
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._room_gain = 9.0
+    coordinator._room_gain_source = "bt2"
+    first_start = hours[0] - 3600
+    first_end = hours[5] + 1
+    second_start = hours[-6] - 3600
+    second_end = hours[-1] + 1
+    coordinator._active_since_ts = second_start
+    coordinator._last_active_ts = second_end
+    coordinator._active_segments = [
+        (first_start, first_end),
+        (second_start, second_end),
+    ]
+    coordinator._resolve_statistic_ids = MagicMock(
+        return_value={
+            "bt1": "sensor.t",
+            "cal_heat_temp": "sensor.s",
+            "heatingpower": "sensor.q",
+            "bt2": "sensor.i",
+        }
+    )
+    coordinator._async_statistics = AsyncMock(
+        return_value={
+            "sensor.t": [{"start": ts, "mean": 10.0} for ts in hours],
+            "sensor.s": [{"start": ts, "mean": 40.0} for ts in hours],
+            "sensor.q": [{"start": ts, "mean": 900.0} for ts in hours],
+            "sensor.i": [{"start": ts, "mean": 21.0} for ts in hours],
+        }
+    )
+
+    series, _ = await coordinator._async_readiness_hours()
+
+    # First period corrected, the gap between periods raw, second corrected.
+    assert series[hours[0]] == corrected
+    assert series[hours[12]] == raw
+    assert series[hours[-1]] == corrected
+
+
 async def test_restore_keeps_a_known_room_gain_source() -> None:
     store = FakeStore({"room_gain": 9.0, "room_gain_source": "bt2"})
     coordinator = make_coordinator(store=store)
@@ -1238,6 +1290,166 @@ async def test_activation_records_when_the_pump_started_following_us() -> None:
     coordinator._last_active_ts = coordinator._active_since_ts + 3600
     assert coordinator._in_active_segment(coordinator._active_since_ts + 60) is True
     assert coordinator._in_active_segment(coordinator._active_since_ts + 7200) is False
+
+
+def test_in_active_segment_covers_all_recorded_periods() -> None:
+    """Both periods count; only the gap between them is Auto behaviour."""
+    coordinator = make_coordinator()
+    t0 = 1_700_000_000.0
+    coordinator._active_segments = [(t0, t0 + 3600), (t0 + 7200, t0 + 10800)]
+    coordinator._active_since_ts = t0 + 7200
+    coordinator._last_active_ts = t0 + 10800
+    coordinator._mode = "shadow"
+
+    assert coordinator._in_active_segment(t0 + 60) is True
+    assert coordinator._in_active_segment(t0 + 4000) is False
+    assert coordinator._in_active_segment(t0 + 8000) is True
+    assert coordinator._in_active_segment(t0 + 14400) is False
+
+    # An open segment counts only while actually following our table.
+    coordinator._active_segments = [(t0, None)]
+    coordinator._last_active_ts = None
+    assert coordinator._in_active_segment(t0 + 60) is False
+    coordinator._mode = "active"
+    assert coordinator._in_active_segment(t0 + 60) is True
+
+
+async def test_restore_migrates_the_legacy_pair_to_segments() -> None:
+    """A pre-list store revives as one segment; garbage entries are dropped."""
+    t0 = 1_700_000_000.0
+    active = make_coordinator(
+        store=FakeStore({"mode": "active", "active_since_ts": t0})
+    )
+    await active.async_restore()
+    assert active._active_segments == [(t0, None)]
+
+    shadow = make_coordinator(
+        store=FakeStore(
+            {
+                "mode": "shadow",
+                "active_since_ts": t0,
+                "last_active_ts": t0 + 3600,
+            }
+        )
+    )
+    await shadow.async_restore()
+    assert shadow._active_segments == [(t0, t0 + 3600)]
+
+    garbage = make_coordinator(
+        store=FakeStore(
+            {
+                "mode": "shadow",
+                "active_since_ts": t0,
+                "last_active_ts": t0 + 3600,
+                "active_segments": [
+                    ["x", 1],
+                    [t0 + 100, t0 + 50],
+                    [True, t0 + 7200],
+                    [t0 + 7200, None],
+                    [t0 + 10800, t0 + 14400],
+                    "junk",
+                ],
+            }
+        )
+    )
+    await garbage.async_restore()
+    # Only well-formed, forward intervals survive; open-ended is kept.
+    assert garbage._active_segments == [
+        (t0 + 7200, None),
+        (t0 + 10800, t0 + 14400),
+    ]
+
+    many = make_coordinator(
+        store=FakeStore(
+            {
+                "active_segments": [
+                    [t0 + i * 7200, t0 + i * 7200 + 3600] for i in range(10)
+                ]
+            }
+        )
+    )
+    await many.async_restore()
+    assert len(many._active_segments) == 8
+    assert many._active_segments[0][0] == t0 + 2 * 7200
+
+
+async def test_revert_closes_but_keeps_segment_history() -> None:
+    """A reversion ends the segment; it never erases that it happened."""
+    coordinator = make_coordinator()
+    coordinator._mark_active_started()
+    started = coordinator._active_since_ts
+    assert started is not None
+    # Backdate the open segment so the close lands strictly after it.
+    coordinator._active_segments = [(started - 7200, None)]
+    coordinator._active_since_ts = started - 7200
+
+    coordinator._mark_active_ended()
+    coordinator._mark_active_started()
+
+    assert len(coordinator._active_segments) == 2
+    first, second = coordinator._active_segments
+    assert first[1] is not None and first[1] > first[0]
+    assert second[1] is None and second[0] >= first[1]
+    # The first period's hours still correct in shadow; the gap does not.
+    coordinator._mode = "shadow"
+    assert coordinator._in_active_segment(first[0] + 60) is True
+    assert coordinator._in_active_segment(second[0] + 60) is False
+
+
+async def test_retry_revert_closes_the_open_segment() -> None:
+    """A latched revert retry must not leave an open segment behind.
+
+    Restore without a baseline lands in shadow with revert_pending set; the
+    successful retry writes Auto but historically stamped nothing, so the
+    persisted open segment survived into the next activation and its hours
+    *after* the retry would have read as ours.
+    """
+    coordinator, _client = make_writable_coordinator()
+    t0 = time.time() - 7200
+    coordinator._mode = "shadow"
+    coordinator._revert_pending = True
+    coordinator._active_since_ts = t0
+    coordinator._active_segments = [(t0, None)]
+
+    await coordinator._async_retry_revert()
+
+    assert not coordinator._revert_pending
+    assert len(coordinator._active_segments) == 1
+    start, end = coordinator._active_segments[0]
+    assert start == t0
+    assert end is not None and end > start
+    assert coordinator._last_active_ts == end
+
+    # Reactivation opens a *new* segment; hours between the retry and the
+    # reactivation are Auto hours and must not correct.
+    coordinator._mark_active_started()
+    assert len(coordinator._active_segments) == 2
+    assert coordinator._active_segments[1][1] is None
+    assert coordinator._active_segments[1][0] >= end
+
+
+async def test_retry_revert_does_not_extend_an_already_closed_segment() -> None:
+    """No open segment, no new segment — the pair fallback must not fire.
+
+    ``_async_revert`` already closed the segment at failure time and never
+    clears ``_active_since_ts``; a retry that fell back to the pair would
+    append a duplicate stretched across the Auto hours since, and move
+    ``_last_active_ts`` so baseline learning skipped them.
+    """
+    coordinator, _client = make_writable_coordinator()
+    t0 = time.time() - 7200
+    t1 = t0 + 3600
+    coordinator._mode = "shadow"
+    coordinator._revert_pending = True
+    coordinator._active_since_ts = t0
+    coordinator._last_active_ts = t1
+    coordinator._active_segments = [(t0, t1)]
+
+    await coordinator._async_retry_revert()
+
+    assert not coordinator._revert_pending
+    assert coordinator._active_segments == [(t0, t1)]
+    assert coordinator._last_active_ts == t1
 
     # An unknown key is ignored rather than carried into the correction.
     for payload in ("nope", 4, None, True):

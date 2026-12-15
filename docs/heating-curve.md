@@ -609,8 +609,17 @@ that belongs to the old shape. The dump carries the seed itself (`trim_seed`:
 trims, baseline and `at`, plus `baseline_matches` against the current one).
 
 **It only applies to hours the pump followed our table.** The correction is
-valid where `cal_heat_temp` came from the table we wrote — from the start of the
-last active period (`active_since_ts`) until it ended (`last_active_ts`). On
+valid where `cal_heat_temp` came from the table we wrote — inside any recorded
+active segment (persisted as `active_segments`, `[started, ended-or-null]`
+beside the legacy `_active_since_ts`/`_last_active_ts` pair, which still
+summarises the latest period for the consumers that mean only that one).
+Every period inside the readiness window counts, not just the last: two
+activations three days apart leave the first period's hours corrected
+instead of carrying the room term into the median. A segment still open at
+activation is closed at `_last_active_ts` when known, otherwise dropped —
+its true end is unknown, and claiming the gap since it opened as ours would
+correct Auto hours. The latched-revert retry closes its segment too, so an
+open segment cannot survive in shadow into the next activation. On
 Auto hours the pump's own control already holds the room term and the learned
 baseline was fitted to it, so subtracting the gain again double-counts: on the
 live pump, applying it to every readiness hour moved the median from 1.17 °C to

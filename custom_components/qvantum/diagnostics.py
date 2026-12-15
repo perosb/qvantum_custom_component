@@ -914,6 +914,13 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # reads as a bug.
         "trim_span_low_c": getattr(snapshot, "trim_span_low_c", None),
         "trim_span_high_c": getattr(snapshot, "trim_span_high_c", None),
+        # Every recorded active segment [started, ended-or-null]: the
+        # readiness correction reads this list, so a dump must show which
+        # hours it judged as following our table.
+        "active_segments": [
+            [start, end]
+            for start, end in (getattr(coordinator, "_active_segments", None) or [])
+        ],
         # The points the weather reaches beyond the trims' own reach: the
         # supply rests on the frozen table there.
         "extrapolated_points": [
