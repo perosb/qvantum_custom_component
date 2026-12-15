@@ -720,8 +720,12 @@ first cycle: that cycle only stamps the clock (the restored value is still part
 of the total). Afterwards it may catch up at most
 `ROOM_INTEGRAL_MAX_CATCHUP_HOURS` (6 h) for a gap in a running session, because
 an outage is not evidence of a house that stayed warm. The cold floor and a
-saturated total hold only a step that **deepens** the correction; an unwind
-toward zero always runs, which is what keeps the term from becoming a ratchet.
+saturated total hold only a step that **deepens** the correction — and only
+when that bound actually clamped the previous total (the cap moved it onto
+the floor, or it sits at `−TOTAL_MAX_C`): a floor that merely exists in the
+band on a cold evening, or a `+TOTAL_MAX_C` saturation a downward step
+would relieve, holds nothing. An unwind toward zero always runs, which is
+what keeps the term from becoming a ratchet.
 It resets — with no seed — on reversion, on the pump leaving User defined, and
 on a setpoint change: a value learnt against a target that has since been raised
 would keep pulling supply down right when more heat was asked for.

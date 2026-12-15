@@ -3002,8 +3002,14 @@ async def test_room_integral_first_cycle_after_a_restore_only_stamps() -> None:
     assert coordinator._room_integral < -1.4
 
 
-async def test_room_integral_freezes_when_the_cold_floor_or_bound_bites() -> None:
-    """Heat protection and a saturated total both win over the integrator."""
+async def test_room_integral_deepens_when_the_floor_is_present_but_not_binding() -> None:
+    """A floor in the band is not a floor that bit.
+
+    The cold margin (house cold right now, 24 h mean still warm) sets
+    ``cap_floor_c`` on every cold cycle even when the total sits above it.
+    Holding the deepening step on the floor's mere presence froze the
+    integral whenever the evening turned cold, however warm the day was.
+    """
     coordinator, _result = _warm_house_coordinator()
     now = 1_760_000_000.0
     coordinator._room_integral = -0.5
@@ -3016,25 +3022,84 @@ async def test_room_integral_freezes_when_the_cold_floor_or_bound_bites() -> Non
         indoor_margin_c=-0.9,
     )
     assert cold.cap_floor_c is not None
+    assert cold.capped_by_indoor is False
 
+    # Catch-up is capped at 6 h: 0.3 K/day of request over a quarter day.
     await coordinator._async_update_room_integral(cold, now + 86400.0)
+    assert coordinator._room_integral == pytest.approx(-0.575, abs=0.01)
+    assert coordinator._room_integral_ts == now + 86400.0
+
+    # A positive saturation is relieved, not deepened, by a downward step.
+    coordinator, warm = _warm_house_coordinator()
+    coordinator._room_integral = -0.5
+    coordinator._room_integral_ts = now
+    saturated_up = replace(warm, adjustment_c=TOTAL_MAX_C)
+    await coordinator._async_update_room_integral(saturated_up, now + 86400.0)
+    assert coordinator._room_integral < -0.5
+
+
+async def test_room_integral_holds_when_the_floor_actually_clamps() -> None:
+    """The floor binds only when the cap moved the total onto it."""
+    coordinator, _result = _warm_house_coordinator()
+    now = 1_760_000_000.0
+    coordinator._room_integral = -0.5
+    coordinator._room_integral_ts = now
+    cold = compute_curve(
+        baseline=BASELINE,
+        now_ts=1_760_000_000,
+        forecast_temperature={},
+        ghi_by_hour={},
+        indoor_margin_c=-0.9,
+    )
+    assert cold.cap_floor_c is not None
+    clamped = replace(
+        cold, capped_by_indoor=True, adjustment_c=cold.cap_floor_c
+    )
+
+    await coordinator._async_update_room_integral(clamped, now + 86400.0)
     assert coordinator._room_integral == pytest.approx(-0.5)
     # A held step still advances the clock: a cold period must not bank a
     # catch-up for later.
     assert coordinator._room_integral_ts == now + 86400.0
 
-    saturated = replace(_result, adjustment_c=TOTAL_MAX_C)
-    await coordinator._async_update_room_integral(saturated, now + 2 * 86400.0)
+    # A saturated-down total binds the same way.
+    coordinator, warm = _warm_house_coordinator()
+    coordinator._room_integral = -0.5
+    coordinator._room_integral_ts = now
+    saturated_down = replace(warm, adjustment_c=-TOTAL_MAX_C)
+    await coordinator._async_update_room_integral(saturated_down, now + 86400.0)
     assert coordinator._room_integral == pytest.approx(-0.5)
 
     # The other direction is always allowed: at a saturated *negative* total a
     # cold house unwinds the integral toward zero instead of being held.
-    saturated_down = replace(_result, adjustment_c=-TOTAL_MAX_C)
     coordinator._indoor_margin_mean = -0.8
     await coordinator._async_update_room_integral(
-        saturated_down, now + 3 * 86400.0
+        saturated_down, now + 2 * 86400.0
     )
     assert coordinator._room_integral > -0.5
+
+
+async def test_room_integral_deepens_when_only_the_warm_ceiling_binds() -> None:
+    """The warm ceiling vetoes raising, never the downward integral step."""
+    coordinator, _result = _warm_house_coordinator()
+    now = 1_760_000_000.0
+    coordinator._room_integral = -0.5
+    coordinator._room_integral_ts = now
+    warm = compute_curve(
+        baseline=BASELINE,
+        now_ts=1_760_000_000,
+        forecast_temperature={},
+        ghi_by_hour={},
+        indoor_margin_c=0.9,
+    )
+    assert warm.cap_ceiling_c is not None
+    assert warm.cap_floor_c is None
+    clamped = replace(
+        warm, capped_by_indoor=True, adjustment_c=warm.cap_ceiling_c
+    )
+
+    await coordinator._async_update_room_integral(clamped, now + 86400.0)
+    assert coordinator._room_integral < -0.5
 
 
 async def test_room_integral_resets_on_setpoint_change_and_revert() -> None:
