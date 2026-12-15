@@ -746,6 +746,10 @@ def _curve_snapshot(**overrides) -> CurveSnapshot:
         ready=True,
         blocker=None,
         median_abs_c=0.4,
+        median_c=-0.18,
+        baseline_corrected=True,
+        trim_span_low_c=-10.0,
+        trim_span_high_c=15.0,
         max_abs_c=0.9,
         p95_abs_c=0.7,
         window_hours=84.0,
@@ -1245,12 +1249,16 @@ class TestQvantumCurveSensors:
         assert entity.extra_state_attributes["blocker"] is None
         assert entity.extra_state_attributes["window_hours"] == 84.0
         assert entity.extra_state_attributes["p95_abs_c"] == 0.7
+        assert entity.extra_state_attributes["median_c"] == -0.18
+        assert entity.extra_state_attributes["baseline_corrected"] is True
         assert entity.extra_state_attributes["baseline_auto"] is True
 
     def test_deviation_sensor_exposes_baseline_learning(self, mock_device):
         coordinator = _curve_coordinator(
             _curve_snapshot(
                 baseline_learned_hours=120,
+                baseline_corrected=False,
+                median_c=1.24,
                 baseline_outdoor_min_c=-7.5,
                 baseline_outdoor_max_c=12.0,
                 room_gain_c=8.6,
@@ -1265,6 +1273,10 @@ class TestQvantumCurveSensors:
 
         attributes = entity.extra_state_attributes
         assert attributes["baseline_learned_hours"] == 120
+        # A refused learning attempt: hours count attempts either way, so
+        # without the verdict this reads like an applied correction.
+        assert attributes["baseline_corrected"] is False
+        assert attributes["median_c"] == 1.24
         assert attributes["baseline_outdoor_min_c"] == -7.5
         assert attributes["baseline_outdoor_max_c"] == 12.0
         assert attributes["room_gain_c_per_c"] == 8.6
@@ -1299,8 +1311,13 @@ class TestQvantumCurveSensors:
         assert entity.available is True
         assert entity._attr_entity_registry_enabled_default is False
         assert entity.extra_state_attributes == {
-            "observed_outdoor_min_c": 3.4,
-            "observed_outdoor_max_c": 14.1,
+            # Two spans, named for what they are: the baseline learning
+            # window (3.4…14.1 here) and the trim span the extrapolated
+            # flags are measured against (-10…15 from the snapshot helper).
+            "baseline_learned_min_c": 3.4,
+            "baseline_learned_max_c": 14.1,
+            "trim_observed_min_c": -10.0,
+            "trim_observed_max_c": 15.0,
             "baseline_learned_hours": 148,
             "extrapolated_points": ["curve_30", "curve_minus_10"],
             "clamped_points": ["curve_minus_30"],
@@ -1335,7 +1352,10 @@ class TestQvantumCurveSensors:
 
         assert entity.native_value == 1
         assert entity.available is True
-        assert entity.extra_state_attributes["observed_outdoor_min_c"] is None
+        # No learned span, but the trim span still shows: the count reads
+        # the trim evidence, so its span is the one that must be visible.
+        assert entity.extra_state_attributes["baseline_learned_min_c"] is None
+        assert entity.extra_state_attributes["trim_observed_min_c"] == -10.0
 
     def test_room_error_sensor_reports_tracking(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot())

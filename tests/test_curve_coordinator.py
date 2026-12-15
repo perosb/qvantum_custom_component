@@ -2248,6 +2248,7 @@ async def test_trim_evidence_is_read_once_per_day() -> None:
 
     # Span 2…8 °C: every end more than TRIM_MAX_DISTANCE_C from it is outside
     # the trims' reach, curve_minus_10 included (it is 12 K below the span).
+    assert coordinator._trim_span == (2.0, 8.0)
     assert first == frozenset(
         {"curve_30", "curve_20", "curve_minus_10", "curve_minus_20", "curve_minus_30"}
     )
@@ -2263,14 +2264,50 @@ async def test_a_failed_evidence_read_keeps_the_last_span() -> None:
     """A recorder hiccup is not evidence that nothing was measured."""
     coordinator = make_coordinator()
     coordinator._trim_extrapolated = frozenset({"curve_minus_20"})
+    coordinator._trim_span = (2.0, 8.0)
     coordinator._async_trim_observations = AsyncMock(side_effect=RuntimeError("boom"))
 
     evidence = await coordinator._async_refresh_trim_evidence(1_700_086_400.0)
 
     assert evidence == frozenset({"curve_minus_20"})
+    assert coordinator._trim_span == (2.0, 8.0)
     # The attempt is stamped, so a recorder that keeps failing is not asked
     # again on the next of the day's 96 snapshot cycles.
     assert coordinator._trim_extrapolated_ts == 1_700_086_400.0
+
+
+async def test_the_trim_span_round_trips_through_the_store() -> None:
+    """Evidence and its span revive together; a legacy store revives neither.
+
+    The span is persisted beside _trim_evidence (both are evidence, unlike
+    the cadence stamp): restoring hours without the span they were counted
+    against would leave the coverage sensor unverifiable until the first
+    successful refresh.
+    """
+    coordinator = make_coordinator(
+        store=FakeStore(
+            {
+                "trim_evidence": {"curve_0": 12},
+                "trim_span_low_c": -10.0,
+                "trim_span_high_c": 15.0,
+            }
+        )
+    )
+    await coordinator.async_restore()
+    assert coordinator._trim_span == (-10.0, 15.0)
+    payload = coordinator._state_payload()
+    assert payload["trim_span_low_c"] == pytest.approx(-10.0)
+    assert payload["trim_span_high_c"] == pytest.approx(15.0)
+
+    legacy = make_coordinator(store=FakeStore({"trim_evidence": {"curve_0": 12}}))
+    await legacy.async_restore()
+    assert getattr(legacy, "_trim_span", None) is None
+
+    corrupt = make_coordinator(
+        store=FakeStore({"trim_span_low_c": 15.0, "trim_span_high_c": -10.0})
+    )
+    await corrupt.async_restore()
+    assert getattr(corrupt, "_trim_span", None) is None
 
 
 def test_curve_deviation_uses_interpolated_supply() -> None:

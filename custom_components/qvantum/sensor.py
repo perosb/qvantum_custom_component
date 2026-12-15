@@ -1367,11 +1367,17 @@ class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
             "ready": snapshot.ready,
             "blocker": snapshot.blocker,
             "median_abs_c": snapshot.median_abs_c,
+            # Signed beside the absolute: a constant offset and noise around
+            # zero share a median_abs and need opposite answers.
+            "median_c": snapshot.median_c,
             "max_abs_c": snapshot.max_abs_c,
             "p95_abs_c": snapshot.p95_abs_c,
             "window_hours": snapshot.window_hours,
             "baseline_auto": snapshot.baseline_auto,
             "baseline_learned_hours": snapshot.baseline_learned_hours,
+            # Whether the last learning attempt applied or was refused —
+            # the hours above count attempts either way.
+            "baseline_corrected": snapshot.baseline_corrected,
             "baseline_outdoor_min_c": snapshot.baseline_outdoor_min_c,
             "baseline_outdoor_max_c": snapshot.baseline_outdoor_max_c,
             "room_gain_c_per_c": snapshot.room_gain_c,
@@ -1451,8 +1457,15 @@ class QvantumCurveCoverageSensor(QvantumCurveSensorEntity):
         if snapshot is None:
             return None
         return {
-            "observed_outdoor_min_c": snapshot.baseline_outdoor_min_c,
-            "observed_outdoor_max_c": snapshot.baseline_outdoor_max_c,
+            # Two spans, named for what they are: the baseline's learning
+            # window (frozen at activation) and the trim buckets' span the
+            # extrapolated flags below are measured against. They routinely
+            # differ; publishing the baseline span as "observed" made a
+            # correct flag look wrong against it.
+            "baseline_learned_min_c": snapshot.baseline_outdoor_min_c,
+            "baseline_learned_max_c": snapshot.baseline_outdoor_max_c,
+            "trim_observed_min_c": snapshot.trim_span_low_c,
+            "trim_observed_max_c": snapshot.trim_span_high_c,
             "baseline_learned_hours": snapshot.baseline_learned_hours,
             "extrapolated_points": list(snapshot.extrapolated_points),
             "clamped_points": list(snapshot.clamped_points),

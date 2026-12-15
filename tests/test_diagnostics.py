@@ -132,6 +132,8 @@ def _curve_coordinator() -> SimpleNamespace:
         baseline_outdoor_min_c=-2.0,
         baseline_outdoor_max_c=11.0,
         extrapolated_points=("curve_minus_20", "curve_minus_30"),
+        trim_span_low_c=-10.0,
+        trim_span_high_c=15.0,
         room_error_median_abs_c=0.6,
         room_error_median_c=-0.2,
         room_error_p90_abs_c=1.4,
@@ -826,6 +828,10 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["baseline_learned_hours"] == 48
     assert curve["baseline_outdoor_min_c"] == -2.0
     assert curve["baseline_outdoor_max_c"] == 11.0
+    # The trim span beside the baseline window: extrapolated_points is
+    # measured against this one, and the two routinely differ.
+    assert curve["trim_span_low_c"] == -10.0
+    assert curve["trim_span_high_c"] == 15.0
     assert curve["extrapolated_points"] == ["curve_minus_20", "curve_minus_30"]
     assert curve["room_gain"] == 1.8
     assert curve["room_gain_source"] == "room_temp_external"
