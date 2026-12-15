@@ -3564,9 +3564,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         Every gate here is a way the step could be wrong rather than slow: a
         mean over too few samples, a target that is missing (an error without a
         reference is undefined), the room gain unknown (no conversion), and the
-        cold floor or a saturated total, both of which may hold a step but only
-        one that **deepens** the correction: an unwind moves toward zero and can
-        only relieve them.
+        cold floor or a saturated total — but only when that bound actually
+        clamped the previous total, and only a step that **deepens** the
+        correction: an unwind moves toward zero and can only relieve them.
+        A floor that merely exists in the band (the house is cold right now
+        while the 24 h mean is warm) must not hold the step, and neither
+        must a positive saturation a downward step would relieve.
         """
         if (
             self._baseline is None
@@ -3612,14 +3615,24 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             elapsed_hours=elapsed_hours,
         )
         previous = self._room_integral
-        if updated < previous - 1e-9 and (
-            result.cap_floor_c is not None
-            or abs(result.adjustment_c) >= TOTAL_MAX_C - 1e-9
-        ):
-            # A deepening step behind the cold floor or a saturated total is a
-            # hidden debt: clamped now, acting later. The unwind is the other
-            # direction and is always allowed -- holding it made the integral a
-            # ratchet that could never return to zero once the house was cold.
+        # Hold only a deepening step the previous total actually ran into:
+        # the cold floor binds only when the cap moved the total onto it
+        # (capped_by_indoor with the adjustment sitting at the floor), and
+        # the total binds downward only at -TOTAL_MAX_C. A floor that is
+        # merely present in the band, or a +TOTAL_MAX_C saturation a
+        # downward step would relieve, must not hold it.
+        floor_binds = (
+            result.capped_by_indoor
+            and result.cap_floor_c is not None
+            and result.adjustment_c <= result.cap_floor_c + 1e-9
+        )
+        total_binds_down = result.adjustment_c <= -TOTAL_MAX_C + 1e-9
+        if updated < previous - 1e-9 and (floor_binds or total_binds_down):
+            # A deepening step behind a binding floor or a saturated-down
+            # total is a hidden debt: clamped now, acting later. The unwind
+            # is the other direction and is always allowed -- holding it made
+            # the integral a ratchet that could never return to zero once
+            # the house was cold.
             updated = previous
         self._room_integral_ts = now_ts
         if abs(updated - previous) <= 1e-9:

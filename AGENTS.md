@@ -840,7 +840,9 @@ The rules that must not drift:
   change, and silent in shadow. After a restore the first cycle takes no step
   (it only stamps the clock); a gap in a running session may catch up at most
   6 h, because an outage is not evidence. The cold floor and a saturated total
-  hold only a step that deepens it: the unwind toward zero always runs.
+  hold only a step that deepens one they actually bind: a floor merely
+  present in the band, or a `+TOTAL_MAX_C` saturation a downward step would
+  relieve, holds nothing; the unwind toward zero always runs.
 - `ready` compares the **learned baseline** to `cal_heat_temp` on heating hours,
   with the pump's room term removed: median ≤ 1.5 °C, p95 ≤ 3.0 °C, ≥ 3 days and
   ≥ 24 heating hours. A tighter median gate is unreachable by a ten-degree
