@@ -167,6 +167,10 @@ TRIM_SEED_MAX_AGE_DAYS = 90.0
 TRIM_SEED_BASELINE_TOLERANCE_C = 0.05
 INDOOR_MARGIN_CYCLES = 96  # 24 h at 15 min
 READY_WINDOW_DAYS = 3
+#: How many active segments the store keeps. The readiness window is three
+#: local days, so a handful of recent segments covers every hour it can
+#: judge; older ones are pruned by age first (see _mark_active_started).
+_ACTIVE_SEGMENTS_MAX = 8
 READY_MIN_COVERAGE = 0.9
 #: Heating-hour samples needed before the readiness statistics mean anything.
 READY_MIN_HOURS = 24
@@ -1061,6 +1065,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._last_baseline_learn_ts: float | None = None
         self._last_active_ts: float | None = None
         self._active_since_ts: float | None = None
+        # Every recorded active segment as (started, ended-or-None), oldest
+        # first. The pair above stays as the latest segment's summary for
+        # the consumers that mean "the last period"; this list is what the
+        # readiness correction reads, so a second activation inside the
+        # window does not orphan the first period's hours.
+        self._active_segments: list[tuple[float, float | None]] = []
         self._trims: dict[str, float] = {}
         #: When each trim last reached ``TRIM_MAX_C``, cleared when it leaves it.
         #: The trims live as attributes on the point sensors, which the recorder
@@ -1419,6 +1429,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "last_baseline_learn_ts": self._last_baseline_learn_ts,
             "last_active_ts": self._last_active_ts,
             "active_since_ts": self._active_since_ts,
+            "active_segments": [
+                [start, end] for start, end in getattr(self, "_active_segments", [])
+            ],
             # The other floor of the active-hour window: a change in the pump's
             # own room term starts it over, so hours from two regimes never mix.
             "room_gain_factor_since_ts": self._room_gain_factor_since_ts,
@@ -1497,15 +1510,67 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "terms": dict(self._terms),
         }
 
+    def _segments(self) -> list[tuple[float, float | None]]:
+        """The segment list, created on first use.
+
+        ``getattr`` because the test harness builds coordinators without
+        ``__init__``; production always has the attribute from the start.
+        """
+        segments = getattr(self, "_active_segments", None)
+        if segments is None:
+            segments = []
+            self._active_segments = segments
+        return segments
+
+    def _close_open_segment(self, end_ts: float) -> bool:
+        """Close the open segment at ``end_ts``; drop it if that is no later
+        than its start (a segment whose end cannot be placed after its
+        start carries no hours worth correcting). True when one was open."""
+        segments = self._segments()
+        for index, (start, end) in enumerate(segments):
+            if end is None:
+                if end_ts > start:
+                    segments[index] = (start, end_ts)
+                else:
+                    del segments[index]
+                return True
+        return False
+
     def _mark_active_started(self) -> None:
         """Record when the pump started following our table.
 
         ``_last_active_ts`` marks the end of an active period; without the
         start the readiness window cannot tell hours where ``cal_heat_temp``
         followed our own table from hours where it followed the pump's, and the
-        room correction is only valid on the former.
+        room correction is only valid on the former. The segment list keeps
+        every period the window can still see: reactivating inside three
+        days must not orphan the previous period's hours.
+
+        A still-open segment at activation is stale — its true end is
+        unknown (the pump may have left our table days ago, e.g. a crash
+        followed by a latched revert). It is closed at ``_last_active_ts``
+        when that is known and later than its start, otherwise dropped;
+        keeping its old start would correct Auto hours as if the pump had
+        followed us through them. A new segment always opens at ``now``.
         """
-        self._active_since_ts = dt_util.utcnow().timestamp()
+        now = dt_util.utcnow().timestamp()
+        segments = self._segments()
+        for index, (start, end) in enumerate(list(segments)):
+            if end is None:
+                last = getattr(self, "_last_active_ts", None)
+                if last is not None and last > start:
+                    segments[index] = (start, last)
+                else:
+                    del segments[index]
+                break
+        cutoff = now - (READY_WINDOW_DAYS + 1) * 86400.0
+        segments[:] = [
+            segment for segment in segments
+            if segment[1] is None or segment[1] > cutoff
+        ]
+        segments.append((now, None))
+        del segments[:-_ACTIVE_SEGMENTS_MAX]
+        self._active_since_ts = now
 
     def _mark_active_ended(self) -> None:
         """Record when the pump last stopped following our table.
@@ -1514,7 +1579,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         hours may have followed the user-defined table we wrote. Baseline
         learning must not read across the boundary.
         """
-        self._last_active_ts = dt_util.utcnow().timestamp()
+        now = dt_util.utcnow().timestamp()
+        if not self._close_open_segment(now):
+            since = getattr(self, "_active_since_ts", None)
+            if since is not None and now > since:
+                self._segments().append((since, now))
+        self._last_active_ts = now
 
     def _remember_trim_seed(self) -> None:
         """Keep this period's trims and the baseline they were learned against.
@@ -1625,6 +1695,36 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         active_since_ts = finite(data.get("active_since_ts"))
         if active_since_ts is not None:
             self._active_since_ts = active_since_ts
+        # Segment history beside the pair. A malformed entry is dropped,
+        # never fatal; with no usable list the pair migrates to one segment
+        # (open when the stored mode was active, closed at last_active_ts
+        # when it ended after the start, empty otherwise).
+        segments: list[tuple[float, float | None]] = []
+        raw_segments = data.get("active_segments")
+        if isinstance(raw_segments, (list, tuple)):
+            for item in raw_segments:
+                if not isinstance(item, (list, tuple)) or len(item) != 2:
+                    continue
+                seg_start = finite(item[0])
+                seg_end = finite(item[1]) if item[1] is not None else None
+                if seg_start is None:
+                    continue
+                if item[1] is not None and seg_end is None:
+                    continue
+                if seg_end is not None and seg_end <= seg_start:
+                    continue
+                segments.append((seg_start, seg_end))
+        if segments:
+            self._active_segments = segments[-_ACTIVE_SEGMENTS_MAX:]
+        elif active_since_ts is not None:
+            if str(data.get("mode")) == "active":
+                self._active_segments = [(active_since_ts, None)]
+            elif last_active_ts is not None and last_active_ts > active_since_ts:
+                self._active_segments = [(active_since_ts, last_active_ts)]
+            else:
+                self._active_segments = []
+        else:
+            self._active_segments = []
         factor_since_ts = finite(data.get("room_gain_factor_since_ts"))
         if factor_since_ts is not None:
             self._room_gain_factor_since_ts = factor_since_ts
@@ -2181,6 +2281,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return
         if result_applied(response):
             self._revert_pending = False
+            # The pump is back on Auto as of now at the latest: close the
+            # open segment here too, or it would survive in shadow and be
+            # read as still-open at the next activation. Only when one is
+            # actually open — `_mark_active_ended` would otherwise fall
+            # back to the stale `_active_since_ts` pair (never cleared) and
+            # append a duplicate segment extended across the Auto hours
+            # since the original close, shifting `_last_active_ts` with it.
+            now = dt_util.utcnow().timestamp()
+            if self._close_open_segment(now):
+                self._last_active_ts = now
             await self._async_persist()
 
     async def _async_apply_active(self, result: Any) -> None:
@@ -3940,9 +4050,31 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         1.17 °C to 2.67 °C (gate failure) while applying it to the active hours
         only moved it to 1.08 °C (pass).
 
-        Only the last active segment is known: the store holds when it started
-        and when it ended, not a full history.
+        Every recorded segment is known (persisted beside the pair): two
+        activations inside the readiness window both count, and only the
+        gap between them is Auto behaviour. A store or harness without a
+        segment list falls back to the legacy pair — the last period only.
         """
+        segments = getattr(self, "_active_segments", None)
+        if segments:
+            for start, end in segments:
+                if ts < start:
+                    continue
+                # An open segment beside a later _last_active_ts (the pair
+                # was stamped without the list being closed — a legacy
+                # store migrated above, or a harness setting the pair
+                # directly) ends at that stamp, not at infinity.
+                effective_end = end
+                if effective_end is None:
+                    last = getattr(self, "_last_active_ts", None)
+                    if last is not None and last > start:
+                        effective_end = last
+                if effective_end is not None:
+                    if ts < effective_end:
+                        return True
+                elif self.active:
+                    return True
+            return False
         if self._active_since_ts is None or ts < self._active_since_ts:
             return False
         if self.active:

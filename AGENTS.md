@@ -861,7 +861,11 @@ The rules that must not drift:
   (missing statistic, empty series) keeps it with its age growing: absent
   data is not a refused fit.
 - The room term is removed **only on hours the pump followed our table**
-  (`active_since_ts` → `last_active_ts`); on Auto hours the pump already holds it
+  (any recorded active segment in `active_segments`, persisted beside the
+  `active_since_ts` → `last_active_ts` pair that still summarises the latest
+  period; a second activation inside the readiness window must not orphan
+  the first period's hours, and a still-open segment at activation is
+  closed at `_last_active_ts` or dropped, never extended); on Auto hours the pump already holds it
   and the baseline was fitted to it, so correcting there double-counts. The gain
   is the pump's own `room_comp_factor`, re-read every poll — never fitted over.
   The Auto-hour fit is the fallback for a missing factor and is diagnostics-only.
