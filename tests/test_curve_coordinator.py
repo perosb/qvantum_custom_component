@@ -663,7 +663,9 @@ async def test_room_gain_fit_window_starts_at_the_factor_change() -> None:
         settings=SETTINGS,
     )
     coordinator._baseline = dict(BASELINE)
-    since = 1_760_000_000.0
+    # Inside the 7-day fit window, so the clip is what sets the start — a
+    # since older than the window would pass this assert with or without it.
+    since = time.time() - 3600.0
     coordinator._room_gain_factor_since_ts = since
     coordinator._resolve_statistic_ids = MagicMock(
         return_value={
@@ -680,7 +682,7 @@ async def test_room_gain_fit_window_starts_at_the_factor_change() -> None:
     await coordinator._async_room_gain()
 
     start = coordinator._async_statistics.call_args.args[1]
-    assert start.timestamp() >= since
+    assert start.timestamp() == pytest.approx(since, abs=2.0)
 
 
 async def test_room_gain_fit_survives_a_refresh_that_returns_nothing() -> None:
