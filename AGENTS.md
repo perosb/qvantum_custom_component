@@ -848,7 +848,12 @@ The rules that must not drift:
   ranged value the gain is derived from, and a *missing* reading is not a change
   — a register that flaps once must not empty the window. A stale measurement
   must never be read as "the pump ignored the write" (`docs/heating-curve.md`
-  carries the incident and its numbers).
+  carries the incident and its numbers). The Auto-hour fitted slope is dated
+  the same way (`_room_gain_fitted_measured_at`, exported as
+  `curve.room_gain.fitted.age_hours` since v29) and is cleared on a factor
+  change against a previous reading — but a refresh that returns nothing
+  (missing statistic, empty series) keeps it with its age growing: absent
+  data is not a refused fit.
 - The room term is removed **only on hours the pump followed our table**
   (`active_since_ts` → `last_active_ts`); on Auto hours the pump already holds it
   and the baseline was fitted to it, so correcting there double-counts. The gain

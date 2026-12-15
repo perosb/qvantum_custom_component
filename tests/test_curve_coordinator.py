@@ -583,6 +583,10 @@ async def test_room_gain_insignificant_fit_from_statistics_applies_no_correction
     assert coordinator._room_gain_fitted_t_stat is None
     assert coordinator._room_gain_fitted_r2 is None
     assert coordinator._room_gain_fitted_std_err is None
+    assert coordinator._room_gain_fitted_measured_at is None
+    # …and the transient stats tuple that fed the refused fit, so its t/R²
+    # cannot ride along on the next store.
+    assert coordinator._room_gain_fit_stats == (None, None, None)
 
 
 async def test_room_gain_fit_stores_its_evidence_beside_the_slope() -> None:
@@ -624,8 +628,89 @@ async def test_room_gain_fit_stores_its_evidence_beside_the_slope() -> None:
     assert exported["t_stat"] == pytest.approx(7.37, abs=0.1)
     assert exported["r2"] == pytest.approx(0.48, abs=0.03)
     assert exported["std_err_c_per_c"] == pytest.approx(0.666, abs=0.03)
+    # Dated like the active-hour fit: exported as an age, fresh right now.
+    stamp = coordinator._room_gain_fitted_measured_at
+    assert stamp is not None and stamp > 0
+    assert exported["age_hours"] == pytest.approx(0.0, abs=0.05)
+    # An old stamp exports as an old age — the pool weighs it accordingly.
+    coordinator._room_gain_fitted_measured_at = stamp - 48 * 3600.0
+    assert room_gain_summary(coordinator)["fitted"]["age_hours"] == pytest.approx(
+        48.0, abs=0.1
+    )
+    # An identical re-store renews only the date: the fit ran again and
+    # confirmed the same slope, so the measurement is fresh.
+    persists_before = coordinator._async_persist.await_count
+    await coordinator._async_store_fitted_room_gain(
+        coordinator._room_gain_fitted, "room_temp_external"
+    )
+    assert coordinator._room_gain_fitted_measured_at > stamp - 48 * 3600.0
+    assert coordinator._async_persist.await_count == persists_before + 1
     statistic_ids = coordinator._async_statistics.call_args.args[0]
     assert statistic_ids == {"sensor.t", "sensor.s", "sensor.r", "sensor.q"}
+
+
+async def test_room_gain_fit_window_starts_at_the_factor_change() -> None:
+    """Clearing the fitted slope must not be undone by the next refresh.
+
+    The Auto fit's window is clipped to the factor change like the active
+    fit's two floors: hours from the old factor pooled into a fresh, dated
+    slope would present exactly the mixed-regime comparison the pooled
+    identity check must not make (measured 2026-11-25: 4.22 before a 5 ->
+    2 change, 1.50 after, pooled in between).
+    """
+    coordinator = make_coordinator(
+        values={**VALUES, "sensor_mode": 4, "indoor_temperature_target": 20.0},
+        settings=SETTINGS,
+    )
+    coordinator._baseline = dict(BASELINE)
+    # Inside the 7-day fit window, so the clip is what sets the start — a
+    # since older than the window would pass this assert with or without it.
+    since = time.time() - 3600.0
+    coordinator._room_gain_factor_since_ts = since
+    coordinator._resolve_statistic_ids = MagicMock(
+        return_value={
+            "bt1": "sensor.t",
+            "cal_heat_temp": "sensor.s",
+            "room_temp_external": "sensor.r",
+            "heatingpower": "sensor.q",
+        }
+    )
+    coordinator._async_statistics = AsyncMock(
+        return_value=_room_statistics(5.0, noise=2.0, noise_seed=5)
+    )
+
+    await coordinator._async_room_gain()
+
+    start = coordinator._async_statistics.call_args.args[1]
+    assert start.timestamp() == pytest.approx(since, abs=2.0)
+
+
+async def test_room_gain_fit_survives_a_refresh_that_returns_nothing() -> None:
+    """A refresh with no fit is not a refused fit.
+
+    ``_async_room_gain`` returns None for a missing baseline/statistic/target
+    series as well as for too little data; clearing the stored slope on any
+    of those would throw away a good pool measurement for a transient gap.
+    The slope stays, its date stays, and the growing age says it is stale.
+    """
+    coordinator = make_coordinator(
+        values={**VALUES, "sensor_mode": 4, "indoor_temperature_target": 20.0},
+        settings=SETTINGS,
+    )
+    coordinator._room_gain_fitted = 4.9
+    coordinator._room_gain_fitted_source = "room_temp_external"
+    coordinator._room_gain_fitted_measured_at = 1_700_000_000.0
+    coordinator._async_persist = AsyncMock()
+
+    coordinator._async_room_gain = AsyncMock(return_value=None)
+    await coordinator._async_refresh_room_gain(coordinator._main_values())
+    assert coordinator._room_gain_fitted == pytest.approx(4.9)
+    assert coordinator._room_gain_fitted_measured_at == 1_700_000_000.0
+
+    coordinator._async_room_gain = AsyncMock(side_effect=RuntimeError("down"))
+    await coordinator._async_refresh_room_gain(coordinator._main_values())
+    assert coordinator._room_gain_fitted == pytest.approx(4.9)
+    assert coordinator._room_gain_fitted_measured_at == 1_700_000_000.0
 
 
 async def test_room_gain_skips_idle_hours() -> None:
@@ -694,10 +779,17 @@ async def test_refresh_room_gain_persists_and_swallows_errors() -> None:
     assert store.saved["room_gain"] == pytest.approx(9.0)
     assert store.saved["room_gain_source"] == "bt2"
 
-    # An unchanged gain does not write the store again.
+    # An unchanged gain does not rewrite the applied gain — but the fitted
+    # slope is re-dated (it was measured again), and that renewal persists:
+    # the refresh is throttled to the baseline-learn cadence, so this is one
+    # store write per refresh at most, never per poll.
+    stamp_before = coordinator._room_gain_fitted_measured_at
     store.saved = None
     await coordinator._async_refresh_room_gain()
-    assert store.saved is None
+    assert store.saved is not None
+    assert store.saved["room_gain"] == pytest.approx(9.0)
+    assert store.saved["room_gain_fitted_measured_at"] is not None
+    assert store.saved["room_gain_fitted_measured_at"] >= stamp_before
 
     # A new source for the same gain is worth persisting: it changes which
     # sensor the correction may be applied to.
@@ -3052,6 +3144,54 @@ async def test_push_indoor_margin_averages_window() -> None:
     assert coordinator._push_indoor_margin(
         {"bt2": 19.0, "indoor_temperature_target": 20.0}, now + 25 * 3600
     ) == pytest.approx(-1.0)
+
+
+async def test_the_fitted_slope_keeps_its_date_across_a_restart() -> None:
+    """The stamp round-trips; a legacy store restores the slope undated."""
+    store = FakeStore(
+        {
+            "room_gain_fitted": 4.9,
+            "room_gain_fitted_source": "room_temp_external",
+            "room_gain_fitted_measured_at": 1_760_000_000.0,
+        }
+    )
+    coordinator = make_coordinator(store=store)
+    await coordinator.async_restore()
+    assert coordinator._room_gain_fitted == pytest.approx(4.9)
+    assert coordinator._room_gain_fitted_measured_at == 1_760_000_000.0
+    assert coordinator._state_payload()["room_gain_fitted_measured_at"] == 1_760_000_000.0
+
+    legacy = make_coordinator(
+        store=FakeStore(
+            {
+                "room_gain_fitted": 4.9,
+                "room_gain_fitted_source": "room_temp_external",
+            }
+        )
+    )
+    await legacy.async_restore()
+    assert legacy._room_gain_fitted == pytest.approx(4.9)
+    assert legacy._room_gain_fitted_measured_at is None
+
+
+def test_pump_room_error_rejects_a_non_finite_target() -> None:
+    """A NaN/inf target is not a target; it must not poison the deviation."""
+    coordinator = make_coordinator(values={**VALUES, "sensor_mode": 4})
+    for target in (float("nan"), float("inf")):
+        values = {
+            **VALUES,
+            "sensor_mode": 4,
+            "room_temp_external": 21.0,
+            "indoor_temperature_target": target,
+        }
+        assert coordinator._pump_room_error(values) is None
+    values = {
+        **VALUES,
+        "sensor_mode": 4,
+        "room_temp_external": 21.0,
+        "indoor_temperature_target": 20.0,
+    }
+    assert coordinator._pump_room_error(values) == pytest.approx(1.0)
 
 
 def test_pump_room_source_reports_bt2_when_the_configured_reading_is_missing() -> None:
@@ -6497,6 +6637,9 @@ def test_every_persisted_curve_field_reaches_the_dump() -> None:
         # The ready streak's stamp: persisted with the decline it belongs to,
         # dumped with the other dated fields.
         "ready_since_ts": "timestamps",
+        # The fitted slope's date: the age rides beside the slope, the epoch
+        # lands in the timestamps block like every other dated field.
+        "room_gain_fitted_measured_at": "timestamps",
         "daily_model": "model_daily",
     }
     #: Persisted for the restore path only, never for a reader: the stamp form
@@ -6620,6 +6763,12 @@ async def test_a_room_factor_change_restarts_the_active_measurement() -> None:
         measured_at=1_700_000_000.0, valid=True,
     )
     coordinator._room_gain_active_ts = 1_799_000_000.0
+    # The Auto-hour fitted slope measured the old factor too: it goes with
+    # the same change, date and transient stats included.
+    coordinator._room_gain_fitted = 4.9
+    coordinator._room_gain_fitted_source = "room_temp_external"
+    coordinator._room_gain_fitted_measured_at = 1_700_000_000.0
+    coordinator._room_gain_fit_stats = (7.0, 0.5, 0.6)
     coordinator._main.data["values"]["room_comp_factor"] = 2.0
 
     await coordinator._async_sync_room_gain(
@@ -6633,6 +6782,36 @@ async def test_a_room_factor_change_restarts_the_active_measurement() -> None:
     # evidence restarts is the one moment it must not.
     assert coordinator._room_gain_active_ts is None
     assert coordinator._room_gain_factor_last == 2.0
+    assert coordinator._room_gain_fitted is None
+    assert coordinator._room_gain_fitted_source is None
+    assert coordinator._room_gain_fitted_measured_at is None
+    assert coordinator._room_gain_fit_stats == (None, None, None)
+
+
+async def test_a_restart_that_only_looks_like_a_factor_change_keeps_the_fitted_slope() -> None:
+    """No held factor reading means no fitted-slope clearing.
+
+    `_changed_room_factor(None, factor, seen_floor=True)` reports a change
+    from the persisted since-stamp alone (e.g. _room_gain was cleared while
+    the stamp survived). The active estimate keeps that inherited semantic;
+    the pooled fitted slope must not be wiped by a restart that changed
+    nothing.
+    """
+    coordinator = make_coordinator(
+        values={**VALUES, "sensor_mode": 4}, settings={**SETTINGS, "room_comp_factor": 5.0}
+    )
+    assert coordinator._room_gain_factor_last is None
+    coordinator._room_gain_factor_since_ts = 1_700_000_000.0
+    coordinator._room_gain_fitted = 4.9
+    coordinator._room_gain_fitted_source = "room_temp_external"
+    coordinator._room_gain_fitted_measured_at = 1_700_000_000.0
+
+    await coordinator._async_sync_room_gain(
+        coordinator._main.data["values"], 1_799_100_000.0
+    )
+
+    assert coordinator._room_gain_fitted == pytest.approx(4.9)
+    assert coordinator._room_gain_fitted_measured_at == 1_700_000_000.0
 
 
 async def test_a_room_factor_outside_our_range_still_restarts_the_window() -> None:

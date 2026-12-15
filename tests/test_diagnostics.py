@@ -228,6 +228,7 @@ def _curve_coordinator() -> SimpleNamespace:
         _trim_residual={"curve_0": 0.42, "curve_10": 0.0, "curve_minus_10": 1.99},
         _trim_residual_ts=1758794400.0 - 3 * 3600.0,
         _room_gain_fitted_source="room_temp_external",
+        _room_gain_fitted_measured_at=1758794400.0 - 48 * 3600.0,
         _active_since_ts=1758790800.0,
         _model=_solar_model(),
         _calibrated_at="2026-09-25T10:00:00+00:00",
@@ -912,6 +913,17 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
         abs=0.01,
     )
     assert curve["room_gain_fitted_source"] == "room_temp_external"
+    # The Auto slope's date, beside it: age in the fitted block, epoch in
+    # timestamps — same split as the active-hour measurement.
+    assert curve["room_gain_fitted_age_hours"] == pytest.approx(
+        measured_age_hours(
+            1758794400.0 - 48 * 3600.0, dt_util.utcnow().timestamp()
+        ),
+        abs=0.01,
+    )
+    assert curve["timestamps"]["room_gain_fitted_measured_at"] == (
+        1758794400.0 - 48 * 3600.0
+    )
     # Whether the warm-house brake can act at all.
     assert curve["indoor_cap_armed"] is True
     # The band the adjustment was tested against: without it "the cap was

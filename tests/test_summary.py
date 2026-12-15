@@ -668,7 +668,11 @@ def test_climate_carries_the_observed_span_when_given() -> None:
 
 def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
     """Configured against fitted: the question the first pool answers."""
-    curve = build()["curve"]
+    curve = build(
+        curve=curve_coordinator(
+            _room_gain_fitted_measured_at=dt_util.utcnow().timestamp() - 48 * 3600.0
+        )
+    )["curve"]
 
     # Applied is the pump's factor; fitted is the measured slope. Reporting the
     # same number twice would hide exactly the comparison the pool needs.
@@ -679,6 +683,9 @@ def test_the_gain_pair_travels_because_the_pool_needs_it() -> None:
     assert gain["fitted"]["c_per_c"] == 5.08
     assert gain["fitted"]["source"] == "room_temp_external"
     assert gain["fitted"]["window"] == "auto"
+    # The Auto slope is dated (v29): two days old reads as two days old, so
+    # the pool does not weigh it against a fresh configured factor blind.
+    assert gain["fitted"]["age_hours"] == pytest.approx(48.0, abs=0.5)
     assert curve["daily_solar_b_m2"] == 1.875
     # v26: the t-gate's own shrinkage beside the applied `trust`. On a refused
     # window `trust` is 0.0, so without this field a row could say the model was
@@ -1005,7 +1012,7 @@ def test_the_fitted_gain_is_null_until_a_fit_has_run() -> None:
     assert gain["fitted"]["source"] is None
     assert gain["fitted"]["window"] == "auto"
     assert gain["fitted"]["valid"] is False
-    # No active-hour measurement exists, so there is no age — the key is still
+    # No fit was stored, so there is no stamp and no age — the key is still
     # present so a row's shape does not depend on which window was measured.
     assert gain["fitted"]["age_hours"] is None
 

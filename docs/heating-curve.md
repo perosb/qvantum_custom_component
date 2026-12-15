@@ -509,7 +509,17 @@ The export carries the age as `curve.room_gain.fitted.age_hours`, a **duration**
 and not the epoch the diagnostics hold (the export never contains a timestamp
 finer than a date; `trim_cap_days` is the precedent). The pool's first question
 compares the configured factor with the measured slope, so an undated slope let it
-weigh a fresh setting against a five-day-old fit.
+weigh a fresh setting against a five-day-old fit. The Auto-hour fit is dated the
+same way since v29 (`_room_gain_fitted_measured_at`, persisted and dumped with
+its age beside the slope): it is cleared when the pump's factor changes under a
+previous reading — a slope measured against the old factor must not be compared
+with the new one — and when a fit is refused, but it is *kept* (age growing)
+when a refresh returns nothing or fails: a missing statistic id or an empty
+series is not a refused fit, and deleting the last good slope for a transient
+gap would trade a datable stale value for no value at all. The Auto fit's
+window starts at the factor change (the same second floor the active-hour fit
+uses), so the next fit cannot pool hours from both regimes and re-stamp the
+mixed slope as fresh evidence about the new factor.
 
 The last attempt is kept as `room_gain_active_attempt` (`valid`, `notes`,
 `hours`, `buckets`, `measured_at`, `age_hours`, and deliberately not its gain —

@@ -1095,6 +1095,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._room_gain_fitted_t_stat: float | None = None
         self._room_gain_fitted_r2: float | None = None
         self._room_gain_fitted_std_err: float | None = None
+        # When the Auto-hour fit above was measured. Without it the pooled
+        # configured-vs-fitted identity check weighs a fresh factor against a
+        # slope of unknown age — the active-hour fit has carried this since
+        # the 2026-11-25 incident; the Auto fit gets the same dating so a
+        # stale slope reads as stale, not as disagreement.
+        self._room_gain_fitted_measured_at: float | None = None
         # Transient: the statistics of the fit ``_async_room_gain`` just ran,
         # handed to the store/clear step of the same refresh. Not persisted.
         self._room_gain_fit_stats: tuple[float | None, float | None, float | None] | None = (
@@ -1441,6 +1447,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "room_gain_fitted_std_err": getattr(
                 self, "_room_gain_fitted_std_err", None
             ),
+            "room_gain_fitted_measured_at": getattr(
+                self, "_room_gain_fitted_measured_at", None
+            ),
             "room_gain_active": _active_gain_to_state(self._room_gain_active),
             # ``_room_gain_active_ts`` is deliberately *not* persisted: the
             # throttle bounds steady-state work, and a reload is the natural
@@ -1747,6 +1756,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         fitted_se = finite(data.get("room_gain_fitted_std_err"))
         self._room_gain_fitted_std_err = (
             fitted_se if fitted_se is not None and fitted_se >= 0.0 else None
+        )
+        # A store written before the stamp existed restores it as None (gain
+        # and evidence kept, age unknown) rather than dating the fit now.
+        self._room_gain_fitted_measured_at = finite(
+            data.get("room_gain_fitted_measured_at")
         )
         self._room_gain_active = _active_gain_from_state(data.get("room_gain_active"))
         # Seed the last-seen factor from the gain the store says was applied. The
@@ -2978,8 +2992,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             if isinstance(raw, (int, float)) and not isinstance(raw, bool)
             else None
         )
+        previous_factor = self._room_gain_factor_last
         if factor is not None and _changed_room_factor(
-            self._room_gain_factor_last,
+            previous_factor,
             factor,
             seen_floor=self._room_gain_factor_since_ts is not None,
         ):
@@ -2987,6 +3002,14 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             # old estimate measured a different factor.
             self._room_gain_active = None
             self._room_gain_active_attempt = None
+            # The Auto-hour fitted slope measured the old factor too, so it
+            # goes with the same change — but only against a factor we
+            # actually held. With no previous reading, _changed_room_factor
+            # can report a "change" from seen_floor alone (e.g. _room_gain
+            # was cleared while a since-stamp persisted); a restart must not
+            # wipe the pooled fitted measurement that way.
+            if previous_factor is not None:
+                await self._async_clear_fitted_room_gain()
             self._room_gain_factor_since_ts = stamp
             # Release the refresh throttle: waiting up to
             # BASELINE_LEARN_REFRESH_HOURS right when the evidence restarts is
@@ -3073,9 +3096,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 getattr(self, "_room_gain_fitted_std_err", None),
             )
         ):
+            # Same measurement again: the fit ran, so its date moves even
+            # though the values do not. A stamp that only moves on change
+            # would age a repeatedly-confirmed slope for no reason.
+            self._room_gain_fitted_measured_at = dt_util.utcnow().timestamp()
+            await self._async_persist()
             return
         self._room_gain_fitted = gain
         self._room_gain_fitted_source = source
+        self._room_gain_fitted_measured_at = dt_util.utcnow().timestamp()
         (
             self._room_gain_fitted_t_stat,
             self._room_gain_fitted_r2,
@@ -3094,6 +3123,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             and getattr(self, "_room_gain_fitted_t_stat", None) is None
             and getattr(self, "_room_gain_fitted_r2", None) is None
             and getattr(self, "_room_gain_fitted_std_err", None) is None
+            and getattr(self, "_room_gain_fitted_measured_at", None) is None
+            and getattr(self, "_room_gain_fit_stats", None) in (None, (None, None, None))
         ):
             return
         self._room_gain_fitted = None
@@ -3101,6 +3132,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._room_gain_fitted_t_stat = None
         self._room_gain_fitted_r2 = None
         self._room_gain_fitted_std_err = None
+        self._room_gain_fitted_measured_at = None
+        # The transient stats tuple belongs to the fit being dropped; leaving
+        # it would let a refused fit's t/R² ride along on the next store.
+        self._room_gain_fit_stats = (None, None, None)
         await self._async_persist()
 
     async def _async_clear_room_gain(self) -> None:
@@ -3276,6 +3311,17 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         if self._last_active_ts is not None:
             start = max(
                 start, datetime.fromtimestamp(self._last_active_ts, tz=UTC)
+            )
+        # The same second floor the active-hour fit uses: hours measured
+        # under the previous room factor must not pool into the new slope
+        # (measured 2026-11-25: 4.22 ± 0.56 before a 5 -> 2 change, 1.50 ±
+        # 0.22 after). Without the clip, clearing the fitted slope on a
+        # factor change would only last until the next refresh re-fit the
+        # mixed window and stamped it fresh.
+        if self._room_gain_factor_since_ts is not None:
+            start = max(
+                start,
+                datetime.fromtimestamp(self._room_gain_factor_since_ts, tz=UTC),
             )
         rows = await self._async_statistics(statistic_ids, start)
 
@@ -3806,12 +3852,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
     ) -> float | None:
         """``pump room − target``, the error the pump's room term scales."""
         reading = self._pump_room_reading(values) if room is None else room
-        target = values.get("indoor_temperature_target")
-        if reading.value_c is None or not isinstance(
-            target, (int, float)
-        ) or isinstance(target, bool):
+        # finite(), like _room_error and the snapshot's indoor_target: a
+        # non-finite target is not a target, and subtracting it would put a
+        # NaN into the deviation the room correction is meant to clean.
+        target_c = finite(values.get("indoor_temperature_target"))
+        if reading.value_c is None or target_c is None:
             return None
-        return reading.value_c - float(target)
+        return reading.value_c - target_c
 
     def _gain_for(self, indoor_key: str | None) -> float | None:
         """The room gain, but only for the sensor it was learned from.
