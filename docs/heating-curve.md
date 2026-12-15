@@ -480,7 +480,11 @@ term.** Two defects of the same kind, both measured 2026-11-25:
   value was only reproducible by windows **ending 2026-11-20** — every run since
   failed the R² gate (0.49–0.72 < 0.80). It was read as "the pump ignored the
   `room_comp_factor` write". `ActiveRoomGain` therefore carries `measured_at`,
-  persisted with the estimate, and the dump publishes it with `age_hours`.
+  persisted with the estimate, and the dump publishes it with `age_hours`. The
+  estimate's `drift_c_per_day` (the time column's slope, reported beside
+  `outdoor_slope_c_per_c`) round-trips with it the same way; before that it read
+  `null` after every restart until the next successful fit — in shadow,
+  indefinitely, because the active-hour fit only runs while active.
 - The window opened at `active_since_ts` only, so hours measured under one
   `room_comp_factor` and hours under another were pooled. Refitted separately,
   the same 7-day window reads **4.22 ± 0.56** before the 5 → 2 change

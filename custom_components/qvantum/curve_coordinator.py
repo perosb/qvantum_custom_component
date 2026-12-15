@@ -961,6 +961,7 @@ def _active_gain_to_state(estimate: ActiveRoomGain | None) -> dict[str, Any] | N
         "residual": estimate.residual_std_c,
         "loo": estimate.leave_one_out_c_per_c,
         "outdoor_slope": estimate.outdoor_slope_c_per_c,
+        "drift_c_per_day": estimate.drift_c_per_day,
         # When the numbers were measured, not when the refresh was attempted:
         # `_room_gain_active_ts` is the attempt stamp (and deliberately not
         # persisted), so without this the dump cannot date the figure.
@@ -986,6 +987,7 @@ def _active_gain_from_state(state: Any) -> ActiveRoomGain | None:
             residual_std_c=finite(state.get("residual")),
             leave_one_out_c_per_c=finite(state.get("loo")),
             outdoor_slope_c_per_c=finite(state.get("outdoor_slope")),
+            drift_c_per_day=finite(state.get("drift_c_per_day")),
             # A store written before the field existed restores as None, not as
             # "measured now": an unknown date must stay unknown.
             measured_at=finite(state.get("measured_at")),
