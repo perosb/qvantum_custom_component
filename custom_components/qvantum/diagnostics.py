@@ -72,6 +72,7 @@ _CURVE_TIMESTAMP_FIELDS = (
     "_active_since_ts",
     "_room_gain_active_ts",
     "_room_gain_factor_since_ts",
+    "_room_gain_fitted_measured_at",
     "_last_trim_ts",
     "_trim_residual_ts",
     "_room_integral_ts",
@@ -932,6 +933,11 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "room_gain_fitted_r2": getattr(coordinator, "_room_gain_fitted_r2", None),
         "room_gain_fitted_std_err": getattr(
             coordinator, "_room_gain_fitted_std_err", None
+        ),
+        # How old that slope is, beside the number itself: the active-hour
+        # fit carries measured_at/age_hours for the same reason.
+        "room_gain_fitted_age_hours": measured_age_hours(
+            getattr(coordinator, "_room_gain_fitted_measured_at", None), now_ts
         ),
         # The measurement taken on hours the pump followed our own table: the
         # only clean slope on an install that runs active permanently. An

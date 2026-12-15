@@ -422,7 +422,13 @@ _ENTITY_PREFIXES = (
 #: the health grade's cycling component, so a healthy pump in frosty
 #: weather scored as a short-cycling one. Rows at schema ≤ 28 carry the raw
 #: rate. `fitted.defrosts_24h` travels beside it: the subtrahend, so the
-#: correction is auditable from the row.
+#: correction is auditable from the row. v29 also fills the `auto` window's
+#: `room_gain.fitted.age_hours` (always null before): the Auto-hour slope is
+#: now dated when it is measured, so the pool's configured-vs-fitted check
+#: can weigh a fresh factor against a slope of known age instead of an
+#: undated one. The key and its meaning (hours since measurement) are
+#: unchanged from the active branch; only the always-null auto branch gains
+#: a value.
 SUMMARY_SCHEMA_VERSION = 29
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -1262,10 +1268,16 @@ def room_gain_summary(coordinator: Any) -> dict[str, Any]:
             "valid": getattr(coordinator, "_room_gain_fitted", None) is not None,
             "notes": "",
             "hours": None,
-            # No active-hour measurement exists, so there is no age to report —
-            # the key is present in both branches so a row's shape does not
-            # depend on which window was measured.
-            "age_hours": None,
+            # The Auto fit's own age, same meaning as the active branch's:
+            # hours since it was measured. Null only when no fit was stored
+            # or the stored fit predates the stamp (a legacy store restores
+            # the slope without a date rather than inventing one).
+            "age_hours": _number(
+                measured_age_hours(
+                    getattr(coordinator, "_room_gain_fitted_measured_at", None),
+                    dt_util.utcnow().timestamp(),
+                )
+            ),
             "buckets": None,
             # v28: the Auto fit's own evidence, stored beside its slope.
             # Until now these were always null in this branch, so an Auto

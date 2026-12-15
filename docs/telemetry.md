@@ -402,8 +402,10 @@ is the precedent). The pool's first question compares the **configured** factor
 with the **measured** slope, and the measurement survives failed refits on purpose —
 so before this field a five-day-old 4.62 ± 0.24 was indistinguishable from a fresh
 one, and the comparison could weigh a new setting against an old fit. The key is
-present in both branches (`null` on the `auto` window) so a row's shape does not
-depend on which window was measured. Additive.
+present in both branches so a row's shape does not depend on which window was
+measured; on the `auto` window it was always `null` until v29, which dates
+the Auto-hour slope when it is measured (`null` there only when no fit was
+stored, or the stored fit predates the stamp). Additive.
 
 v20 also adds `curve.writable` and `curve.ready_issue_declined`: whether this
 transport may write the pump, and whether the user answered "not now" on the
