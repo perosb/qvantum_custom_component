@@ -5658,6 +5658,7 @@ async def test_the_active_gain_round_trips_through_the_store() -> None:
                 "r2": 0.88,
                 "residual": 0.15,
                 "loo": 2.47,
+                "drift_c_per_day": 0.13,
                 "measured_at": 1_760_000_000.0,
                 "valid": False,
                 "notes": "one hour carries the estimate",
@@ -5675,6 +5676,7 @@ async def test_the_active_gain_round_trips_through_the_store() -> None:
     assert estimate.source == "room_temp_external"
     assert estimate.hours == 18
     assert estimate.leave_one_out_c_per_c == pytest.approx(2.47)
+    assert estimate.drift_c_per_day == pytest.approx(0.13)
     assert estimate.valid is False
     # The attempt stamp is not persisted: a reload measures again at once
     # rather than waiting out the throttle with a stamp from the previous run.
@@ -5684,6 +5686,7 @@ async def test_the_active_gain_round_trips_through_the_store() -> None:
     # …but the *measurement's* date is, so the figure stays datable across a
     # restart.
     assert payload["measured_at"] == 1_760_000_000.0
+    assert payload["drift_c_per_day"] == pytest.approx(0.13)
     assert estimate.measured_at == 1_760_000_000.0
 
 
