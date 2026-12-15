@@ -1274,9 +1274,14 @@ the coupled version requires — and the plausibility bound against `a` stays,
 refusing when there is no positive loss to bound against (the coupled fit never
 sees that case, because `fit_daily_solar_model` refuses `a ≤ 0` upstream; this
 one runs on exactly those windows), because "wind may at most double the loss at
-5 m/s" is a statement about wind, not about the sun. The gates that remain are the ones that need no aperture:
-the two evidence bars, `w ≥ 0`, the `a`-relative bound, t ≥ 2.5
-(`DAILY_MIN_WIND_T_STAT`), both halves agreeing and the one-day-out band. Only
+5 m/s" is a statement about wind, not about the sun. The gates that remain are the ones that need no aperture,
+in this order: the two evidence bars, `w ≥ 0`, the `a`-relative bound, both
+halves agreeing and the one-day-out band, then t ≥ 2.5
+(`DAILY_MIN_WIND_T_STAT`). Stability is judged before significance because a
+drifting coefficient is exactly what a low pooled t looks like from the
+inside (the misspecified residuals inflate the standard error): checking t
+first classified the canonical drift case as mere low significance, and the
+shrinkage then applied it at up to ~61 % weight. Only
 the "aperture moved" check is gone, because there is no aperture to compare.
 Here as in every gate below, a `t` that cannot be formed because the standard
 error is numerically zero counts as exact evidence, not as a failed gate.
@@ -1291,7 +1296,7 @@ exists in a window whose solar balance was refused. It acts through the
 shrinkage described above, never at its own face value. One refusal is
 excepted: a pair refused for *instability* — halves or jackknife disagreement,
 or a half too short to check (`wind_winter_unstable`) — is not evidence at
-any weight and never reaches the shrinkage. A t-refused pair still does. Measured on this window
+any weight and never reaches the shrinkage. A t-refused **and stable** pair still does. Measured on this window
 the decoupled fit gives `w = 0.71 ± 1.37` (`t 0.52`, VIF 1.40); that is below
 every t-gate, and it is exactly why the term needs the fleet prior rather than a
 local decision.

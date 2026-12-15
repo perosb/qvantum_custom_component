@@ -1140,6 +1140,13 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
     below answers whether it could; the physical gates (``w > 0``, ``a > 0``, the
     a-relative bound) are re-checked at the point of use, because a refused fit
     still publishes its numbers.
+
+    Gate order is physics, then stability (halves, jackknife), then
+    significance: stability is classified regardless of which gate refuses
+    the pair, because an unstable pair must never reach the shrinkage at
+    any weight — and a drifting coefficient is exactly what a low pooled
+    t looks like from the inside. The t-stat itself still travels in
+    ``w_t_stat_winter``, so no diagnostic is lost by the reordering.
     """
     cold_hours = sum(day.cold_wind_hours for day in days)
     evidence_days = sum(
@@ -1208,9 +1215,6 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
             f"{DAILY_WIND_REFERENCE_MS:.0f} m/s)"
         )
         return fields
-    if t_w is not None and t_w < DAILY_MIN_WIND_T_STAT:
-        fields["wind_winter_notes"] = f"t {t_w:.2f} < {DAILY_MIN_WIND_T_STAT:.1f}"
-        return fields
 
     half = len(days) // 2
     halves: list[float | None] = []
@@ -1259,6 +1263,12 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
             f"winter jackknife {min(jackknife):.2f}-{max(jackknife):.2f} vs {w:.2f}"
         )
         fields["wind_winter_unstable"] = True
+        return fields
+
+    # Significance last: a stable pair below the t bar still contributes
+    # through the shrinkage (its weight is the t), but it may not act alone.
+    if t_w is not None and t_w < DAILY_MIN_WIND_T_STAT:
+        fields["wind_winter_notes"] = f"t {t_w:.2f} < {DAILY_MIN_WIND_T_STAT:.1f}"
         return fields
 
     fields["wind_winter_valid"] = True

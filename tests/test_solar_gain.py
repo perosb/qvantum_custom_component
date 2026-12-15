@@ -1597,9 +1597,22 @@ def test_winter_wind_rejects_a_coefficient_larger_than_the_envelope_allows() -> 
     assert model.w_per_ms_winter == pytest.approx(100.0, rel=0.3)
 
 
-def test_winter_wind_needs_its_own_significance() -> None:
-    """Dropping the GHI column does not lower the t-bar to "any number"."""
-    model = fit_daily_solar_model(_winter_days(w=0.02, noise=400.0))
+def test_winter_wind_needs_its_own_significance(monkeypatch) -> None:
+    """Dropping the GHI column does not lower the t-bar to "any number".
+
+    Driven through the row fit with a *stable* pair (every refit returns the
+    same w) so the only refusal left is significance: a t-refused but stable
+    pair may still contribute through the shrinkage at its t weight, so the
+    unstable flag stays clear. (With generated data the halves' stability
+    cannot be guaranteed by construction, which is why this is a fake.)
+    """
+    from custom_components.qvantum import solar_gain as sg
+
+    def fake(_days):
+        return 150.0, 0.0, 2.0, 0.1, 1.0, 0.9
+
+    monkeypatch.setattr(sg, "_fit_winter_wind_rows", fake)
+    model = fit_daily_solar_model(_winter_days())
 
     assert model.wind_winter_valid is False
     # A t-refusal is low significance, not instability: the pair may still
@@ -1608,15 +1621,71 @@ def test_winter_wind_needs_its_own_significance() -> None:
     assert "t " in model.wind_winter_notes and "< " in model.wind_winter_notes
 
 
+def test_winter_wind_t_refused_pair_with_disagreeing_halves_is_unstable(monkeypatch) -> None:
+    """Instability is classified even when the t-gate would refuse first.
+
+    A drifting coefficient is exactly what a low pooled t looks like from
+    the inside (the misspecified residuals inflate the standard error), so
+    checking t before the halves classified the canonical drift case as
+    mere low significance — and shrinkage then applied it at up to ~61 %
+    weight. Stability is now judged first; this pair never becomes evidence.
+    """
+    from custom_components.qvantum import solar_gain as sg
+    from custom_components.qvantum.heating_curve import wind_relative_per_ms
+
+    calls = 0
+
+    def fake(_days):
+        nonlocal calls
+        calls += 1
+        # Call 1 is the full fit (t=1.0, below the bar); calls 2-3 are its
+        # two halves, which disagree in magnitude by 6x.
+        w = {1: 2.0, 2: 1.0}.get(calls, 6.0)
+        return 150.0, 0.0, w, 0.1, 1.0, 0.9
+
+    monkeypatch.setattr(sg, "_fit_winter_wind_rows", fake)
+    model = fit_daily_solar_model(_winter_days())
+
+    assert model.wind_winter_valid is False
+    assert model.wind_winter_unstable is True
+    assert model.w_per_ms_winter == pytest.approx(2.0)
+    assert "halves disagree" in model.wind_winter_notes
+    # The consumer side: an unstable pair never reaches the shrinkage.
+    assert wind_relative_per_ms(model) is None
+
+
+def test_winter_wind_t_refused_pair_with_jackknife_outlier_is_unstable(monkeypatch) -> None:
+    """A jackknife outlier under a low t is instability, not low evidence."""
+    from custom_components.qvantum import solar_gain as sg
+    from custom_components.qvantum.heating_curve import wind_relative_per_ms
+
+    calls = 0
+
+    def fake(_days):
+        nonlocal calls
+        calls += 1
+        # Calls 1-3 are the full fit (t=1.0) and its agreeing halves; call 4
+        # is the first leave-one-out refit, which disagrees.
+        w = 12.0 if calls == 4 else 2.0
+        return 150.0, 0.0, w, 0.1, 1.0, 0.9
+
+    monkeypatch.setattr(sg, "_fit_winter_wind_rows", fake)
+    model = fit_daily_solar_model(_winter_days())
+
+    assert model.wind_winter_valid is False
+    assert model.wind_winter_unstable is True
+    assert "jackknife" in model.wind_winter_notes
+    assert wind_relative_per_ms(model) is None
+
+
 def test_winter_wind_halves_disagreeing_marks_the_pair_unstable(monkeypatch) -> None:
     """A drift between halves refuses the pair and marks it unstable.
 
     ``w`` is still published (the refusal must stay diagnosable), but the flag
     is what keeps ``wind_relative_per_ms`` from applying it through shrinkage.
-    Driven through the row fit directly: a window generated with two true
-    half-coefficients trips the full fit's t-gate first (the misspecified
-    residuals inflate its standard error), so the halves gate itself is only
-    reachable when the halves disagree without wrecking the pooled fit.
+    Driven through the row fit directly with a passing pooled t, so this
+    pins the halves gate itself; the t<2.5 variant is
+    ``test_winter_wind_t_refused_pair_with_disagreeing_halves_is_unstable``.
     """
     from custom_components.qvantum import solar_gain as sg
 

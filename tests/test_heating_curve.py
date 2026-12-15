@@ -2390,6 +2390,17 @@ def test_an_unstable_winter_pair_never_becomes_the_applied_coefficient() -> None
     assert wind_adjustment_c(daily, conditions, BASE_HOUR, points, 0.0, 20.0) == 0.0
     assert wind_evidence(daily) is None
 
+    # Consumer-side guard (passes before and after the gate reorder in
+    # solar_gain): an unstable pair just under the t bar would otherwise
+    # enter the shrinkage at ~61 % weight.
+    borderline = make_wind_model(
+        wind_valid=False, winter_w=2.0, winter_a=100.0, winter_t=2.49,
+        winter_unstable=True,
+    )
+    assert wind_relative_per_ms(borderline) is None
+    assert wind_applied_relative_per_ms(borderline) is None
+    assert wind_evidence(borderline) is None
+
 
 def test_wind_evidence_names_the_pair_that_supplied_the_coefficient() -> None:
     """Evidence follows precedence: a physical coupled pair, else the winter one.

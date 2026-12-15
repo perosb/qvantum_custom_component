@@ -811,7 +811,11 @@ The rules that must not drift:
   when its own gate refused it for significance (that gate says "may act
   alone") — but a pair refused for **instability** (`wind_winter_unstable`:
   halves/jackknife disagreement, or a half too short to check) is not
-  evidence at any weight and never reaches the shrinkage.
+  evidence at any weight and never reaches the shrinkage. Stability is
+  classified regardless of which gate refuses the pair first: in
+  `_fit_winter_wind` the halves/jackknife checks run before the t gate,
+  because a drifting coefficient inflates the pooled standard error and
+  would otherwise be classified as mere low significance.
 - The wind coefficient is identified **twice**, and from v26 both of them feed
   `wind_c` — only through the shrinkage above, never at face value: the coupled
   four-column fit (`wind_valid`) and a **winter** fit without the GHI column
