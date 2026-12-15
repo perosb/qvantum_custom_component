@@ -908,6 +908,12 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "baseline_corrected": getattr(snapshot, "baseline_corrected", None),
         "baseline_outdoor_min_c": getattr(snapshot, "baseline_outdoor_min_c", None),
         "baseline_outdoor_max_c": getattr(snapshot, "baseline_outdoor_max_c", None),
+        # The span extrapolated_points is measured against — beside the
+        # baseline learning window above, not instead of it: the two spans
+        # routinely differ, and a flag verified against the wrong one
+        # reads as a bug.
+        "trim_span_low_c": getattr(snapshot, "trim_span_low_c", None),
+        "trim_span_high_c": getattr(snapshot, "trim_span_high_c", None),
         # The points the weather reaches beyond the trims' own reach: the
         # supply rests on the frozen table there.
         "extrapolated_points": [

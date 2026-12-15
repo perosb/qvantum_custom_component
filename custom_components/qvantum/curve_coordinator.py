@@ -79,6 +79,7 @@ from .heating_curve import (
     room_integral_step,
     room_reading_is_plausible,
     trim_evidence_hours,
+    trim_evidence_span,
     trim_extrapolated_points,
     trim_residuals,
 )
@@ -410,6 +411,14 @@ class CurveSnapshot:
     #: learning window" — that window is frozen at activation and a winter moves
     #: outside it whatever the design does (``docs/heating-curve.md``).
     extrapolated_points: tuple[str, ...] = ()
+    #: The outdoor span of the qualifying trim buckets — the span
+    #: ``extrapolated_points`` is measured against. ``None`` when fewer than
+    #: two buckets qualify. Deliberately separate from
+    #: ``baseline_outdoor_min_c``/``max_c`` (the baseline learning window,
+    #: frozen at activation): a reader verifying an extrapolation flag
+    #: against the baseline span verifies it against the wrong window.
+    trim_span_low_c: float | None = None
+    trim_span_high_c: float | None = None
 
     #: Room tracking over the same window: |indoor − target|, signed median,
     #: p90 and sample count, plus the indoor metric they came from.
@@ -1070,6 +1079,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: point, and a day-old span covers the same seven-day window.
         self._trim_extrapolated: frozenset[str] = frozenset()
         self._trim_extrapolated_ts: float | None = None
+        # The qualifying buckets' outdoor span, persisted beside
+        # _trim_evidence (both are evidence, unlike the cadence stamp
+        # above): restore otherwise revives evidence hours with no span
+        # to read them against until the first successful refresh.
+        self._trim_span: tuple[float, float] | None = None
         self._trim_residual: dict[str, float] = {}
         self._trim_residual_ts: float | None = None
         self._last_trim_ts: float | None = None
@@ -1418,6 +1432,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             # was persisted, and a renewed streak could ask again.
             "ready_since_ts": getattr(self, "_ready_since_ts", None),
             "trim_evidence": dict(self._trim_evidence),
+            "trim_span_low_c": (
+                None
+                if getattr(self, "_trim_span", None) is None
+                else self._trim_span[0]
+            ),
+            "trim_span_high_c": (
+                None
+                if getattr(self, "_trim_span", None) is None
+                else self._trim_span[1]
+            ),
             "trim_residual": dict(getattr(self, "_trim_residual", None) or {}),
             "trim_residual_ts": getattr(self, "_trim_residual_ts", None),
             # When the trim update last *ran*, which is what the cadence gate
@@ -1644,6 +1668,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             for key, hours in evidence.items():
                 if key in CURVE_KEYS and isinstance(hours, int) and not isinstance(hours, bool):
                     self._trim_evidence[key] = hours
+        span_low = finite(data.get("trim_span_low_c"))
+        span_high = finite(data.get("trim_span_high_c"))
+        if span_low is not None and span_high is not None and span_low <= span_high:
+            self._trim_span = (span_low, span_high)
         # The last indicated residual and when it was computed. Restored rather
         # than recomputed: the cycle is 24 h apart, so a visibility field that
         # only fills at the next cycle would be empty for a day after every
@@ -3485,6 +3513,24 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             if not power_id or power.get(ts, 0.0) >= MIN_SAMPLE_Q_W
         ]
 
+    def _record_trim_evidence(
+        self, observations: list[tuple[int, float, float]]
+    ) -> dict[str, int]:
+        """Record evidence hours, extrapolated knots and their span together.
+
+        One writer for the three values every reader pairs: evidence hours
+        without the span they were counted against cannot be read (a knot
+        inside the span keeps its indication however far the nearest bucket
+        is). The cadence stamps stay at the call sites — the refresh stamps
+        before its read, the trim cycle after — so this helper takes no
+        clock and touches no stamp. Returns the evidence dict.
+        """
+        evidence = trim_evidence_hours(observations)
+        self._trim_evidence = evidence
+        self._trim_extrapolated = frozenset(trim_extrapolated_points(observations))
+        self._trim_span = trim_evidence_span(observations)
+        return evidence
+
     async def _async_refresh_trim_evidence(
         self, now_ts: float
     ) -> frozenset[str]:
@@ -3520,8 +3566,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return self._trim_extrapolated
         if not observations:
             return self._trim_extrapolated
-        self._trim_evidence = trim_evidence_hours(observations)
-        self._trim_extrapolated = frozenset(trim_extrapolated_points(observations))
+        self._record_trim_evidence(observations)
         return self._trim_extrapolated
 
     def _reset_trims(self) -> None:
@@ -3681,10 +3726,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return
         # Recorded before the fit: when there is no residual the evidence is
         # exactly what explains the empty trims.
-        evidence = trim_evidence_hours(observations)
-        evidence_changed = evidence != self._trim_evidence
-        self._trim_evidence = evidence
-        self._trim_extrapolated = frozenset(trim_extrapolated_points(observations))
+        previous_evidence = self._trim_evidence
+        evidence = self._record_trim_evidence(observations)
+        evidence_changed = evidence != previous_evidence
         self._trim_extrapolated_ts = float(now_ts)
         residual = trim_residuals(self._baseline, observations, int(now_ts))
         # Recorded before the early return: "not enough evidence" is itself the
@@ -4409,6 +4453,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 else int(measured_age_hours(self._trim_residual_ts, now_ts))
             ),
             extrapolated_points=extrapolated,
+            trim_span_low_c=(
+                None
+                if getattr(self, "_trim_span", None) is None
+                else self._trim_span[0]
+            ),
+            trim_span_high_c=(
+                None
+                if getattr(self, "_trim_span", None) is None
+                else self._trim_span[1]
+            ),
             cop_c=0.0 if result is None else result.cop_c,
             precharge_c=0.0 if result is None else result.precharge_c,
             room_integral_c=(

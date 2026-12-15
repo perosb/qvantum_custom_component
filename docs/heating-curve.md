@@ -654,7 +654,11 @@ any trim exists; until then a shorter cadence applies, because the hours that
 justify the first correction are already in the window. **The cadence stamp is
 persisted with the trims**, and so are the baseline-learning and solar-fit
 throttles: a stamp that lives only in memory turns "once a day" into "once per
-boot". Measured 2026-12-03 on the live install: HA reported `stopped` at
+boot". The trim evidence travels with its span (`trim_span_low_c`/
+`trim_span_high_c` beside `trim_evidence` in the store): the hours are
+unreadable without the window they were counted against, and a restore that
+revived one without the other would leave `extrapolated_points` judged
+against a span nothing in the dump could show. Measured 2026-12-03 on the live install: HA reported `stopped` at
 22:20:46 and `started` at 22:21:37, and the setup cycle stamped its fit at
 22:21:36 — 14.7 h after the previous update — moving `curve_0` 1.4867 → 1.4306,
 exactly `TRIM_UPDATE_GAIN` × the residual, where the 24 h gate held. A store
@@ -805,8 +809,10 @@ Entities:
 - `sensor.qvantum_adaptive_curve_deviation` — computed supply at the measured
   outdoor minus `cal_heat_temp` (input 35), with `shadow`, `ready`, `blocker`
   and `baseline_auto` (baseline frozen while the pump was on Auto) attributes,
-  plus `median_abs_c`, `p95_abs_c`, `max_abs_c` and `window_hours` from the
-  readiness window, `baseline_learned_hours`, `baseline_outdoor_min_c`,
+  plus `median_abs_c`, the signed `median_c`, `p95_abs_c`, `max_abs_c` and
+  `window_hours` from the readiness window, `baseline_learned_hours`,
+  `baseline_corrected` (whether the last learning attempt applied or was
+  refused — the hours count attempts either way), `baseline_outdoor_min_c`,
   `baseline_outdoor_max_c` from the last baseline fit and `room_gain_c_per_c`
   (the pump's room-compensation gain — its own `room_comp_factor` when it
   reports one — removed from the deviation while the pump follows our table),
@@ -898,8 +904,13 @@ Entities:
   answers "is my wind term identified, and what is it using?" without a support
   dump. Diagnostic entity, enabled by default.
 - `sensor.qvantum_adaptive_curve_coverage` — the per-point surface in one
-  place: state is the number of extrapolated points, attributes carry the
-  observed outdoor span, `clamped_points`, `floor_pinned_points`,
+  place: state is the number of extrapolated points, attributes carry both
+  spans — `baseline_learned_min_c`/`max_c` (the baseline learning window,
+  frozen at activation) and `trim_observed_min_c`/`max_c` (the trim buckets'
+  span the extrapolated flags are measured against; the two routinely
+  differ, and an earlier build published the baseline span under the name
+  `observed_outdoor_*`, which made correct flags read as wrong against it)
+  — plus `clamped_points`, `floor_pinned_points`,
   `near_floor_points`, `clamped_floor_points`, `clamped_ceiling_points`,
   `trim_evidence`
   and the trim fit's `trim_residual` with `trim_residual_age_hours`. The card
@@ -1591,6 +1602,10 @@ and the four-column one (`a_w_per_k_4col`, `b_m2_4col`) beside the wind column.
 The trim layer travels too: `trim_evidence` (hours behind each point's trim, and
 `trim_residual` — the correction the fit indicates *now*, with
 `trim_residual_age_hours` and the stamp in `timestamps.trim_residual_ts`),
+`trim_span_low_c`/`trim_span_high_c` (the qualifying buckets' outdoor span —
+the boundary both `extrapolated_points` and the residual taper are measured
+against; persisted with the evidence so a restore revives the pair together,
+and deliberately separate from the baseline learning span above it),
 `trim_cap_since` (when each trim reached `TRIM_MAX_C`, cleared when it leaves —
 the trims are attributes on the point sensors, which the recorder does not keep,
 so "how long has the cap been binding?" had no answer in the data and two
