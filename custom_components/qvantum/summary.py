@@ -243,8 +243,8 @@ _ENTITY_PREFIXES = (
 #: existing term could remove, because the indoor cap only forbids raising and
 #: the trims learn the pump's *supply*, not the room. The field exists so the
 #: pool can answer how large an offset the proportional loop leaves on other
-#: installations, and whether the integral converges (a value pinned at −2 K is
-#: an over-gained integrator, not a warm house). Additive.
+#: installations, and whether the integral converges (a value pinned at its
+#: bound (−3 K) is an over-gained integrator, not a warm house). Additive.
 #: v21 also carries `counters.days_at_curve_end`: the union of the clamped and
 #: extrapolated days, because one day can be both (different knots) and the two
 #: counters cannot be added. The pool asked "how often does the end bite" and
