@@ -165,6 +165,36 @@ async def test_a_trim_at_the_cap_records_when_it_got_there() -> None:
     assert "curve_10" not in coordinator._trim_cap_since
 
 
+async def test_a_trim_past_the_old_cap_keeps_climbing() -> None:
+    """The rail was ±2 K until 2026-12-16 and a trim sat pinned there.
+
+    Measured on the live install: the +10 trim held +2.00 for fourteen days
+    while the house was 0.44 K under target and the fit still indicated
+    +0.17 K at that knot — the loop could not close the offset on its own.
+    """
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._last_trim_ts = None
+    coordinator._async_trim_observations = AsyncMock(return_value=_trim_hours(-1.0))
+    coordinator._trims = {"curve_10": 2.5}
+
+    await coordinator._async_update_trims(make_result(), 1_000_000.0)
+
+    assert coordinator._trims["curve_10"] > 2.5
+    assert coordinator._trims["curve_10"] < TRIM_MAX_C
+    assert "curve_10" not in coordinator._trim_cap_since
+
+
+async def test_a_trim_between_the_two_caps_restores_unclamped() -> None:
+    store = FakeStore({"trims": {"curve_0": 2.5}})
+    coordinator = make_coordinator(store=store)
+
+    await coordinator.async_restore()
+
+    assert coordinator._trims == {"curve_0": 2.5}
+
+
 def make_coordinator(*, values=None, settings=None, store=None):
     with patch.object(
         QvantumCurveCoordinator, "__init__", lambda self, *args, **kwargs: None

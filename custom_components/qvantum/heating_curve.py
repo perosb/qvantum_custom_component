@@ -185,7 +185,12 @@ TRIM_MIN_BUCKET_HOURS = 6
 #: point the weather never came near carries no extrapolated authority.
 TRIM_MAX_DISTANCE_C = 7.5
 #: Cap on the accumulated trim per point and on a single indicated residual.
-TRIM_MAX_C = 2.0
+#: Same authority as :data:`TOTAL_MAX_C`, and the readiness gate's p95 (3 K)
+#: is the deviation it treats as on target — so an error the gate would pass
+#: stays closable by the loop. Measured 2026-12-16: the +10 trim sat pinned at
+#: the old 2 K cap for fourteen days while the house was 0.44 K under target
+#: and the fit still indicated +0.17 K at that knot.
+TRIM_MAX_C = 3.0
 
 #: Pre-charge clamp (the term only ever raises the curve).
 PRECHARGE_MAX_C = 1.5
@@ -236,7 +241,7 @@ ROOM_INTEGRAL_GAIN = 0.3
 ROOM_INTEGRAL_DEADBAND_C = 0.3
 #: Authority, in supply degrees. Same as :data:`TRIM_MAX_C`: the two integrators
 #: share the table, so neither may outvote the other.
-ROOM_INTEGRAL_MAX_C = 2.0
+ROOM_INTEGRAL_MAX_C = 3.0
 #: How far the integral may walk in 24 h, so no single day can cross a knot's
 #: 0.75 K write dead band on its own.
 ROOM_INTEGRAL_MAX_STEP_PER_DAY_C = 0.5

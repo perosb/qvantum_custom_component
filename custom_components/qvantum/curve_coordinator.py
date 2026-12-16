@@ -158,8 +158,10 @@ TRIM_UPDATE_GAIN = 0.3
 #: the house's offset from the pitched curve, which the integrator rebuilds at
 #: `TRIM_UPDATE_GAIN x (slope x room error)`: measured on a live install, a 5 K
 #: offset is 0.125 K/day at a 0.5 K room error and 0.03 K/day at 0.1 K, i.e.
-#: two to five weeks of under-supply after every reversion. They are therefore
-#: kept as a **seed** and re-applied when the same baseline comes back.
+#: two to five weeks of under-supply after every reversion. The integrator is
+#: bounded by `TRIM_MAX_C`; a larger offset is the baseline layer's. They are
+#: therefore kept as a **seed** and re-applied when the same baseline comes
+#: back.
 TRIM_SEED_MAX_AGE_DAYS = 90.0
 #: A seed only fits the baseline it was learned against. Baselines round-trip
 #: exactly through the store, so this is float hygiene, not a tolerance: a
