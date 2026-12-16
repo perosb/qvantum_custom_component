@@ -1213,6 +1213,13 @@ def test_trim_residuals_needs_evidence_and_clamps() -> None:
     assert strong["curve_0"] == pytest.approx(TRIM_MAX_C)
     assert strong["curve_10"] == pytest.approx(TRIM_MAX_C / 3)
 
+    # The cap was 2 K until 2026-12-16, where the +10 trim sat pinned while the
+    # house was 0.44 K under target and the fit still indicated +0.17 K. A 4 K
+    # shortfall now carries its full 2.4 K indication instead of being cut at 2.
+    mid = trim_residuals(BASELINE, _trim_observations(-4.0), BASE_HOUR)
+    assert mid is not None
+    assert 2.0 < mid["curve_0"] < TRIM_MAX_C
+
 
 def test_trim_residuals_filters_corrupt_input() -> None:
     assert trim_residuals({"curve_0": 42.0}, _trim_observations(-1.0), BASE_HOUR) is None

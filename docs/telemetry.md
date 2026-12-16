@@ -389,7 +389,7 @@ pump's term at about −2.4 K, i.e. a standing offset nothing in the module coul
 remove. The field exists so the pool can answer two questions at once: how large
 an offset the proportional loop leaves on other installations (`room_error_*` is
 the cause, this is the correction), and whether the integral converges — a value
-pinned at −2 °C is an over-gained integrator, not a warm house.
+pinned at its bound (−3 °C) is an over-gained integrator, not a warm house.
 
 v21 also carries `counters.days_at_curve_end`, added in place because no release
 had carried 21 when it landed: the union of the clamped and extrapolated days.

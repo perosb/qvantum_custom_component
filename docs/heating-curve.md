@@ -657,8 +657,13 @@ the observed span the indicated residual fades linearly to 0 (see below), so a
 point the weather moved away from stops being driven at all — while a point
 *inside* the span is driven even with no observed hours within 7.5 °C of it,
 because the discount measures from the span, not from the nearest bucket. Each
-trim is capped at ±2 °C and updated with a damped step, so it converges and
-stops when the error is gone. Updates are at most once a day once
+trim is capped at ±3 °C (`TRIM_MAX_C`, the same authority as `TOTAL_MAX_C`, and
+the readiness gate's p95) and updated with a damped step, so it converges and
+stops when the error is gone. The cap was raised from 2 K on 2026-12-16: the
++10 trim had sat pinned at the old bound for fourteen days while the house was
+0.44 K under target and the fit still indicated +0.17 K at that knot, so the
+loop could not close a standing offset on its own — a user is never asked to
+move the learned baseline by hand. Updates are at most once a day once
 any trim exists; until then a shorter cadence applies, because the hours that
 justify the first correction are already in the window. **The cadence stamp is
 persisted with the trims**, and so are the baseline-learning and solar-fit
@@ -715,7 +720,7 @@ curve when the house is warm, and the trims read the pump's supply.
   per day, pro-rated over the elapsed hours — at most 0.5 K/day, and less
   when the error is small, so no day can cross a knot's 0.75 K write dead
   band on its own;
-- **bounded** at `ROOM_INTEGRAL_MAX_C` (2 K), the same authority as
+- **bounded** at `ROOM_INTEGRAL_MAX_C` (3 K), the same authority as
   `TRIM_MAX_C`, so neither integrator can outvote the other;
 - fed by the cap's own 24 h mean within the current setpoint regime, and only
   with at least `ROOM_INTEGRAL_MIN_SAMPLES` samples behind it;
@@ -746,8 +751,8 @@ would keep pulling supply down right when more heat was asked for.
 **On by default**, like the solar term: its input is measured (the house's own
 error), the term can only silence itself, and without it the proportional loop's
 offset is never corrected. It stays switchable (`room_integral: false`) for a
-house where it does not settle; a value pinned at −2 K in the diagnostics is an
-over-gained integrator, not a warm house.
+house where it does not settle; a value pinned at its bound (−3 K) in the
+diagnostics is an over-gained integrator, not a warm house.
 
 Computed points are clamped to the pump's own min/max heating supply (holding
 19/20) when those are known, not just the register range 10–80 °C, so a point
