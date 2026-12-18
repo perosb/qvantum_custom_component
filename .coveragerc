@@ -1,0 +1,18 @@
+# Coverage configuration for the integration suite. It lives here, not in
+# pytest.ini: pytest-cov/coverage read .coveragerc, setup.cfg, tox.ini and
+# pyproject.toml, never pytest.ini. The vendored client is measured by the
+# library's own suite (lib-test: pytest lib/tests with --cov=qvantum_client);
+# counting it here as well would let one suite's coverage mask a hole in the
+# other.
+[run]
+source = custom_components/qvantum
+omit =
+    */test_*
+    */qvantum/client/*
+
+[report]
+exclude_lines =
+    pragma: no cover
+    def __repr__
+    raise AssertionError
+    raise NotImplementedError
