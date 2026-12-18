@@ -120,9 +120,12 @@ present in the payload, so absent registers degrade to no entity.
 `qvantum_client` is a standalone package (repo `perosb/qvantum-client`,
 distribution `qvantum-client`) installed from PyPI as a requirement; this repo
 no longer vendors a copy. The pin lives in `manifest.json`, `requirements.txt`
-and `requirements-test.txt` and must stay in sync there
-(`qvantum-client[cloud,modbus]>=0.1.1,<0.2`) — a library release is consumed by
-raising the range in a PR, never by copying code.
+and `requirements-test.txt` and must stay in sync there — a library release is
+consumed by raising the range in a PR, never by copying code. A daily
+`Bump qvantum-client` workflow (`.github/workflows/bump-client.yml`, needs the
+`BUMP_TOKEN` secret) opens that PR automatically with the client's release notes
+in its `## Summary`, so the changelog carries them; a manual bump PR is equally
+valid. Mechanics: `docs/client-library.md`.
 
 - HA code imports the package directly (`from qvantum_client.cloud import ...`);
   there is no local client tree to keep in step. A client change belongs in

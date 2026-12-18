@@ -34,6 +34,34 @@ existing range without a manifest edit (Home Assistant re-resolves requirements
 when its installed set changes, so bump the floor to force an upgrade if a fix
 must be picked up).
 
+## Automatic dependency bumps
+
+`.github/workflows/bump-client.yml` runs daily and on `workflow_dispatch` (with
+an optional target version):
+
+- It compares the newest PyPI version with the floor in the three pin files and
+  is a no-op when the pin already covers it.
+- When a newer release exists it raises the floor to that version (keeping the
+  0.x ceiling rule above), commits `chore/bump-qvantum-client-<version>` and
+  opens a pull request.
+- The pull request's title carries the prefix the client's release notes
+  warrant — `feat(client):` when any included release has a feature/perf entry,
+  `fix(client):` for fixes only, `chore(client):` otherwise — so `pr-labels`
+  maps it to `enhancement`/`bug`/`chore` and the per-release changelog puts the
+  bump where its content belongs.
+- Its `## Summary` quotes the client's GitHub Release notes (nested bullets per
+  version between the old floor and the new one), so
+  `generate_release_changelog.py` includes the client changes in the
+  integration's release notes.
+
+Opening the pull request needs the repository secret **`BUMP_TOKEN`** — a
+fine-grained personal access token scoped to this repository with **Contents**
+and **Pull requests** read/write. A pull request opened with `GITHUB_TOKEN` does
+not trigger the `Test` workflow, so CI would never run on it; the branch push
+itself uses the workflow's own token. Manual pin bumps are still fine (keep the
+three files equal), and the script can be run locally with
+`python .github/scripts/bump_client.py --body-out /tmp/body.md`.
+
 ## Changing the client
 
 - A client change (register map, endpoint, wire payload, protocol) is a change
