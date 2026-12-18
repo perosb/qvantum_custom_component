@@ -24,7 +24,7 @@ on:
 permissions:
   contents: write # push the bump branch
   pull-requests: read # the open-PR dedupe check
-  issues: read # gh pr list search also touches issue metadata
+  issues: write # add the docs-not-needed label with GITHUB_TOKEN
 
 jobs:
   bump:
@@ -90,5 +90,7 @@ jobs:
             --base main \
             --head "$BRANCH" \
             --title "$TITLE" \
-            --body-file "$BODY_FILE" \
-            --label docs-not-needed
+            --body-file "$BODY_FILE"
+          # The workflow's own token applies the docs opt-out label, so the PAT
+          # only needs Contents and Pull requests permissions.
+          gh pr edit "$BRANCH" --repo "$GITHUB_REPOSITORY" --add-label docs-not-needed

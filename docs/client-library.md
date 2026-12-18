@@ -54,17 +54,16 @@ an optional target version):
   `generate_release_changelog.py` includes the client changes in the
   integration's release notes.
 
-The pull request carries the `docs-not-needed` label automatically: raising a
-dependency pin is not a behaviour change that needs prose, so the `docs` job
-would otherwise fail it.
+The pull request carries the `docs-not-needed` label automatically (applied by
+the workflow's own token): raising a dependency pin is not a behaviour change
+that needs prose, so the `docs` job would otherwise fail it.
 
 Opening the pull request needs the repository secret **`BUMP_TOKEN`** — a
-fine-grained personal access token scoped to this repository with **Contents**,
-**Pull requests** and **Issues** read/write (the last one lets it apply the
-`docs-not-needed` label). A pull request opened with `GITHUB_TOKEN` does not
-trigger the `Test` workflow, so CI would never run on it; the branch push itself
-uses the workflow's own token. Manual pin bumps are still fine (keep the three
-files equal), and the script can be run locally with
+fine-grained personal access token scoped to this repository with **Contents**
+and **Pull requests** read/write. A pull request opened with `GITHUB_TOKEN` does
+not trigger the `Test` workflow, so CI would never run on it; the branch push
+and the label use the workflow's own token. Manual pin bumps are still fine
+(keep the three files equal), and the script can be run locally with
 `python .github/scripts/bump_client.py --body-out /tmp/body.md`.
 
 ## Changing the client
