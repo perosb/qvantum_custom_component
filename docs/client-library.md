@@ -44,14 +44,17 @@ package, and each transport importable without the other's dependency.
 
 ## Tests and coverage
 
-The library tests live in `lib/tests/` and run with the repo's virtualenv or a
-minimal one. They are ported from the integration suite; the original files in
-`tests/` stay until the follow-up change that removes them and omits the
-vendored tree from the integration's coverage, so the two copies run side by
-side in the meantime:
+The library tests live in `lib/tests/` and are run from `lib/` — its
+`pyproject.toml` puts `src` on pytest's `sys.path`, so no editable install is
+needed once the test dependencies are present (`pip install -r
+lib/requirements-test.txt`); `pip install -e ./lib` is what makes
+`import qvantum_client` work outside pytest. They are ported from the
+integration suite; the original files in `tests/` stay until the follow-up
+change that removes them and omits the vendored tree from the integration's
+coverage, so the two copies run side by side in the meantime:
 
 ```bash
-.venv/bin/python -m pytest lib/tests
+cd lib && ../.venv/bin/python -m pytest tests
 ```
 
 CI runs them in the `lib-test` job (`test.yml`) on Python 3.13 and 3.14, with no

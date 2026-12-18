@@ -8,11 +8,20 @@ root. Importing the bare package must not pull ``aiohttp`` or
 """
 
 import ast
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "src" / "qvantum_client"
+
+
+def _env() -> dict[str, str]:
+    """Subprocesses do not inherit pytest's `pythonpath`; add `src` explicitly."""
+    env = os.environ.copy()
+    src = str(PACKAGE_ROOT.parent)
+    env["PYTHONPATH"] = f"{src}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src
+    return env
 
 
 def _is_forbidden_absolute(name: str) -> bool:
@@ -62,7 +71,7 @@ def test_importing_the_package_does_not_import_its_transports():
         "print(','.join(sorted(bad)))"
     )
     proc = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, env=_env()
     )
     assert proc.stdout.strip() == ""
 
@@ -79,6 +88,7 @@ def test_importing_each_transport_works_on_its_own():
         capture_output=True,
         text=True,
         check=True,
+        env=_env(),
     )
     assert cloud.stdout.strip() == "False False"
     modbus = subprocess.run(
@@ -91,5 +101,6 @@ def test_importing_each_transport_works_on_its_own():
         capture_output=True,
         text=True,
         check=True,
+        env=_env(),
     )
     assert modbus.stdout.strip() == "False False"
