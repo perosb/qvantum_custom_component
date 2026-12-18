@@ -1,11 +1,13 @@
-"""Vendored Qvantum communication library (HTTP + Modbus).
+"""Qvantum communication library (cloud HTTP + local Modbus TCP).
 
-This package must not import Home Assistant. It is the seed of a future
-standalone ``qvantum-client`` distribution.
+This package must not import Home Assistant. It is published as the
+``qvantum-client`` distribution and vendored into the Qvantum Home Assistant
+integration as ``custom_components/qvantum/client``.
 
-Transport implementations live in ``client.cloud`` and ``client.modbus`` and
-are imported from those subpackages so ``from .client.constants`` (used by
-HA ``const.py``) does not pull aiohttp or ``modbus_connection``.
+Transport implementations live in ``qvantum_client.cloud`` and
+``qvantum_client.modbus`` and are imported from those subpackages so
+``from qvantum_client.constants import ...`` does not pull aiohttp or
+``modbus_connection``.
 """
 
 from .constants import (
@@ -49,7 +51,10 @@ from .protocol import (
     QvantumModbusClientProtocol,
 )
 
+__version__ = "0.1.0"
+
 __all__ = [
+    "__version__",
     "APIAuthError",
     "APIConnectionError",
     "APIRateLimitError",

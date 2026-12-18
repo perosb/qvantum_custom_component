@@ -20,6 +20,7 @@ live in `docs/` and are read on demand, before touching that area:
 | Alarm codes and their friendly names (source, English-only policy) | `docs/alarm-codes.md` |
 | Telemetry consent, uploader, `SUMMARY_SCHEMA_VERSION` | `docs/telemetry.md` |
 | Summary export field list | `docs/telemetry.md` |
+| The `qvantum-client` library: source, vendoring, sync, tests, packaging | `docs/client-library.md` |
 
 Do not paste a measurement back into this file. A number that lives in two
 places goes stale in one of them: one `dhwpower` change had to correct the same
@@ -53,13 +54,20 @@ custom_components/qvantum/
   numeric.py, efficiency.py, heating_curve.py, solar_gain.py, building.py,
   dhw_loss.py, plant_analytics.py
   open_meteo.py               # forecast/history fetch (temperature, GHI, wind)
-  client/                     # vendored comms — no Home Assistant imports
+  client/                     # VENDORED copy of lib/src/qvantum_client (generated)
     protocol.py, exceptions.py, constants.py, models.py
     cloud/  modbus/
   www/                        # Lovelace card (qvantum-curve-card.js)
   translations/               # cs da de en es fi fr hu nl pl sv
   test_data/
+lib/                          # qvantum-client library source of truth (HA-free)
+  pyproject.toml              # distribution ``qvantum-client``, extras cloud/modbus
+  src/qvantum_client/         # the same 13 modules + py.typed
+  tests/                      # library tests, no Home Assistant installed
+scripts/
+  sync_vendored_client.py     # lib/src/qvantum_client -> custom_components/qvantum/client
 tests/
+docs/client-library.md
 docs/heating-curve.md
 docs/derived-metrics.md
 docs/tap-water-capacity.md
@@ -118,13 +126,24 @@ present in the payload, so absent registers degrade to no entity.
 
 ## Client vs Home Assistant
 
-`client/` is a future standalone library. Enforced by `tests/test_client_package.py`.
+`qvantum_client` is a standalone library (`lib/`, distribution `qvantum-client`),
+vendored into the integration at `custom_components/qvantum/client/`.
 
-- Never import `homeassistant*` or `custom_components*` from `client/`;
-  relative imports stay inside it. `client/__init__.py` must not import `cloud`
-  or `modbus` (would pull `aiohttp` / `modbus_connection` on every load). HA
-  `const.py` imports `client.constants`; import transports from `client.cloud` /
-  `client.modbus`.
+- **`lib/src/qvantum_client/` is the source; `custom_components/qvantum/client/`
+  is generated.** Edit the library, run
+  `python scripts/sync_vendored_client.py --write`, commit both trees in the
+  same PR. Never hand-edit the vendored copy: `tests/test_client_vendor_parity.py`
+  compares it byte for byte and fails on drift or on an unexpected module.
+- HA code imports the vendored tree (`from .client.cloud import ...`); the
+  top-level `qvantum_client` import is forbidden until a deliberate PR moves
+  `manifest.json` to the distribution and deletes the copy
+  (`test_integration_does_not_import_the_toplevel_distribution`).
+- Never import `homeassistant*` or `custom_components*` from the library;
+  relative imports stay inside it. `__init__.py` must not import `cloud` or
+  `modbus` (would pull `aiohttp` / `modbus_connection` on every load). HA
+  `const.py` imports `client.constants`; import transports from `cloud` /
+  `modbus`. Enforced by `lib/tests/test_no_ha.py`. Both the 13 library files and
+  `py.typed` live in `VENDORED_FILES` in the sync script.
 - Canonical names only. Both transports return HTTP-shaped payloads
   (`{"metrics"}`, `{"settings"}`); a successful write is `{"status": "APPLIED"}`
   (`heatpump_status` counts too) — check with `client.models.result_applied`.
@@ -294,8 +313,9 @@ rule applies there. Omit it when the change genuinely spans the integration.
 
 | Scope | Area |
 |---|---|
-| `modbus` | `client/modbus/`, register maps, the Modbus transport |
-| `cloud` | `client/cloud/`, endpoints, the HTTP transport |
+| `modbus` | `qvantum_client/modbus/`, register maps, the Modbus transport |
+| `cloud` | `qvantum_client/cloud/`, endpoints, the HTTP transport |
+| `lib` | the `qvantum-client` library: `lib/`, packaging, vendoring, its CI |
 | `curve` | the adaptive curve: `heating_curve`, `curve_coordinator`, `solar_gain` |
 | `efficiency` | `efficiency_coordinator`, `building`, `dhw_loss`, the COP/SCOP figures |
 | `card` | `www/qvantum-curve-card.js` |
@@ -522,6 +542,12 @@ a checker anyway, and the class of bug those two modules actually suffered —
 an export field missing from the dump — is pinned by a parity test in
 `tests/test_diagnostics.py`. Do not "finish" the job by adding the whole
 integration: that needs the persisted coordinator state declared first.
+
+The `qvantum-client` library's suite (`lib/tests/`) runs in the `lib-test` job
+on Python 3.13 and 3.14 in a venv that never installs Home Assistant; run it
+locally with `cd lib && python -m pytest tests`. Root `ruff check` covers `lib/`
+too (there is no `[tool.ruff]` in `lib/pyproject.toml` on purpose — one config in
+force).
 
 The Lovelace card is plain JS with no build step; the `card` job runs
 `node --test tests/card/*.test.mjs` on the pure helpers it exports. The element

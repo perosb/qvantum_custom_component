@@ -1,0 +1,68 @@
+# The qvantum-client library
+
+The heat-pump communication code — cloud HTTP and local Modbus TCP — is a
+standalone Python library, `qvantum-client`, living in this repository under
+`lib/`. The Home Assistant integration consumes a vendored copy of it, because
+the HACS zip is built from `custom_components/qvantum/` alone and must not
+require a pip install at setup time.
+
+## Where the code lives
+
+| Path | Role |
+|---|---|
+| `lib/src/qvantum_client/` | **source of truth** — distribution `qvantum-client`, import `qvantum_client` |
+| `lib/tests/` | the library's own tests, run without Home Assistant installed |
+| `lib/pyproject.toml`, `lib/README.md`, `lib/LICENSE` | packaging, public usage docs, MIT license |
+| `custom_components/qvantum/client/` | **generated** vendored copy used by HA (`from .client.cloud import ...`) |
+| `scripts/sync_vendored_client.py` | copies the source over the copy, or checks parity with `--check` |
+| `tests/test_client_vendor_parity.py` | fails CI on drift, an unexpected module in the copy, or a top-level `import qvantum_client` in HA code |
+
+The 13 modules are the same in both trees. Internal imports are relative, so the
+same files work unchanged as `qvantum_client.*` (installed) and as
+`custom_components.qvantum.client.*` (vendored); the sync script rewrites
+nothing.
+
+## Changing the client
+
+1. Edit `lib/src/qvantum_client/` (never `custom_components/qvantum/client/`).
+2. Run `python scripts/sync_vendored_client.py --write`.
+3. Commit both trees in the same PR.
+
+`--check` is the same function the parity test calls; it compares sha256 per
+file and refuses a vendored copy that contains a `*.py` not in
+`VENDORED_FILES`.
+
+## Dependencies
+
+Base package: none (standard library only); `import qvantum_client` must not
+pull `aiohttp` or `modbus_connection`. Each transport is an optional extra:
+`qvantum-client[cloud]` (`aiohttp`) and `qvantum-client[modbus]`
+(`modbus-connection>=4.10.0,<5.0.0`, the same pin as `manifest.json` and
+`requirements.txt`). `lib/tests/test_no_ha.py` enforces all three rules — no
+`homeassistant`/`custom_components` imports, no transport imported by the bare
+package, and each transport importable without the other's dependency.
+
+## Tests and coverage
+
+The library tests live in `lib/tests/` and run with the repo's virtualenv or a
+minimal one:
+
+```bash
+.venv/bin/python -m pytest lib/tests
+```
+
+CI runs them in the `lib-test` job (`test.yml`) on Python 3.13 and 3.14, with no
+Home Assistant installed. They deliberately omit the `pytest_homeassistant_custom_component` plugin that
+`tests/conftest.py` loads, and they carry their own copy of the
+`mock_session` fixture and `test_data/`. Several assertions in the HA suite
+stay there because they read HA-side lists (`REQUIRED_MODBUS_METRICS`,
+`BINARY_SENSOR_NAMES`, `MODBUS_ONLY_BINARY_SENSORS`) that the library does not
+own; those are integration contracts, not library tests.
+
+## Versioning and release
+
+The version lives in `qvantum_client/__init__.py` (`__version__`, read by
+`pyproject.toml` through `dynamic`). It is independent of the integration's
+version in `manifest.json`/`const.py`, which `release.yml` still owns
+exclusively. Publishing the distribution to PyPI and the tag family it uses
+are documented in `AGENTS.md` when that workflow lands.
