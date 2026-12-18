@@ -174,3 +174,24 @@ def test_main_updates_pins_and_writes_body_and_outputs(bumper, tmp_path, monkeyp
     assert outputs["version"] == "0.1.3"
     assert outputs["branch"] == "chore/bump-qvantum-client-0.1.3"
     assert outputs["title"] == "feat(client): bump qvantum-client to 0.1.3"
+
+
+def test_fetch_release_body_tries_v_prefix_then_historical_lib_v(bumper, monkeypatch):
+    calls = []
+    bodies = {"v0.1.3": "new layout", "lib-v0.1.2": "old layout"}
+
+    def fake_run(cmd, **kwargs):
+        tag = cmd[3]
+        calls.append(tag)
+        if tag not in bodies:
+            raise bumper.subprocess.CalledProcessError(1, cmd)
+        return type("Done", (), {"stdout": bodies[tag]})()
+
+    monkeypatch.setattr(bumper.subprocess, "run", fake_run)
+    assert bumper.fetch_release_body("0.1.3") == "new layout"
+    assert calls == ["v0.1.3"]
+    calls.clear()
+    assert bumper.fetch_release_body("0.1.2") == "old layout"
+    assert calls == ["v0.1.2", "lib-v0.1.2"]
+    calls.clear()
+    assert bumper.fetch_release_body("9.9.9") == ""

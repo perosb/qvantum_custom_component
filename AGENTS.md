@@ -419,7 +419,8 @@ or whose fallback cannot be posted, still fails.
 also edits `manifest.json`'s `requirements` entry and the two requirements files
 when raising the `qvantum-client` pin — one dependency line, never the version.)
 The standalone library (`qvantum-client`) is released from its own repository
-(`perosb/qvantum-client`) on `lib-v*` tags with PyPI trusted publishing; this
+(`perosb/qvantum-client`) on `v*` tags with PyPI trusted publishing (the
+historical `lib-v0.1.2` aside); this
 repo only carries the dependency pin in `manifest.json` (see
 `docs/client-library.md`). Both release files document their own details — the
 rules below are what is easy to break:

@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CLIENT_REPO = "perosb/qvantum-client"
 PACKAGE = "qvantum-client"
 EXTRAS = "cloud,modbus"
-TAG_PREFIX = "lib-v"
+TAG_PREFIXES = ("v", "lib-v")  # v* since the library left this repo; lib-v0.1.2 is historical
 
 _PACKAGE_RE = re.compile(rf"^{re.escape(PACKAGE)}(?:\[[^\]]*\])?>=[^,\s]+,<[^\s]+$")
 _FLOOR_RE = re.compile(rf"{re.escape(PACKAGE)}(?:\[[^\]]*\])?>=\s*([^,\s]+)\s*,\s*<\s*([^\s]+)")
@@ -216,17 +216,19 @@ def fetch_published_versions(package: str = PACKAGE) -> list[str]:
 
 def fetch_release_body(version: str, repo: str = CLIENT_REPO) -> str:
     """The client's GitHub Release notes for ``version``, or an empty string."""
-    tag = f"{TAG_PREFIX}{version}"
-    try:
-        result = subprocess.run(
-            ["gh", "release", "view", tag, "--repo", repo, "--json", "body", "--jq", ".body"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return ""
-    return result.stdout.strip()
+    for prefix in TAG_PREFIXES:
+        tag = f"{prefix}{version}"
+        try:
+            result = subprocess.run(
+                ["gh", "release", "view", tag, "--repo", repo, "--json", "body", "--jq", ".body"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        return result.stdout.strip()
+    return ""
 
 
 def _write_github_output(path: str | None, values: dict[str, str]) -> None:
