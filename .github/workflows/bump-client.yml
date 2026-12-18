@@ -1,0 +1,102 @@
+name: Bump qvantum-client
+
+# Opens a PR that raises the qvantum-client pin when a newer release is on PyPI.
+# The PR's ## Summary carries the client's GitHub Release notes, so the
+# integration's per-release changelog includes the client changes, and its
+# title uses the feat/fix/chore prefix the client release warrants (the pr-labels
+# workflow derives the label from it). Uses BUMP_TOKEN — a fine-grained PAT with
+# Contents, Pull requests and Issues read/write on this repository — because a
+# PR opened (and labelled) with GITHUB_TOKEN does not trigger the Test workflow.
+#
+# One-time setup: create the fine-grained PAT and add it as the repository
+# secret BUMP_TOKEN (Actions secrets and variables -> Actions).
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Target qvantum-client version (default: latest on PyPI)"
+        required: false
+        type: string
+
+permissions:
+  contents: write # push the bump branch
+  pull-requests: read # the open-PR dedupe check
+  issues: read # gh pr list search also touches issue metadata
+
+jobs:
+  bump:
+    if: github.repository == 'perosb/qvantum_custom_component'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Plan bump
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ inputs.version }}
+        run: |
+          ARGS=("--body-out" "$RUNNER_TEMP/pr_body.md" "--github-output" "$GITHUB_OUTPUT")
+          if [ -n "$TARGET" ]; then ARGS+=("--version" "$TARGET"); fi
+          python .github/scripts/bump_client.py "${ARGS[@]}"
+
+      - name: Require the PR token
+        if: steps.plan.outputs.changed == 'true'
+        env:
+          BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
+        run: |
+          if [ -z "$BUMP_TOKEN" ]; then
+            echo "::error::BUMP_TOKEN secret is not set: add a fine-grained PAT with Contents, Pull requests and Issues read/write on this repository. A PR opened with GITHUB_TOKEN does not trigger CI."
+            exit 1
+          fi
+
+      - name: Create pull request
+        if: steps.plan.outputs.changed == 'true'
+        env:
+          # Read-only token for the dedupe query; the PR itself is opened with
+          # BUMP_TOKEN so the Test workflow runs on it (a PR opened with
+          # GITHUB_TOKEN does not trigger workflows).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          TITLE: ${{ steps.plan.outputs.title }}
+          BODY_FILE: ${{ runner.temp }}/pr_body.md
+        run: |
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --state all \
+            --search "in:title bump qvantum-client to $VERSION" \
+            --json number --jq 'length')
+          if [ "$existing" -gt 0 ]; then
+            echo "a PR for qvantum-client $VERSION already exists (open, merged or previously declined)"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add custom_components/qvantum/manifest.json requirements.txt requirements-test.txt
+          git commit -m "$TITLE"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          pr_url=$(GH_TOKEN="$BUMP_TOKEN" gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$BRANCH" \
+            --title "$TITLE" \
+            --body-file "$BODY_FILE")
+          echo "opened $pr_url"
+          # Label in a separate step with BUMP_TOKEN so a scope/label hiccup
+          # never fails PR creation; the PAT's `labeled` event re-runs the docs
+          # job (GITHUB_TOKEN events do not trigger workflows).
+          if ! GH_TOKEN="$BUMP_TOKEN" gh pr edit "$pr_url" \
+              --repo "$GITHUB_REPOSITORY" --add-label docs-not-needed; then
+            echo "::warning::opened $pr_url but could not add docs-not-needed; label it manually (BUMP_TOKEN needs Issues read/write)"
+          fi

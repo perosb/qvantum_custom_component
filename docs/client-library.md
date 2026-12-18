@@ -19,9 +19,9 @@ The same requirement appears in three files and must stay in sync:
 
 | File | Requirement |
 |---|---|
-| `custom_components/qvantum/manifest.json` (`requirements`) | `qvantum-client[cloud,modbus]>=0.1.1,<0.2` |
-| `requirements.txt` | same |
-| `requirements-test.txt` | same (CI's integration suite and `run-tests.sh`) |
+| `custom_components/qvantum/manifest.json` (`requirements`) | `qvantum-client[cloud,modbus]>=<floor>,<ceiling>` (the manifest is the reference) |
+| `requirements.txt` | same requirement |
+| `requirements-test.txt` | same requirement (CI's integration suite and `run-tests.sh`) |
 
 The extras carry the transport dependencies: `cloud` pulls `aiohttp`, `modbus`
 pulls `modbus-connection>=4.10.0,<5.0.0` — the same pin as the manifest entry
@@ -33,6 +33,41 @@ suite run; a **patch** (`0.1.1` → `0.1.2`) is compatible and is installed by t
 existing range without a manifest edit (Home Assistant re-resolves requirements
 when its installed set changes, so bump the floor to force an upgrade if a fix
 must be picked up).
+
+## Automatic dependency bumps
+
+`.github/workflows/bump-client.yml` runs daily and on `workflow_dispatch` (with
+an optional target version):
+
+- It compares the newest PyPI version with the floor in the three pin files and
+  is a no-op when the pin already covers it.
+- When a newer release exists it raises the floor to that version (keeping the
+  0.x ceiling rule above), commits `chore/bump-qvantum-client-<version>` and
+  opens a pull request.
+- The pull request's title carries the prefix the client's release notes
+  warrant — `feat(client):` when any included release has a feature/perf entry,
+  `fix(client):` for fixes only, `chore(client):` otherwise — so `pr-labels`
+  maps it to `enhancement`/`bug`/`chore` and the per-release changelog puts the
+  bump where its content belongs.
+- Its `## Summary` quotes the client's GitHub Release notes (nested bullets per
+  version between the old floor and the new one), so
+  `generate_release_changelog.py` includes the client changes in the
+  integration's release notes.
+
+The pull request carries the `docs-not-needed` label automatically: raising a
+dependency pin is not a behaviour change that needs prose, so the `docs` job
+would otherwise fail it. The label is applied with `BUMP_TOKEN` when the PR is
+created — events created with `GITHUB_TOKEN`, including `labeled`, do not
+trigger workflows, so only the PAT lets `test.yml` re-run the `docs` job with
+the label present.
+
+Opening the pull request needs the repository secret **`BUMP_TOKEN`** — a
+fine-grained personal access token scoped to this repository with **Contents**,
+**Pull requests** and **Issues** read/write. A pull request opened with `GITHUB_TOKEN` does
+not trigger the `Test` workflow, so CI would never run on it; the branch push
+uses the workflow's own token. Manual pin bumps are still fine (keep the three
+files equal), and the script can be run locally with
+`python .github/scripts/bump_client.py --body-out /tmp/body.md`.
 
 ## Changing the client
 
