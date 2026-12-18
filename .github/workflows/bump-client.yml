@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: write # push the bump branch
+  pull-requests: read # the open-PR dedupe check
+  issues: read # gh pr list search also touches issue metadata
 
 jobs:
   bump:
@@ -61,13 +63,19 @@ jobs:
       - name: Create pull request
         if: steps.plan.outputs.changed == 'true'
         env:
+          # Read-only token for the dedupe query; the PR itself is opened with
+          # BUMP_TOKEN so the Test workflow runs on it (a PR opened with
+          # GITHUB_TOKEN does not trigger workflows).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
           VERSION: ${{ steps.plan.outputs.version }}
           BRANCH: ${{ steps.plan.outputs.branch }}
           TITLE: ${{ steps.plan.outputs.title }}
           BODY_FILE: ${{ runner.temp }}/pr_body.md
         run: |
-          if gh pr list --state open --search "in:title bump qvantum-client to $VERSION" --json number --jq '.[0].number' | grep -q .; then
+          if gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+              --search "in:title bump qvantum-client to $VERSION" \
+              --json number --jq '.[0].number' | grep -q .; then
             echo "an open PR for qvantum-client $VERSION already exists"
             exit 0
           fi
@@ -78,6 +86,7 @@ jobs:
           git commit -m "$TITLE"
           git push --force origin "HEAD:refs/heads/$BRANCH"
           GH_TOKEN="$BUMP_TOKEN" gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
             --base main \
             --head "$BRANCH" \
             --title "$TITLE" \
