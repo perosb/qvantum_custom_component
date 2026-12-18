@@ -11,13 +11,13 @@ import pytest
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-
-from custom_components.qvantum import coordinator as coordinator_module
-from custom_components.qvantum.client.exceptions import (
+from qvantum_client.exceptions import (
     APIAuthError,
     RateLimitError,
     TransportError,
 )
+
+from custom_components.qvantum import coordinator as coordinator_module
 from custom_components.qvantum.const import (
     CONF_EXTERNAL_ROOM_TEMP_ENTITY,
     CONF_MODBUS_SCAN_INTERVAL,
@@ -5385,8 +5385,7 @@ class TestDeviceLookupWhenHttpDown:
         import logging
 
         from homeassistant.helpers.update_coordinator import UpdateFailed
-
-        from custom_components.qvantum.client.exceptions import TransportError
+        from qvantum_client.exceptions import TransportError
 
         coordinator, mock_api = self._make_coordinator(mock_super_init, modbus=False)
         coordinator._device = {"id": "test_device", "model": "QE-6"}
@@ -5414,8 +5413,7 @@ class TestDeviceLookupWhenHttpDown:
         import logging
 
         from homeassistant.helpers.update_coordinator import UpdateFailed
-
-        from custom_components.qvantum.client.exceptions import RateLimitError
+        from qvantum_client.exceptions import RateLimitError
 
         coordinator, mock_api = self._make_coordinator(mock_super_init, modbus=False)
         coordinator._device = {"id": "test_device", "model": "QE-6"}

@@ -28,11 +28,11 @@ from homeassistant.helpers.entity_registry import (
     async_get as async_get_entity_registry,
     async_migrate_entries,
 )
+from qvantum_client.cloud import QvantumCloudClient
+from qvantum_client.constants import DHW_MODE_NORMAL
+from qvantum_client.modbus import QvantumModbusClient
+from qvantum_client.models import result_applied
 
-from .client.cloud import QvantumCloudClient
-from .client.constants import DHW_MODE_NORMAL
-from .client.modbus import QvantumModbusClient
-from .client.models import result_applied
 from .const import (
     CONF_MODBUS_WRITE,
     CONFIG_VERSION,

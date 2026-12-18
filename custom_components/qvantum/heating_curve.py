@@ -41,7 +41,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
-from .client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
+from qvantum_client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
+
 from .numeric import finite, invert_square, median
 from .solar_gain import (
     DAILY_MAX_WIND_FRACTION,

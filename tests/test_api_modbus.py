@@ -4,12 +4,12 @@ import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
-from custom_components.qvantum.client.constants import (
+from qvantum_client.constants import (
     TAP_WATER_CAPACITY_START_STOP,
     tap_water_capacity_pair,
 )
-from custom_components.qvantum.client.exceptions import APIConnectionError
+from qvantum_client.exceptions import APIConnectionError
+
 from tests.test_api import QvantumAPI, attach_mock_modbus
 
 

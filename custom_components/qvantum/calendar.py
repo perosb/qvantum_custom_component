@@ -41,7 +41,7 @@ from .entity import QvantumEntity
 
 _LOGGER = logging.getLogger(__name__)
 
-# Input register 91 in client/modbus/maps.py; `filtertimeleft` on the cloud.
+# Input register 91 in qvantum_client/modbus/maps.py; `filtertimeleft` on the cloud.
 FILTER_METRIC = "ventilation_filter_time_left"
 FILTER_DUE_METRIC = "ventilation_filter_due"
 

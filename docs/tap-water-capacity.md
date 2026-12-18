@@ -7,7 +7,7 @@ the pair is not in the table, and what the one repair issue means.
 
 ## The pair is the level
 
-`TAP_WATER_CAPACITY_MAPPINGS` in `client/constants.py` maps a level to a
+`TAP_WATER_CAPACITY_MAPPINGS` in `qvantum_client/constants.py` maps a level to a
 `(start, stop)` pair; `TAP_WATER_CAPACITY_START_STOP` is its inverse and is what
 both transports and the entity use instead of rebuilding it. The write path goes
 through `tap_water_capacity_pair()`, which raises rather than rounding: a level

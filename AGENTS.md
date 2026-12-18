@@ -20,7 +20,7 @@ live in `docs/` and are read on demand, before touching that area:
 | Alarm codes and their friendly names (source, English-only policy) | `docs/alarm-codes.md` |
 | Telemetry consent, uploader, `SUMMARY_SCHEMA_VERSION` | `docs/telemetry.md` |
 | Summary export field list | `docs/telemetry.md` |
-| The `qvantum-client` library: source, vendoring, sync, tests, packaging | `docs/client-library.md` |
+| The `qvantum-client` package the integration depends on: version pin, tests, CI split | `docs/client-library.md` |
 
 Do not paste a measurement back into this file. A number that lives in two
 places goes stale in one of them: one `dhwpower` change had to correct the same
@@ -54,18 +54,9 @@ custom_components/qvantum/
   numeric.py, efficiency.py, heating_curve.py, solar_gain.py, building.py,
   dhw_loss.py, plant_analytics.py
   open_meteo.py               # forecast/history fetch (temperature, GHI, wind)
-  client/                     # VENDORED copy of lib/src/qvantum_client (generated)
-    protocol.py, exceptions.py, constants.py, models.py
-    cloud/  modbus/
   www/                        # Lovelace card (qvantum-curve-card.js)
   translations/               # cs da de en es fi fr hu nl pl sv
   test_data/
-lib/                          # qvantum-client library source of truth (HA-free)
-  pyproject.toml              # distribution ``qvantum-client``, extras cloud/modbus
-  src/qvantum_client/         # the same 13 modules + py.typed
-  tests/                      # library tests, no Home Assistant installed
-scripts/
-  sync_vendored_client.py     # lib/src/qvantum_client -> custom_components/qvantum/client
 tests/
 docs/client-library.md
 docs/heating-curve.md
@@ -126,27 +117,23 @@ present in the payload, so absent registers degrade to no entity.
 
 ## Client vs Home Assistant
 
-`qvantum_client` is a standalone library (`lib/`, distribution `qvantum-client`),
-vendored into the integration at `custom_components/qvantum/client/`.
+`qvantum_client` is a standalone package (repo `perosb/qvantum-client`,
+distribution `qvantum-client`) installed from PyPI as a requirement; this repo
+no longer vendors a copy. The pin lives in `manifest.json`, `requirements.txt`
+and `requirements-test.txt` and must stay in sync there
+(`qvantum-client[cloud,modbus]>=0.1.1,<0.2`) — a library release is consumed by
+raising the range in a PR, never by copying code.
 
-- **`lib/src/qvantum_client/` is the source; `custom_components/qvantum/client/`
-  is generated.** Edit the library, run
-  `python scripts/sync_vendored_client.py --write`, commit both trees in the
-  same PR. Never hand-edit the vendored copy: `tests/test_client_vendor_parity.py`
-  compares it byte for byte and fails on drift or on an unexpected module.
-- HA code imports the vendored tree (`from .client.cloud import ...`); the
-  top-level `qvantum_client` import is forbidden until a deliberate PR moves
-  `manifest.json` to the distribution and deletes the copy
-  (`test_integration_does_not_import_the_toplevel_distribution`).
-- Never import `homeassistant*` or `custom_components*` from the library;
-  relative imports stay inside it. `__init__.py` must not import `cloud` or
-  `modbus` (would pull `aiohttp` / `modbus_connection` on every load). HA
-  `const.py` imports `client.constants`; import transports from `cloud` /
-  `modbus`. Enforced by `lib/tests/test_no_ha.py`. Both the 13 library files and
-  `py.typed` live in `VENDORED_FILES` in the sync script.
+- HA code imports the package directly (`from qvantum_client.cloud import ...`);
+  there is no local client tree to keep in step. A client change belongs in
+  `perosb/qvantum-client` (its own suite, no-HA guard and CI live there).
+- Never import `homeassistant*` or `custom_components*` from the library; that
+  rule belongs to its repository's CI. In HA, `const.py` imports
+  `qvantum_client.constants`; transports come from `qvantum_client.cloud` /
+  `qvantum_client.modbus`.
 - Canonical names only. Both transports return HTTP-shaped payloads
   (`{"metrics"}`, `{"settings"}`); a successful write is `{"status": "APPLIED"}`
-  (`heatpump_status` counts too) — check with `client.models.result_applied`.
+  (`heatpump_status` counts too) — check with `qvantum_client.models.result_applied`.
   Cloud writable entities (`switch`, `number`, …) stay in `REQUIRED_METRICS`.
 - Extra-DHW **duration** and its derived calc stay in HA. Cloud encodes minutes;
   Modbus writes Extra/Normal and `ExtraDhwTimer` restores Normal — construct the
@@ -171,8 +158,8 @@ vendored into the integration at `custom_components/qvantum/client/`.
   what 1.11 answers, and also what a unit that is off reports.
 - Modbus client: every operation is bounded by an operation timeout and maps
   failures to `TransportError`; holding writes are validated for signedness and
-  the datasheet MIN/MAX (`MODBUS_HOLDING_RANGE`, `client/modbus/model.py`)
-  before encoding. Never invent registers or ranges — `client/modbus/maps.py` is
+  the datasheet MIN/MAX (`MODBUS_HOLDING_RANGE`, `qvantum_client/modbus/model.py`)
+  before encoding. Never invent registers or ranges — `qvantum_client/modbus/maps.py` is
   the datasheet. A register-map tuple is `(address, data_type, scale)`; the
   `"string"` data type carries the **register count** in the scale slot
   (`price_region`: `(173, "string", 2)` for the char[4] bidding zone).
@@ -216,8 +203,7 @@ Device-registry lookups are **scoped to the owning config entry**:
   `homeassistant.helpers.frame` deprecation warning on **every call** (silent
   until the summary export runs, so a clean startup log proves nothing) and stops
   working in HA 2027.8. Same for `via_device` in `async_get_or_create` /
-  `DeviceInfo` — pass `via_device_id`. Do not create or look up devices inside
-  `client/`.
+  `DeviceInfo` — pass `via_device_id`. Do not create or look up devices inside the library.
 
 ## Git
 
@@ -315,7 +301,6 @@ rule applies there. Omit it when the change genuinely spans the integration.
 |---|---|
 | `modbus` | `qvantum_client/modbus/`, register maps, the Modbus transport |
 | `cloud` | `qvantum_client/cloud/`, endpoints, the HTTP transport |
-| `lib` | the `qvantum-client` library: `lib/`, packaging, vendoring, its CI |
 | `curve` | the adaptive curve: `heating_curve`, `curve_coordinator`, `solar_gain` |
 | `efficiency` | `efficiency_coordinator`, `building`, `dhw_loss`, the COP/SCOP figures |
 | `card` | `www/qvantum-curve-card.js` |
@@ -427,22 +412,11 @@ or whose fallback cannot be posted, still fails.
 
 `release.yml` is the only writer of `manifest.json` / `const.py` (both hold the
 version) and rebuilds the zip asset; `docs/releases/<tag>.md` comes from
-`.github/scripts/generate_release_changelog.py`. The standalone library has its
-own release path: `.github/workflows/publish-lib.yml` publishes `qvantum-client`
-to PyPI on a **`lib-v*` tag** (or `workflow_dispatch` with the tag as input),
-with trusted publishing (OIDC, no token) and a guard that refuses any ref not
-reachable from `main`. It checks tag == `qvantum_client.__version__`, builds the
-sdist/wheel, `twine check`s them and imports the wheel in a bare venv with
-`--no-deps` before uploading. The two streams are independent: a `lib-v*` tag is
-not a GitHub release, so `release.yml` never runs for it, and this workflow never
-touches `manifest.json`, `const.py` or the HACS zip. One-time setup lives on
-PyPI (pending trusted publisher naming this repo, this workflow file and the
-`pypi` environment) — it is not a repository secret. The library's version is
-bumped **manually** in `lib/src/qvantum_client/__init__.py` (the single source;
-`lib/pyproject.toml` reads it through `dynamic`), and the publish workflow
-refuses a `lib-v*` tag that does not equal it — procedure and the 0.x SemVer
-table live in `docs/client-library.md`. Details: `docs/client-library.md`. Both
-release files document their own details — the
+`.github/scripts/generate_release_changelog.py`. The standalone library
+(`qvantum-client`) is released from its own repository
+(`perosb/qvantum-client`) on `lib-v*` tags with PyPI trusted publishing; this
+repo only carries the dependency pin in `manifest.json` (see
+`docs/client-library.md`). Both release files document their own details — the
 rules below are what is easy to break:
 
 - Every release event — stable and pre-release, never drafts. Triggers are
@@ -520,7 +494,7 @@ enough. Verify in a `/tmp` worktree (see *Git*).
 - Wrong Modbus register or cloud endpoint; holding vs input (input 88 =
   `compressor_run_time` — the runtime counter lives in the input space).
 - Cloud-only entities in Modbus mode, or the reverse.
-- `client/` importing HA, or HA `isinstance` on transport.
+- HA importing the library's internals or `isinstance` on transport.
 - An unscoped device-registry lookup (`async_get_device(identifiers=…)`) or a
   deprecated `via_device` in `DeviceInfo` — both are per-entry now, see
   *Client vs Home Assistant*.
@@ -558,17 +532,12 @@ an export field missing from the dump — is pinned by a parity test in
 `tests/test_diagnostics.py`. Do not "finish" the job by adding the whole
 integration: that needs the persisted coordinator state declared first.
 
-The `qvantum-client` library's suite (`lib/tests/`) runs in the `lib-test` job
-on Python 3.13 and 3.14 in a venv that never installs Home Assistant; run it
-locally with `cd lib && python -m pytest tests`. Root `ruff check` covers `lib/`
-too (there is no `[tool.ruff]` in `lib/pyproject.toml` on purpose — one config in
-force). The integration suite no longer carries duplicate client tests, and
-.coveragerc's `[run] omit` excludes `*/qvantum/client/*` (coverage.py never
-reads `pytest.ini`): the library's coverage universe is `qvantum_client` in the
-`lib-test` job, the integration's is its own modules; floors and measured
-figures live in `docs/client-library.md`. A change to the client is tested in
-`lib/tests/`; HA-side assertions that read the fetch universe or
-`BINARY_SENSOR_NAMES` stay in `tests/test_modbus_contract.py`.
+The `qvantum-client` package's own suite and CI live in its repository
+(`perosb/qvantum-client`); this repo's tests cover the integration and the
+HA-side contract assertions in `tests/test_modbus_contract.py`. `.coveragerc`
+measures only `custom_components/qvantum` — the package is an installed
+dependency, not part of this coverage universe; floors and the split are in
+`docs/client-library.md`.
 
 The Lovelace card is plain JS with no build step; the `card` job runs
 `node --test tests/card/*.test.mjs` on the pure helpers it exports. The element
@@ -660,7 +629,7 @@ from the start/stop pair, the pair is the truth, and a pair outside
 `TAP_WATER_CAPACITY_MAPPINGS` must not be rounded to a nearest level (the entity
 reports `unknown` with its attributes, and one repair issue tracks a pair that is
 not in the table at all — none of them on a read-only Modbus link). `TAP_WATER_CAPACITY_START_STOP`
-in `client/constants.py` is the shared inverse. The saga, the measured
+in `qvantum_client/constants.py` is the shared inverse. The saga, the measured
 firmware change and why the table must not be re-pointed by guessing:
 `docs/tap-water-capacity.md`.
 
@@ -1051,8 +1020,8 @@ this author has never seen?" before it asks "does it work here?"
 - `single_config_entry`: one instance; switch cloud ↔ Modbus via reconfigure.
 - Modbus writes opt-in (`CONF_MODBUS_WRITE`) — never default on.
 - Interval-only option changes apply in place; host/port/unit/enablement reloads.
-- Do not invent endpoints or registers. Maps: `client/modbus/maps.py`.
-  HTTP paths: `client/cloud/endpoints.py`.
+- Do not invent endpoints or registers. Maps: `qvantum_client/modbus/maps.py`.
+  HTTP paths: `qvantum_client/cloud/endpoints.py`.
 - The 175 L tank is a buffer tank for heating water, not a DHW tank. DHW is
   through-flow in EP31; see *Pump hardware model (QE)*.
 - The integration is product-agnostic across QE, QA+QH and QG; QE-specific

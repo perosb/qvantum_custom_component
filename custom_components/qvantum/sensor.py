@@ -23,10 +23,10 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_utils
+from qvantum_client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
 
 from . import MyConfigEntry
 from .alarm_codes import alarm_description
-from .client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
 from .const import (
     CURRENT_METRICS,
     DEFAULT_DISABLED_HTTP_METRICS,

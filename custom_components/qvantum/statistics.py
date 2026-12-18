@@ -5,7 +5,7 @@ long-term statistics. Keeping the recorder access in one module means there is
 a single place that knows how to degrade when the recorder is unavailable
 (never blocking the heat-pump poll), and tests only need to patch one module.
 
-This is a Home Assistant module, not part of ``client/``.
+This is a Home Assistant module, not part of the ``qvantum_client`` package.
 """
 
 from __future__ import annotations

@@ -28,12 +28,12 @@ def make_client_mock(*, modbus: bool = False) -> MagicMock:
     which would silently answer ``None`` instead of a mock.
     """
     if modbus:
-        from custom_components.qvantum.client.modbus import QvantumModbusClient
+        from qvantum_client.modbus import QvantumModbusClient
 
         mock = MagicMock(spec=QvantumModbusClient)
         mock.writable = True
         return mock
-    from custom_components.qvantum.client.cloud import QvantumCloudClient
+    from qvantum_client.cloud import QvantumCloudClient
 
     return MagicMock(spec=QvantumCloudClient)
 

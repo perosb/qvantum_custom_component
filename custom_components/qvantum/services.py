@@ -5,12 +5,12 @@ from typing import Any
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-
-from .client.exceptions import (
+from qvantum_client.exceptions import (
     APIAuthError,
     APIConnectionError,
     APIRateLimitError,
 )
+
 from .const import DOMAIN
 from .summary import (
     SUMMARY_FILENAME,

@@ -29,21 +29,21 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
-
-from .calculations import DhwCharge, QvantumCalculationsMixin
-from .client.cloud import QvantumCloudClient
-from .client.constants import alias_heating_curve_settings
-from .client.exceptions import (
+from qvantum_client.cloud import QvantumCloudClient
+from qvantum_client.constants import alias_heating_curve_settings
+from qvantum_client.exceptions import (
     AuthError as APIAuthError,
     RateLimitError as APIRateLimitError,
     TransportError as APIConnectionError,
 )
-from .client.modbus import QvantumModbusClient, metric_range
-from .client.models import result_applied
-from .client.protocol import (
+from qvantum_client.modbus import QvantumModbusClient, metric_range
+from qvantum_client.models import result_applied
+from qvantum_client.protocol import (
     QvantumCloudClientProtocol,
     QvantumModbusClientProtocol,
 )
+
+from .calculations import DhwCharge, QvantumCalculationsMixin
 from .const import (
     CONF_EXTERNAL_ROOM_TEMP_ENTITY,
     CONF_MODBUS_SCAN_INTERVAL,

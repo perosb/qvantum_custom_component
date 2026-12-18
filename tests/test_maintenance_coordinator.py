@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import pytest_asyncio
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from qvantum_client.exceptions import APIAuthError
 
-from custom_components.qvantum.client.exceptions import APIAuthError
 from custom_components.qvantum.maintenance_coordinator import (
     QvantumMaintenanceCoordinator,
 )
@@ -311,8 +311,7 @@ class TestQvantumMaintenanceCoordinator:
         import logging
 
         from homeassistant.helpers.update_coordinator import UpdateFailed
-
-        from custom_components.qvantum.client.exceptions import APIRateLimitError
+        from qvantum_client.exceptions import APIRateLimitError
 
         mock_main_coordinator.modbus_enabled = False
         maintenance_coordinator.client.get_device_metadata = AsyncMock(

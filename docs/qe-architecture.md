@@ -755,7 +755,7 @@ Each step can lose information:
 - **`[R]`** Qvantum — Modbus Communication, Quick-start guide QSG EN 2613-A, D100041. Holding and input registers, scales, status codes.
 - **`[R]`** Qvantum — Hydraulic schematics QE, D100020.
 - **`[L]`** Live QE-6, firmware 1.11.10, 2026-10-25/26: draw profiles, BT30/BT31/BT33/BT34, BF1, compressor state, `dhwenergy`, `dhw_meter`, `dhw_tank_liters` (177.9 L), `cop_dhw` (0.95 in an open segment).
-- **`[I]`** `perosb/qvantum_custom_component`: `calculations.py`, `sensor.py`, `const.py`, `client/modbus/maps.py`, `docs/heating-curve.md`, `AGENTS.md`.
+- **`[I]`** `perosb/qvantum_custom_component`: `calculations.py`, `sensor.py`, `const.py`, `qvantum_client/modbus/maps.py`, `docs/heating-curve.md`, `AGENTS.md`.
 
 **Verification principle:** When the manual and the measurement disagree, the measurement wins, with its numbers. But a single measurement on one installation is not a general truth; check the firmware, installation and sensors before generalising.
 

@@ -49,10 +49,10 @@ with patch(
             )
             from homeassistant.helpers.device_registry import DeviceInfo
             from homeassistant.helpers.entity_registry import RegistryEntryDisabler
-
-            from custom_components.qvantum.client.modbus.maps import (
+            from qvantum_client.modbus.maps import (
                 MODBUS_INPUT_REGISTER_MAP,
             )
+
             from custom_components.qvantum.curve_coordinator import (
                 CurveSnapshot,
                 QvantumCurveCoordinator,
