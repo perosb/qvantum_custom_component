@@ -64,7 +64,7 @@ try:
     metrics = await client.get_metrics(device_id)
     settings = await client.get_settings(device_id)
     identity = await client.probe_identity()
-    await client.write_metric(device_id, "dhw_start", 55.0)
+    await client.write_metric(device_id, "tap_water_start", 55.0)
 finally:
     await client.close()
 ```
@@ -80,7 +80,7 @@ for the next poll.
 ```python
 from qvantum_client import result_applied
 
-if result_applied(await client.update_setting(device_id, "dhw_start", 55)):
+if result_applied(await client.update_setting(device_id, "tap_water_start", 55)):
     ...
 ```
 
