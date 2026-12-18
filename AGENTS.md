@@ -560,12 +560,11 @@ locally with `cd lib && python -m pytest tests`. Root `ruff check` covers `lib/`
 too (there is no `[tool.ruff]` in `lib/pyproject.toml` on purpose — one config in
 force). The integration suite no longer carries duplicate client tests, and
 .coveragerc's `[run] omit` excludes `*/qvantum/client/*` (coverage.py never
-reads `pytest.ini`):
-the library's coverage universe is `qvantum_client` in the `lib-test` job
-(`--cov=qvantum_client`, floor 78 in `lib/pyproject.toml`; measured 78.6 %), the
-integration's is its own modules (measured 95.76 % after the split). A change to
-the client is tested in `lib/tests/`; HA-side assertions that read the fetch
-universe or `BINARY_SENSOR_NAMES` stay in `tests/test_modbus_contract.py`.
+reads `pytest.ini`): the library's coverage universe is `qvantum_client` in the
+`lib-test` job, the integration's is its own modules; floors and measured
+figures live in `docs/client-library.md`. A change to the client is tested in
+`lib/tests/`; HA-side assertions that read the fetch universe or
+`BINARY_SENSOR_NAMES` stay in `tests/test_modbus_contract.py`.
 
 The Lovelace card is plain JS with no build step; the `card` job runs
 `node --test tests/card/*.test.mjs` on the pure helpers it exports. The element
