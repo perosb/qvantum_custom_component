@@ -66,10 +66,13 @@ lists — `REQUIRED_MODBUS_METRICS`, `BINARY_SENSOR_NAMES`,
 `tests/test_client_package.py` and `tests/test_client_vendor_parity.py`.
 `pytest.ini`'s `[coverage:run] omit` excludes `custom_components/qvantum/client/*`,
 so the two coverage universes are separate: `qvantum_client` in `lib-test`
-(`--cov=qvantum_client`) and the integration's own modules in the `test` job
-(`--cov-fail-under=92`; 94.90 % measured after the split). Duplicating the
-client tests across both suites would let one suite's coverage hide a hole in
-the other.
+(`--cov=qvantum_client`, floor 78 in `lib/pyproject.toml`; measured 78.6 %) and
+the integration's own modules in the `test` job (`--cov-fail-under=92`; 94.90 %
+measured after the split). The library figure is lower than the integration's
+because several cloud-client branches were only exercised indirectly by HA-side
+tests (token lifecycle, elevate-access flow); the library suite is the place to
+add direct tests for them. Duplicating the client tests across both suites would
+let one suite's coverage hide a hole in the other.
 
 ## Versioning and release
 
