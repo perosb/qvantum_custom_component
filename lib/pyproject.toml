@@ -22,6 +22,11 @@ classifiers = [
 cloud = ["aiohttp>=3.9"]
 modbus = ["modbus-connection>=4.10.0,<5.0.0"]
 
+[project.urls]
+Homepage = "https://github.com/perosb/qvantum_custom_component"
+Repository = "https://github.com/perosb/qvantum_custom_component"
+Issues = "https://github.com/perosb/qvantum_custom_component/issues"
+
 [tool.setuptools.dynamic]
 version = {attr = "qvantum_client.__version__"}
 

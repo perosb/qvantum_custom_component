@@ -78,18 +78,64 @@ across both suites would let one suite's coverage hide a hole in the other.
 
 ## Versioning and release
 
-The version lives in `qvantum_client/__init__.py` (`__version__`, read by
-`pyproject.toml` through `dynamic`). It is independent of the integration's
-version in `manifest.json`/`const.py`, which `release.yml` still owns
-exclusively.
+The distribution version lives in exactly one place:
+`__version__ = "0.1.0"` in `lib/src/qvantum_client/__init__.py`.
+`pyproject.toml` reads it through `dynamic = ["version"]` and
+`[tool.setuptools.dynamic]` — there is no `version =` line in `pyproject.toml`
+to keep in sync, and no coupling to the integration's version in
+`manifest.json`/`const.py`, which `release.yml` owns.
 
-Publishing is `.github/workflows/publish-lib.yml`:
+### Bumping the version — manual, on purpose
+
+The bump is **not automatic**. `release.yml` only writes the integration's
+version from a GitHub release event; the library is published from a `lib-v*`
+tag and `publish-lib.yml` **refuses** any tag whose number differs from
+`__version__`, so a forgotten or mismatched bump fails the job instead of
+shipping the wrong version. A bot committing on `main` after a merge would buy
+little: it would have to guess whether a change is a patch or a minor, and it
+would sit next to the integration's release automation for no benefit on a
+single-maintainer library.
+
+While the major is 0, SemVer reads like this:
+
+| Change | Bump |
+|---|---|
+| backwards-incompatible API change | minor (`0.1.0` → `0.2.0`) |
+| new backwards-compatible capability | minor (`0.1.0` → `0.2.0`) |
+| bug fix, docs or metadata only, no API change | patch (`0.1.0` → `0.1.1`) |
+
+Procedure for a release:
+
+1. Change `__version__` in `lib/src/qvantum_client/__init__.py` — in the PR
+   carrying the change, or in a dedicated `chore(lib): bump version` PR.
+2. Run the checks locally: `cd lib && python -m pytest tests`, `ruff check .`,
+   `python scripts/sync_vendored_client.py --check` (and `uv build lib` if the
+   packaging metadata changed).
+3. Merge the PR to `main`.
+4. Tag the merged `main` commit and push the tag:
+   `git tag lib-v<version> <main-sha> && git push origin lib-v<version>`
+   (tag the explicit `main` sha if `origin/main` has moved since the merge).
+5. Approve the `pypi` deployment in the running **Publish qvantum-client**
+   workflow — the `pypi` environment requires a reviewer.
+6. Verify `https://pypi.org/project/qvantum-client/` and
+   `pip download qvantum-client==<version>`.
+
+A tag on a commit not reachable from `main`, or a tag whose number is not
+`__version__`, fails the workflow without uploading: delete the tag and retag
+the right commit. A retry of an existing tag is **Run workflow** with the tag
+as input — but a version already on PyPI is spent and must never be uploaded
+again with different content; bump instead.
+
+### What the publish workflow does
+
+`.github/workflows/publish-lib.yml` owns the PyPI upload:
 
 - Trigger: a **`lib-v*` tag** pushed to `main`, or a manual **Run workflow** with
   the tag as its input (for a retry). A `lib-v*` tag is deliberately not a GitHub
   release, so the integration's `release.yml` does not run for it and never
   touches `manifest.json`/`const.py` or the HACS zip.
-- The workflow refuses any ref not reachable from `main`, asserts the tag equals
+- The workflow refuses any ref not reachable from `main` (checked against the
+  checked-out HEAD over main's full history), asserts the tag equals
   `qvantum_client.__version__`, builds the sdist and wheel from `lib/`, runs
   `twine check`, imports the wheel in a bare venv with `--no-deps` (proving the
   base package still pulls neither `aiohttp` nor `modbus_connection`), and
@@ -97,12 +143,10 @@ Publishing is `.github/workflows/publish-lib.yml`:
   environment — no long-lived token in the repository).
 - One-time setup on PyPI, not a repo secret: add a pending trusted publisher for
   the project naming this repository, the workflow file `publish-lib.yml` and the
-  environment `pypi`.
+  environment `pypi`. The first successful upload creates the project and turns
+  the pending publisher into a trusted publisher on it.
 
-Release procedure: bump `__version__` in a normal PR, merge it, then tag the
-merged commit (`git tag lib-v0.1.0 <sha> && git push origin lib-v0.1.0`). The
-first publish creates the project on PyPI, so configure the pending publisher
-before pushing the first tag. The integration keeps using its vendored copy
-regardless; moving `manifest.json` to require `qvantum-client` from PyPI is a
-separate, later change that deletes `custom_components/qvantum/client/`, the
-sync script and the parity test together.
+The integration keeps using its vendored copy regardless; moving
+`manifest.json` to require `qvantum-client` from PyPI is a separate, later
+change that deletes `custom_components/qvantum/client/`, the sync script and the
+parity test together.

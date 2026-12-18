@@ -437,8 +437,12 @@ sdist/wheel, `twine check`s them and imports the wheel in a bare venv with
 not a GitHub release, so `release.yml` never runs for it, and this workflow never
 touches `manifest.json`, `const.py` or the HACS zip. One-time setup lives on
 PyPI (pending trusted publisher naming this repo, this workflow file and the
-`pypi` environment) — it is not a repository secret. Details:
-`docs/client-library.md`. Both release files document their own details — the
+`pypi` environment) — it is not a repository secret. The library's version is
+bumped **manually** in `lib/src/qvantum_client/__init__.py` (the single source;
+`lib/pyproject.toml` reads it through `dynamic`), and the publish workflow
+refuses a `lib-v*` tag that does not equal it — procedure and the 0.x SemVer
+table live in `docs/client-library.md`. Details: `docs/client-library.md`. Both
+release files document their own details — the
 rules below are what is easy to break:
 
 - Every release event — stable and pre-release, never drafts. Triggers are
