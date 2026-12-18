@@ -413,10 +413,12 @@ or whose fallback cannot be posted, still fails.
 
 ### Release automation
 
-`release.yml` is the only writer of `manifest.json` / `const.py` (both hold the
-version) and rebuilds the zip asset; `docs/releases/<tag>.md` comes from
-`.github/scripts/generate_release_changelog.py`. The standalone library
-(`qvantum-client`) is released from its own repository
+`release.yml` is the only writer of the **version** in `manifest.json` /
+`const.py` and rebuilds the zip asset; `docs/releases/<tag>.md` comes from
+`.github/scripts/generate_release_changelog.py`. (`.github/workflows/bump-client.yml`
+also edits `manifest.json`'s `requirements` entry and the two requirements files
+when raising the `qvantum-client` pin — one dependency line, never the version.)
+The standalone library (`qvantum-client`) is released from its own repository
 (`perosb/qvantum-client`) on `lib-v*` tags with PyPI trusted publishing; this
 repo only carries the dependency pin in `manifest.json` (see
 `docs/client-library.md`). Both release files document their own details — the

@@ -90,4 +90,5 @@ jobs:
             --base main \
             --head "$BRANCH" \
             --title "$TITLE" \
-            --body-file "$BODY_FILE"
+            --body-file "$BODY_FILE" \
+            --label docs-not-needed
