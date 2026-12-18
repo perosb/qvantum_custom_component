@@ -43,9 +43,14 @@ jobs:
     # Behaviour changes must carry their prose. The rule is deliberately coarse
     # (any documentation move satisfies it) because the judgement belongs to the
     # author; `docs-not-needed` opts out explicitly, which the job re-reads when
-    # the label changes.
+    # the label changes. Labels are read from the API at runtime rather than the
+    # event payload so a label added by automation just after PR creation is
+    # seen by the opened run (the payload can predate it).
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -53,10 +58,12 @@ jobs:
 
       - name: Documentation follows behaviour
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
+          PR_LABELS=$(gh pr view "$PR_URL" --json labels --jq '[.labels[].name]')
           python3 .github/scripts/check_docs.py \
             --base "$BASE_SHA" --head "$HEAD_SHA" --labels-json "$PR_LABELS"
 

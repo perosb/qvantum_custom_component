@@ -86,17 +86,22 @@ jobs:
           git add custom_components/qvantum/manifest.json requirements.txt requirements-test.txt
           git commit -m "$TITLE"
           git push --force origin "HEAD:refs/heads/$BRANCH"
-          pr_url=$(GH_TOKEN="$BUMP_TOKEN" gh pr create \
-            --repo "$GITHUB_REPOSITORY" \
-            --base main \
-            --head "$BRANCH" \
-            --title "$TITLE" \
-            --body-file "$BODY_FILE")
-          echo "opened $pr_url"
-          # Label in a separate step with BUMP_TOKEN so a scope/label hiccup
-          # never fails PR creation; the PAT's `labeled` event re-runs the docs
-          # job (GITHUB_TOKEN events do not trigger workflows).
-          if ! GH_TOKEN="$BUMP_TOKEN" gh pr edit "$pr_url" \
-              --repo "$GITHUB_REPOSITORY" --add-label docs-not-needed; then
-            echo "::warning::opened $pr_url but could not add docs-not-needed; label it manually (BUMP_TOKEN needs Issues read/write)"
+          # Label on creation with BUMP_TOKEN (the docs job reads current
+          # labels from the API, so the opened Test run sees it however the
+          # label mutation lands). If gh reports a post-create label error,
+          # recover the PR instead of leaving it stranded for the dedupe guard.
+          if ! GH_TOKEN="$BUMP_TOKEN" gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --base main \
+              --head "$BRANCH" \
+              --title "$TITLE" \
+              --body-file "$BODY_FILE" \
+              --label docs-not-needed; then
+            opened=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+              --head "$BRANCH" --json number --jq '.[0].number')
+            if [ -n "$opened" ] && [ "$opened" != "null" ]; then
+              echo "::warning::opened PR #$opened but gh pr create reported an error; check docs-not-needed is applied"
+            else
+              exit 1
+            fi
           fi
