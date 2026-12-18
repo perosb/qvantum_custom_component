@@ -23,8 +23,8 @@ on:
 
 permissions:
   contents: write # push the bump branch
-  pull-requests: read # the open-PR dedupe check
-  issues: write # add the docs-not-needed label with GITHUB_TOKEN
+  pull-requests: write # the open-PR dedupe check and the docs-not-needed label
+  issues: write # gh pr list search also touches issue metadata
 
 jobs:
   bump:
