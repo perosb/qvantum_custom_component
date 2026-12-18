@@ -732,6 +732,13 @@ class QvantumCloudClient:
     async def get_metrics(
         self, device_id: str, enabled_metrics: list[str] | None = None
     ) -> MetricsPayload:
+        """Fetch live metrics for ``device_id``.
+
+        The cloud values endpoint returns only the names requested, so
+        ``enabled_metrics`` is the set of canonical keys to fetch; the supply
+        limits and lifetime counters (``CLOUD_EXTRA_VALUE_NAMES``) are appended
+        automatically. Leave it ``None`` to fetch just those aliases.
+        """
         self._ensure_open()
         http_values, etag, total_latency = await self._get_http_values(
             device_id,
@@ -783,6 +790,7 @@ class QvantumCloudClient:
     async def get_http_metrics(
         self, device_id: str, metric_names: list[str]
     ) -> MetricsPayload:
+        """Fetch a one-off metrics snapshot without touching the poll cache."""
         http_values, _, _ = await self._get_http_values(device_id, metric_names)
         if not http_values:
             return {"metrics": {}}
