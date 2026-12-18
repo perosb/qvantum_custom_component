@@ -45,7 +45,10 @@ package, and each transport importable without the other's dependency.
 ## Tests and coverage
 
 The library tests live in `lib/tests/` and run with the repo's virtualenv or a
-minimal one:
+minimal one. They are ported from the integration suite; the original files in
+`tests/` stay until the follow-up change that removes them and omits the
+vendored tree from the integration's coverage, so the two copies run side by
+side in the meantime:
 
 ```bash
 .venv/bin/python -m pytest lib/tests
