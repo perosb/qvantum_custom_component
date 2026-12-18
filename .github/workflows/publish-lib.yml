@@ -39,7 +39,7 @@ jobs:
         # HEAD is the checked-out ref in both trigger modes. On workflow_dispatch
         # GITHUB_SHA is the branch the run started from, not the input tag.
         run: |
-          git fetch origin main --depth=1
+          git fetch origin main
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "::error::refusing to publish $GITHUB_REF: not reachable from main"
             exit 1

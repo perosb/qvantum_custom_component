@@ -559,10 +559,11 @@ on Python 3.13 and 3.14 in a venv that never installs Home Assistant; run it
 locally with `cd lib && python -m pytest tests`. Root `ruff check` covers `lib/`
 too (there is no `[tool.ruff]` in `lib/pyproject.toml` on purpose — one config in
 force). The integration suite no longer carries duplicate client tests, and
-`pytest.ini`'s `[coverage:run] omit` excludes `custom_components/qvantum/client/*`:
+.coveragerc's `[run] omit` excludes `*/qvantum/client/*` (coverage.py never
+reads `pytest.ini`):
 the library's coverage universe is `qvantum_client` in the `lib-test` job
 (`--cov=qvantum_client`, floor 78 in `lib/pyproject.toml`; measured 78.6 %), the
-integration's is its own modules (measured 94.90 % after the split). A change to
+integration's is its own modules (measured 95.76 % after the split). A change to
 the client is tested in `lib/tests/`; HA-side assertions that read the fetch
 universe or `BINARY_SENSOR_NAMES` stay in `tests/test_modbus_contract.py`.
 
@@ -573,7 +574,7 @@ manual check.
 
 ```bash
 ./run-tests.sh          # venv + requirements-test.txt + pytest
-python -m pytest        # repo root; pytest.ini sets coverage + timeout
+python -m pytest        # repo root; pytest.ini sets coverage flags, .coveragerc the omit
 ```
 
 - Coverage floor **92%** (`--cov-fail-under` in `pytest.ini`, so the suite
@@ -605,7 +606,7 @@ both directions: `disable_entities_by_default` clears a stale
 not ask for, so a key that is enabled by default must be in them or it is never
 polled — and the binary-sensor platform skips an enabled-by-default key that is
 absent from the payload, which closes the loop silently (not fetched → no
-entity → not in the registry → not fetched). `tests/test_modbus_device.py` pins
+entity → not in the registry → not fetched). `tests/test_modbus_contract.py` pins
 the invariant for every pollable binary sensor and carries the measurement
 behind it. A disabled entity
 records no statistics, so a metric some fit reads must not be moved into a
