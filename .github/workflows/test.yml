@@ -103,6 +103,38 @@ jobs:
       - name: mypy
         run: mypy
 
+  lib-test:
+    # The qvantum-client library's own suite, run from a venv that never installs
+    # Home Assistant (lib/tests/test_no_ha.py enforces that the package imports
+    # without it). Both ends of requires-python are tested so the package promise
+    # is proven rather than assumed. `lint` already covers lib/ with the repo's
+    # root ruff.toml because it runs `ruff check` over the whole repository.
+    needs: changes
+    if: needs.changes.result != 'success' || needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: "lib/requirements-test.txt"
+
+      - name: Install library + test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r lib/requirements-test.txt
+          pip install -e ./lib
+
+      - name: Run library tests
+        working-directory: lib
+        run: python -m pytest tests
+
   card:
     # The Lovelace card is plain JS with no build step. `node --test` covers the
     # pure helpers it exports; the element itself needs a DOM and is not tested.
