@@ -381,6 +381,7 @@ class TestQvantumCloudClient:
 
             async def fake_refresh():
                 api._token = "fresh_token"
+                api._token_expiry = time.monotonic() + 3600
 
             api._refresh_authentication_token = AsyncMock(side_effect=fake_refresh)
             api.authenticate = AsyncMock()

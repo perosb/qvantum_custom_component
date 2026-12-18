@@ -423,7 +423,7 @@ class QvantumCloudClient:
             try:
                 if self._refreshtoken:
                     await self._refresh_authentication_token()
-                if not self._token:
+                if not self._token_is_valid():
                     await self.authenticate()
                 if not self._token:
                     raise AuthError(None, "Failed to obtain authentication token")
