@@ -55,7 +55,10 @@ cd lib && ../.venv/bin/python -m pytest tests
 ```
 
 CI runs them in the `lib-test` job (`test.yml`) on Python 3.13 and 3.14, with no
-Home Assistant installed. They deliberately omit the
+Home Assistant installed. The `lib-build` job builds the sdist and wheel from
+`lib/` on every PR, runs `twine check`, imports the wheel in a bare venv with
+`--no-deps` and checks the wheel carries only the package — the same build the
+publish workflow runs on a tag, exercised before there is a tag to cut. They deliberately omit the
 `pytest_homeassistant_custom_component` plugin that `tests/conftest.py` loads,
 and they carry their own copy of the `mock_session` fixture and `test_data/`.
 
