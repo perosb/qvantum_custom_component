@@ -77,7 +77,8 @@ files equal), and the script can be run locally with
   `custom_components*`. Its suite runs without Home Assistant, has its own
   coverage floor and Python-version matrix, and tests the write helpers, cached
   read branches and access-grant flow directly.
-- Release there first (version bump + `lib-v*` tag, trusted publishing — see
+- Release there first (version bump + `v*` tag — the historical `lib-v0.1.2` aside —
+  trusted publishing, and the same release-notes format this repo uses: see
   that repository's README/AGENTS), then consume it here by raising the
   requirement range in the three files above in an ordinary PR.
 - Several integration tests exercise client paths through the coordinators, but
