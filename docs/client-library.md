@@ -78,8 +78,8 @@ across both suites would let one suite's coverage hide a hole in the other.
 
 ## Versioning and release
 
-The distribution version lives in exactly one place:
-`__version__ = "0.1.0"` in `lib/src/qvantum_client/__init__.py`.
+The distribution version lives in exactly one place: `__version__` in
+`lib/src/qvantum_client/__init__.py`.
 `pyproject.toml` reads it through `dynamic = ["version"]` and
 `[tool.setuptools.dynamic]` — there is no `version =` line in `pyproject.toml`
 to keep in sync, and no coupling to the integration's version in
