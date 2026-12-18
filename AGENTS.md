@@ -427,8 +427,19 @@ or whose fallback cannot be posted, still fails.
 
 `release.yml` is the only writer of `manifest.json` / `const.py` (both hold the
 version) and rebuilds the zip asset; `docs/releases/<tag>.md` comes from
-`.github/scripts/generate_release_changelog.py`. Both files document their own
-details — the rules below are what is easy to break:
+`.github/scripts/generate_release_changelog.py`. The standalone library has its
+own release path: `.github/workflows/publish-lib.yml` publishes `qvantum-client`
+to PyPI on a **`lib-v*` tag** (or `workflow_dispatch` with the tag as input),
+with trusted publishing (OIDC, no token) and a guard that refuses any ref not
+reachable from `main`. It checks tag == `qvantum_client.__version__`, builds the
+sdist/wheel, `twine check`s them and imports the wheel in a bare venv with
+`--no-deps` before uploading. The two streams are independent: a `lib-v*` tag is
+not a GitHub release, so `release.yml` never runs for it, and this workflow never
+touches `manifest.json`, `const.py` or the HACS zip. One-time setup lives on
+PyPI (pending trusted publisher naming this repo, this workflow file and the
+`pypi` environment) — it is not a repository secret. Details:
+`docs/client-library.md`. Both release files document their own details — the
+rules below are what is easy to break:
 
 - Every release event — stable and pre-release, never drafts. Triggers are
   `published`, `released` **and** `edited`, and stability comes from the API, not
@@ -547,7 +558,13 @@ The `qvantum-client` library's suite (`lib/tests/`) runs in the `lib-test` job
 on Python 3.13 and 3.14 in a venv that never installs Home Assistant; run it
 locally with `cd lib && python -m pytest tests`. Root `ruff check` covers `lib/`
 too (there is no `[tool.ruff]` in `lib/pyproject.toml` on purpose — one config in
-force).
+force). The integration suite no longer carries duplicate client tests, and
+.coveragerc's `[run] omit` excludes `*/qvantum/client/*` (coverage.py never
+reads `pytest.ini`): the library's coverage universe is `qvantum_client` in the
+`lib-test` job, the integration's is its own modules; floors and measured
+figures live in `docs/client-library.md`. A change to the client is tested in
+`lib/tests/`; HA-side assertions that read the fetch universe or
+`BINARY_SENSOR_NAMES` stay in `tests/test_modbus_contract.py`.
 
 The Lovelace card is plain JS with no build step; the `card` job runs
 `node --test tests/card/*.test.mjs` on the pure helpers it exports. The element
@@ -556,7 +573,7 @@ manual check.
 
 ```bash
 ./run-tests.sh          # venv + requirements-test.txt + pytest
-python -m pytest        # repo root; pytest.ini sets coverage + timeout
+python -m pytest        # repo root; pytest.ini sets coverage flags, .coveragerc the omit
 ```
 
 - Coverage floor **92%** (`--cov-fail-under` in `pytest.ini`, so the suite
@@ -588,7 +605,7 @@ both directions: `disable_entities_by_default` clears a stale
 not ask for, so a key that is enabled by default must be in them or it is never
 polled — and the binary-sensor platform skips an enabled-by-default key that is
 absent from the payload, which closes the loop silently (not fetched → no
-entity → not in the registry → not fetched). `tests/test_modbus_device.py` pins
+entity → not in the registry → not fetched). `tests/test_modbus_contract.py` pins
 the invariant for every pollable binary sensor and carries the measurement
 behind it. A disabled entity
 records no statistics, so a metric some fit reads must not be moved into a
