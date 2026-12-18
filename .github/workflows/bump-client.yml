@@ -5,8 +5,8 @@ name: Bump qvantum-client
 # integration's per-release changelog includes the client changes, and its
 # title uses the feat/fix/chore prefix the client release warrants (the pr-labels
 # workflow derives the label from it). Uses BUMP_TOKEN — a fine-grained PAT with
-# Contents and Pull requests write on this repository — because a PR opened with
-# GITHUB_TOKEN does not trigger the Test workflow.
+# Contents, Pull requests and Issues read/write on this repository — because a
+# PR opened (and labelled) with GITHUB_TOKEN does not trigger the Test workflow.
 #
 # One-time setup: create the fine-grained PAT and add it as the repository
 # secret BUMP_TOKEN (Actions secrets and variables -> Actions).
@@ -56,7 +56,7 @@ jobs:
           BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
         run: |
           if [ -z "$BUMP_TOKEN" ]; then
-            echo "::error::BUMP_TOKEN secret is not set: add a fine-grained PAT with Contents and Pull requests write on this repository. A PR opened with GITHUB_TOKEN does not trigger CI."
+            echo "::error::BUMP_TOKEN secret is not set: add a fine-grained PAT with Contents, Pull requests and Issues read/write on this repository. A PR opened with GITHUB_TOKEN does not trigger CI."
             exit 1
           fi
 
@@ -73,11 +73,11 @@ jobs:
           TITLE: ${{ steps.plan.outputs.title }}
           BODY_FILE: ${{ runner.temp }}/pr_body.md
         run: |
-          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --state all \
             --search "in:title bump qvantum-client to $VERSION" \
             --json number --jq 'length')
           if [ "$existing" -gt 0 ]; then
-            echo "an open PR for qvantum-client $VERSION already exists"
+            echo "a PR for qvantum-client $VERSION already exists (open, merged or previously declined)"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -86,13 +86,17 @@ jobs:
           git add custom_components/qvantum/manifest.json requirements.txt requirements-test.txt
           git commit -m "$TITLE"
           git push --force origin "HEAD:refs/heads/$BRANCH"
-          # The label goes on with BUMP_TOKEN in the same call: events created
-          # with GITHUB_TOKEN (including `labeled`) do not trigger workflows, so
-          # only the PAT makes test.yml re-evaluate the docs job with the label.
-          GH_TOKEN="$BUMP_TOKEN" gh pr create \
+          pr_url=$(GH_TOKEN="$BUMP_TOKEN" gh pr create \
             --repo "$GITHUB_REPOSITORY" \
             --base main \
             --head "$BRANCH" \
             --title "$TITLE" \
-            --body-file "$BODY_FILE" \
-            --label docs-not-needed
+            --body-file "$BODY_FILE")
+          echo "opened $pr_url"
+          # Label in a separate step with BUMP_TOKEN so a scope/label hiccup
+          # never fails PR creation; the PAT's `labeled` event re-runs the docs
+          # job (GITHUB_TOKEN events do not trigger workflows).
+          if ! GH_TOKEN="$BUMP_TOKEN" gh pr edit "$pr_url" \
+              --repo "$GITHUB_REPOSITORY" --add-label docs-not-needed; then
+            echo "::warning::opened $pr_url but could not add docs-not-needed; label it manually (BUMP_TOKEN needs Issues read/write)"
+          fi
