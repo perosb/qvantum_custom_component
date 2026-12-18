@@ -86,14 +86,22 @@ jobs:
           git add custom_components/qvantum/manifest.json requirements.txt requirements-test.txt
           git commit -m "$TITLE"
           git push --force origin "HEAD:refs/heads/$BRANCH"
-          # Label on creation (with BUMP_TOKEN): the opened event then already
-          # carries docs-not-needed, so the single Test run passes the docs gate.
-          # A separate edit would start a second Test run whose older first run
-          # fails the gate and leaves a red check behind.
-          GH_TOKEN="$BUMP_TOKEN" gh pr create \
-            --repo "$GITHUB_REPOSITORY" \
-            --base main \
-            --head "$BRANCH" \
-            --title "$TITLE" \
-            --body-file "$BODY_FILE" \
-            --label docs-not-needed
+          # Label on creation with BUMP_TOKEN (the docs job reads current
+          # labels from the API, so the opened Test run sees it however the
+          # label mutation lands). If gh reports a post-create label error,
+          # recover the PR instead of leaving it stranded for the dedupe guard.
+          if ! GH_TOKEN="$BUMP_TOKEN" gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --base main \
+              --head "$BRANCH" \
+              --title "$TITLE" \
+              --body-file "$BODY_FILE" \
+              --label docs-not-needed; then
+            opened=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+              --head "$BRANCH" --json number --jq '.[0].number')
+            if [ -n "$opened" ] && [ "$opened" != "null" ]; then
+              echo "::warning::opened PR #$opened but gh pr create reported an error; check docs-not-needed is applied"
+            else
+              exit 1
+            fi
+          fi

@@ -57,8 +57,10 @@ an optional target version):
 The pull request carries the `docs-not-needed` label automatically: raising a
 dependency pin is not a behaviour change that needs prose, so the `docs` job
 would otherwise fail it. `BUMP_TOKEN` passes `--label docs-not-needed` on
-creation, so the single `Test` run of the opened event already sees the label
-(a separate later edit would start a second run while the first stays red).
+creation, and the `docs` job reads the PR's current labels from the GitHub API
+at runtime instead of trusting the event payload (which can predate a label
+added just after creation), so the opened `Test` run sees the label and no
+second run from a later edit is needed.
 
 Opening the pull request needs the repository secret **`BUMP_TOKEN`** — a
 fine-grained personal access token scoped to this repository with **Contents**,
