@@ -23,8 +23,8 @@ on:
 
 permissions:
   contents: write # push the bump branch
-  pull-requests: write # the open-PR dedupe check and the docs-not-needed label
-  issues: write # gh pr list search also touches issue metadata
+  pull-requests: read # the open-PR dedupe check
+  issues: read # gh pr list search also touches issue metadata
 
 jobs:
   bump:
@@ -86,12 +86,13 @@ jobs:
           git add custom_components/qvantum/manifest.json requirements.txt requirements-test.txt
           git commit -m "$TITLE"
           git push --force origin "HEAD:refs/heads/$BRANCH"
+          # The label goes on with BUMP_TOKEN in the same call: events created
+          # with GITHUB_TOKEN (including `labeled`) do not trigger workflows, so
+          # only the PAT makes test.yml re-evaluate the docs job with the label.
           GH_TOKEN="$BUMP_TOKEN" gh pr create \
             --repo "$GITHUB_REPOSITORY" \
             --base main \
             --head "$BRANCH" \
             --title "$TITLE" \
-            --body-file "$BODY_FILE"
-          # The workflow's own token applies the docs opt-out label, so the PAT
-          # only needs Contents and Pull requests permissions.
-          gh pr edit "$BRANCH" --repo "$GITHUB_REPOSITORY" --add-label docs-not-needed
+            --body-file "$BODY_FILE" \
+            --label docs-not-needed
