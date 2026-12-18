@@ -13,14 +13,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from modbus_connection.mock import MockModbusConnection
-
-from custom_components.qvantum.client.cloud import QvantumCloudClient
-from custom_components.qvantum.client.exceptions import (
+from qvantum_client.cloud import QvantumCloudClient
+from qvantum_client.exceptions import (
     APIAuthError,
     APIConnectionError,
     APIRateLimitError,
 )
-from custom_components.qvantum.client.modbus import QvantumModbusClient
+from qvantum_client.modbus import QvantumModbusClient
 
 
 def QvantumAPI(
@@ -1252,7 +1251,7 @@ class TestQvantumCloudClient:
         missing = ["missing_one", "missing_two"]
         enabled = ["bt1", *missing]
         with caplog.at_level(
-            logging.WARNING, logger="custom_components.qvantum.client.cloud.client"
+            logging.WARNING, logger="qvantum_client.cloud.client"
         ):
             await authenticated_api.get_metrics("test_device", enabled_metrics=enabled)
             await authenticated_api.get_metrics("test_device", enabled_metrics=enabled)
@@ -1281,7 +1280,7 @@ class TestQvantumCloudClient:
 
         enabled = ["bt1", "missing_metric"]
         with caplog.at_level(
-            logging.WARNING, logger="custom_components.qvantum.client.cloud.client"
+            logging.WARNING, logger="qvantum_client.cloud.client"
         ):
             await authenticated_api.get_metrics("test_device", enabled_metrics=enabled)
             await authenticated_api.unauthenticate()
@@ -1348,7 +1347,7 @@ class TestQvantumCloudClient:
 
     @pytest.mark.asyncio
     async def test_handle_response_rate_limits_and_auth_error(self):
-        from custom_components.qvantum.client.exceptions import APIAuthError, APIRateLimitError
+        from qvantum_client.exceptions import APIAuthError, APIRateLimitError
 
         class DummyResponse:
             def __init__(self, status):
@@ -1395,7 +1394,7 @@ class TestQvantumCloudClient:
     @pytest.mark.asyncio
     async def test_handle_response_403_unauthenticates_and_raises_auth_error(self):
         """403 means the stored token was rejected: drop it for a reauth."""
-        from custom_components.qvantum.client.exceptions import APIAuthError
+        from qvantum_client.exceptions import APIAuthError
 
         class DummyResponse:
             status = 403
@@ -1412,7 +1411,7 @@ class TestQvantumCloudClient:
 
     @pytest.mark.asyncio
     async def test_get_device_metadata_403_raises_auth_error(self, mock_session):
-        from custom_components.qvantum.client.exceptions import APIAuthError
+        from qvantum_client.exceptions import APIAuthError
 
         cm, _ = mock_session.make_cm_response(status=403)
         mock_session.get.return_value = cm
@@ -1467,7 +1466,7 @@ class TestQvantumCloudClient:
     @pytest.mark.asyncio
     async def test_request_json_validate_status_raises_on_non_2xx(self, mock_session):
         """_request_json should raise when validate_status is enabled for non-2xx."""
-        from custom_components.qvantum.client.exceptions import APIConnectionError
+        from qvantum_client.exceptions import APIConnectionError
 
         cm, _ = mock_session.make_cm_response(status=400, json_data={"error": "bad"})
         mock_session.post.return_value = cm
@@ -1544,7 +1543,7 @@ class TestQvantumCloudClient:
     @pytest.mark.asyncio
     async def test_patch_device_settings_non_200_response(self, mock_session):
         """A failed settings write must raise instead of returning an error body."""
-        from custom_components.qvantum.client.exceptions import APIConnectionError
+        from qvantum_client.exceptions import APIConnectionError
 
         cm, mock_response = mock_session.make_cm_response(status=400)
         mock_session.patch.return_value = cm

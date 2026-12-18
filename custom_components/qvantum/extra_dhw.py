@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from .client.protocol import QvantumClient
+from qvantum_client.protocol import QvantumClient
 
 _LOGGER = logging.getLogger(__name__)
 

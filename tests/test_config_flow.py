@@ -8,8 +8,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.exceptions import HomeAssistantError
+from qvantum_client.modbus.device import IdentityProbeError
 
-from custom_components.qvantum.client.modbus.device import IdentityProbeError
 from custom_components.qvantum.config_flow import (
     CannotConnect,
     InvalidAuth,
@@ -119,7 +119,7 @@ class TestValidateInput:
     @pytest.mark.asyncio
     async def test_validate_input_auth_error(self, hass):
         """Test validate_input with authentication error."""
-        from custom_components.qvantum.client.exceptions import APIAuthError
+        from qvantum_client.exceptions import APIAuthError
 
         with patch(
             "custom_components.qvantum.config_flow.QvantumCloudClient"
@@ -141,7 +141,7 @@ class TestValidateInput:
     @pytest.mark.asyncio
     async def test_validate_input_connection_error(self, hass):
         """Test validate_input with connection error."""
-        from custom_components.qvantum.client.exceptions import APIConnectionError
+        from qvantum_client.exceptions import APIConnectionError
 
         with patch(
             "custom_components.qvantum.config_flow.QvantumCloudClient"

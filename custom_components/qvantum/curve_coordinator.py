@@ -33,9 +33,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from qvantum_client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
+from qvantum_client.models import result_applied
 
-from .client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
-from .client.models import result_applied
 from .const import (
     DOMAIN,
     HP_STATUS_HEATING,

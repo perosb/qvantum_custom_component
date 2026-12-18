@@ -6,9 +6,9 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from qvantum_client.modbus.maps import heating_curve_points
 
 from . import MyConfigEntry
-from .client.modbus.maps import heating_curve_points
 from .const import HeatingCurveType, SensorMode
 from .coordinator import (
     QvantumDataUpdateCoordinator,

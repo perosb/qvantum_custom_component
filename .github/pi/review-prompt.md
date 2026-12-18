@@ -88,15 +88,17 @@ nits. Specifically watch for:
   what makes it general.
 - Wrong Modbus register, or holding vs input mix-up.
 - Cloud-only entities/features created in Modbus mode, or the reverse.
-- `client/` importing Home Assistant, or HA code using `isinstance` on transport.
+- The `qvantum-client` package importing Home Assistant (that package lives in
+  `perosb/qvantum-client`), or HA code using `isinstance` on transport.
 - Missing translations (all `translations/*.json` must change together), missing
   tests, or coverage risks.
 - Availability/write-access mistakes: `available` must AND the data check with
   the coordinator's `last_update_success`; writes must go through
   `_require_write_access()`; readability must not depend on write access for
   state-reporting entities.
-- Invented endpoints or registers; the maps in `client/modbus/maps.py` and
-  paths in `client/cloud/endpoints.py` are the source of truth.
+- Invented endpoints or registers; the maps in `qvantum_client/modbus/maps.py` and
+  paths in `qvantum_client/cloud/endpoints.py` (package `perosb/qvantum-client`)
+  are the source of truth.
 - **Documentation that did not follow the code.** The rules below say which
   document owns which change; the `docs` CI job only proves that *some* prose
   moved, so check that the sentence which is now wrong is the one that changed.

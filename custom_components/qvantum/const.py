@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
-from .client.constants import (
+from qvantum_client.constants import (
     BASE_SYSTEM_POWER_W as BASE_SYSTEM_POWER_W,
     DHW_MODE_ECO as DHW_MODE_ECO,
     DHW_MODE_EXTRA as DHW_MODE_EXTRA,

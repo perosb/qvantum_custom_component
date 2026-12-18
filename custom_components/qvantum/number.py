@@ -8,9 +8,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from qvantum_client.modbus import HEATING_CURVE_OUTDOOR_TEMPS, metric_range
 
 from . import MyConfigEntry
-from .client.modbus import HEATING_CURVE_OUTDOOR_TEMPS, metric_range
 from .const import (
     TAP_WATER_CAPACITY_MAPPINGS,
     TAP_WATER_CAPACITY_START_STOP,

@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from modbus_connection.mock import MockModbusConnection
+from qvantum_client.exceptions import APIConnectionError
+from qvantum_client.modbus import QvantumModbusClient
 
-from custom_components.qvantum.client.exceptions import APIConnectionError
-from custom_components.qvantum.client.modbus import QvantumModbusClient
 from custom_components.qvantum.const import DHW_MODE_EXTRA, DHW_MODE_NORMAL
 from custom_components.qvantum.extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
 

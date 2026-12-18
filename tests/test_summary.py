@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp.test_utils import make_mocked_request
 from homeassistant.util import dt as dt_util
+from qvantum_client.modbus.maps import MODBUS_HOLDING_TO_SETTINGS_MAP
 
-from custom_components.qvantum.client.modbus.maps import MODBUS_HOLDING_TO_SETTINGS_MAP
 from custom_components.qvantum.const import DOMAIN
 from custom_components.qvantum.curve_coordinator import CURVE_KEYS
 from custom_components.qvantum.efficiency import implied_compressor_cop_flag

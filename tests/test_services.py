@@ -291,7 +291,7 @@ class TestQvantumServices:
     @pytest.mark.asyncio
     async def test_extra_hot_water_service_auth_error(self, mock_hass, mock_api):
         """Test the extra_hot_water service with authentication error."""
-        from custom_components.qvantum.client.exceptions import APIAuthError
+        from qvantum_client.exceptions import APIAuthError
 
         entry = MagicMock()
         entry.runtime_data.coordinator = mock_api
@@ -331,7 +331,7 @@ class TestQvantumServices:
     @pytest.mark.asyncio
     async def test_extra_hot_water_service_connection_error(self, mock_hass, mock_api):
         """Test the extra_hot_water service with connection error."""
-        from custom_components.qvantum.client.exceptions import APIConnectionError
+        from qvantum_client.exceptions import APIConnectionError
 
         entry = MagicMock()
         entry.runtime_data.coordinator = mock_api
@@ -371,7 +371,7 @@ class TestQvantumServices:
     @pytest.mark.asyncio
     async def test_extra_hot_water_service_rate_limit_error(self, mock_hass, mock_api):
         """Test the extra_hot_water service with rate limit error."""
-        from custom_components.qvantum.client.exceptions import APIRateLimitError
+        from qvantum_client.exceptions import APIRateLimitError
 
         entry = MagicMock()
         entry.runtime_data.coordinator = mock_api

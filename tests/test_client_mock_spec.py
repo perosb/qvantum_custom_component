@@ -10,9 +10,9 @@ transport class, so reading a name the client does not have raises.
 from __future__ import annotations
 
 import pytest
+from qvantum_client.cloud import QvantumCloudClient
+from qvantum_client.modbus import QvantumModbusClient
 
-from custom_components.qvantum.client.cloud import QvantumCloudClient
-from custom_components.qvantum.client.modbus import QvantumModbusClient
 from tests.conftest import make_client_mock
 
 

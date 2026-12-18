@@ -14,12 +14,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-
-from .client.cloud import QvantumCloudClient
-from .client.exceptions import (
+from qvantum_client.cloud import QvantumCloudClient
+from qvantum_client.exceptions import (
     AuthError as APIAuthError,
     RateLimitError as APIRateLimitError,
 )
+
 from .const import DOMAIN, FIRMWARE_KEYS
 from .coordinator import is_cloud
 

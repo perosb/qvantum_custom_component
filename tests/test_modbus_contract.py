@@ -2,21 +2,21 @@
 
 These assertions read Home Assistant's own lists (the fetch universe, the
 binary-sensor names, the writable metrics) and so cannot live in the library's
-suite under lib/tests/. The register-map and payload tests themselves are in
-lib/tests/test_modbus_device.py.
+suite of the qvantum-client package (perosb/qvantum-client). The register-map and
+payload tests themselves live in that repository's test_modbus_device.py.
 """
 
 from modbus_connection.mock import MockModbusConnection
-
-from custom_components.qvantum.client.modbus.device import (
+from qvantum_client.modbus.device import (
     QvantumModbusDevice,
     build_metrics_payload,
 )
-from custom_components.qvantum.client.modbus.maps import (
+from qvantum_client.modbus.maps import (
     MODBUS_INPUT_REGISTER_MAP,
     RELAY_BIT_MAP,
 )
-from custom_components.qvantum.client.modbus.model import QvantumInputs
+from qvantum_client.modbus.model import QvantumInputs
+
 from custom_components.qvantum.const import (
     BINARY_SENSOR_NAMES,
     DEFAULT_DISABLED_MODBUS_METRICS,
