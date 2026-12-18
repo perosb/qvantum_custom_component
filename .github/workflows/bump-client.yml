@@ -86,17 +86,14 @@ jobs:
           git add custom_components/qvantum/manifest.json requirements.txt requirements-test.txt
           git commit -m "$TITLE"
           git push --force origin "HEAD:refs/heads/$BRANCH"
-          pr_url=$(GH_TOKEN="$BUMP_TOKEN" gh pr create \
+          # Label on creation (with BUMP_TOKEN): the opened event then already
+          # carries docs-not-needed, so the single Test run passes the docs gate.
+          # A separate edit would start a second Test run whose older first run
+          # fails the gate and leaves a red check behind.
+          GH_TOKEN="$BUMP_TOKEN" gh pr create \
             --repo "$GITHUB_REPOSITORY" \
             --base main \
             --head "$BRANCH" \
             --title "$TITLE" \
-            --body-file "$BODY_FILE")
-          echo "opened $pr_url"
-          # Label in a separate step with BUMP_TOKEN so a scope/label hiccup
-          # never fails PR creation; the PAT's `labeled` event re-runs the docs
-          # job (GITHUB_TOKEN events do not trigger workflows).
-          if ! GH_TOKEN="$BUMP_TOKEN" gh pr edit "$pr_url" \
-              --repo "$GITHUB_REPOSITORY" --add-label docs-not-needed; then
-            echo "::warning::opened $pr_url but could not add docs-not-needed; label it manually (BUMP_TOKEN needs Issues read/write)"
-          fi
+            --body-file "$BODY_FILE" \
+            --label docs-not-needed
