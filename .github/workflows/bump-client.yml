@@ -73,9 +73,10 @@ jobs:
           TITLE: ${{ steps.plan.outputs.title }}
           BODY_FILE: ${{ runner.temp }}/pr_body.md
         run: |
-          if gh pr list --repo "$GITHUB_REPOSITORY" --state open \
-              --search "in:title bump qvantum-client to $VERSION" \
-              --json number --jq '.[0].number' | grep -q .; then
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title bump qvantum-client to $VERSION" \
+            --json number --jq 'length')
+          if [ "$existing" -gt 0 ]; then
             echo "an open PR for qvantum-client $VERSION already exists"
             exit 0
           fi
