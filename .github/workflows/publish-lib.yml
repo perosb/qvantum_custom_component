@@ -29,6 +29,7 @@ jobs:
       url: https://pypi.org/p/qvantum-client
     permissions:
       id-token: write # PyPI trusted publishing — no long-lived token
+      contents: read # a job-level block replaces the workflow-level one
     steps:
       - uses: actions/checkout@v6
         with:
