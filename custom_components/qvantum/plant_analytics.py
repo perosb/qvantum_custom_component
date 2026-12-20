@@ -145,6 +145,40 @@ def mean_while_running(
     return sum(values) / len(values)
 
 
+def compressor_unit_activity(
+    points: Sequence[tuple[int, float]],
+    *,
+    start_ts: float,
+    end_ts: float,
+) -> tuple[float | None, float | None]:
+    """Active hours and mean speed for one compressor unit inside the window.
+
+    ``points`` are hourly means of one unit's speed (rpm; QG QGM1/QGM2 inputs
+    128/143). An hour counts as active when its mean is above zero — the unit
+    ran at some point in that hour. Returns ``(hours, rpm_mean)``: the number
+    of active hourly buckets and the mean of those hourly means. ``(0.0,
+    None)`` when the window covers hours but the unit never ran; ``(None,
+    None)`` when no bucket falls in the window, because a series that does not
+    reach the window is not an idle unit.
+    """
+    covered = 0
+    active: list[float] = []
+    for ts, value in points:
+        if not (start_ts <= ts < end_ts):
+            continue
+        numeric = finite(value)
+        if numeric is None:
+            continue
+        covered += 1
+        if numeric > 0.0:
+            active.append(numeric)
+    if not covered:
+        return None, None
+    if not active:
+        return 0.0, None
+    return float(len(active)), sum(active) / len(active)
+
+
 def dhw_heat_meter_power_w(
     flow_l_min: object,
     hot_out_c: object,

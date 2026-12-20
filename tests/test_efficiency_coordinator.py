@@ -401,6 +401,7 @@ class TestComputeSnapshot:
             ec.BUILDING_KEYS,
             ec.CYCLING_KEYS,
             ec.OPERATING_KEYS,
+            ec.COMPRESSOR_UNIT_RPM_KEYS,
         ]
 
     def test_device_id_property(self):
@@ -908,6 +909,96 @@ class TestOperatingPoint:
         assert snapshot.compressor_power_avg is None
         assert snapshot.exhaust_fan_speed_avg is None
         assert snapshot.compressor_duty_cycle is None
+
+
+class TestCompressorUnitActivity:
+    """Per-unit compressor speeds over the SCOP window (two-unit QG, schema 30).
+
+    The legacy compressor-energy counter is one register pair and nothing says
+    whether it sums both units. These aggregates let the pool compare the two
+    units' activity against the counter.
+    """
+
+    @staticmethod
+    def _patch_resolve():
+        def fake_resolve(hass, device_id, keys):
+            if tuple(keys) != ec.COMPRESSOR_UNIT_RPM_KEYS:
+                return {}
+            return {
+                "ep10_compressor_rpm": "sensor.ep10",
+                "ep11_compressor_rpm": "sensor.ep11",
+            }
+
+        return patch.object(ec, "resolve_statistic_entity_ids", fake_resolve)
+
+    async def test_aggregates_each_unit_over_the_scop_window(self):
+        coordinator = make_coordinator()
+        now_ts = int(datetime.now(UTC).timestamp())
+        hours = 48
+
+        def rows(active_value):
+            return [
+                {
+                    "start": now_ts - (index + 1) * 3600,
+                    "mean": active_value if index < 12 else 0.0,
+                }
+                for index in range(hours)
+            ]
+
+        rows_by_entity = {
+            "sensor.ep10": rows(2400.0),
+            "sensor.ep11": rows(1200.0),
+        }
+        with (
+            self._patch_resolve(),
+            patch.object(
+                ec,
+                "async_statistics_during_period",
+                AsyncMock(return_value=rows_by_entity),
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.ep10_compressor_hours_30d == pytest.approx(12.0)
+        assert snapshot.ep10_compressor_rpm_mean_30d == pytest.approx(2400.0)
+        assert snapshot.ep11_compressor_hours_30d == pytest.approx(12.0)
+        assert snapshot.ep11_compressor_rpm_mean_30d == pytest.approx(1200.0)
+
+    async def test_a_series_without_window_hours_is_missing_not_idle(self):
+        coordinator = make_coordinator()
+        now_ts = int(datetime.now(UTC).timestamp())
+        old_ts = now_ts - 40 * 86400
+        rows = {
+            "sensor.ep10": [{"start": old_ts, "mean": 2400.0}],
+            "sensor.ep11": [{"start": old_ts, "mean": 2400.0}],
+        }
+        with (
+            self._patch_resolve(),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.ep10_compressor_hours_30d is None
+        assert snapshot.ep10_compressor_rpm_mean_30d is None
+        assert snapshot.ep11_compressor_hours_30d is None
+        assert snapshot.ep11_compressor_rpm_mean_30d is None
+
+    async def test_absent_block_exports_none(self):
+        coordinator = make_coordinator()
+        with (
+            patch.object(ec, "resolve_statistic_entity_ids", return_value={}),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value={})
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.ep10_compressor_hours_30d is None
+        assert snapshot.ep10_compressor_rpm_mean_30d is None
+        assert snapshot.ep11_compressor_hours_30d is None
+        assert snapshot.ep11_compressor_rpm_mean_30d is None
 
 
 class TestDhwHeatMeter:

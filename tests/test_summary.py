@@ -408,6 +408,32 @@ def test_the_fitted_block_carries_the_coverage_behind_its_windows() -> None:
     assert fitted_summary(None)["scop_coverage_days"] is None
 
 
+def test_the_fitted_block_carries_the_per_unit_compressor_activity() -> None:
+    """Two-unit QG only: the 30-day aggregates travel beside the SCOP figures.
+
+    They exist to answer whether the legacy `compressorenergy` counter sees one
+    unit or both. The default fixture row is a QE (no optional block), so its
+    four fields are `null`; these values are asserted here instead of being
+    filled into a row shape no QE installation can produce.
+    """
+    snapshot = SimpleNamespace(
+        ep10_compressor_hours_30d=312.0,
+        ep10_compressor_rpm_mean_30d=2150.0,
+        ep11_compressor_hours_30d=301.5,
+        ep11_compressor_rpm_mean_30d=2080.0,
+    )
+    fitted = fitted_summary(snapshot)
+
+    assert fitted["ep10_compressor_hours_30d"] == 312.0
+    assert fitted["ep10_compressor_rpm_mean_30d"] == 2150.0
+    assert fitted["ep11_compressor_hours_30d"] == 301.5
+    assert fitted["ep11_compressor_rpm_mean_30d"] == 2080.0
+    qe = build()["fitted"]
+    assert qe["ep10_compressor_hours_30d"] is None
+    assert qe["ep10_compressor_rpm_mean_30d"] is None
+    assert fitted_summary(None)["ep11_compressor_hours_30d"] is None
+
+
 def test_the_fitted_block_carries_the_counters_behind_the_scop() -> None:
     """A ratio is auditable only beside the deltas it divides.
 
