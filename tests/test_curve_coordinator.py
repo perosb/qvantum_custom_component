@@ -6480,6 +6480,193 @@ async def test_ready_issue_is_not_raised_without_modbus_writes() -> None:
     create_issue.assert_not_called()
 
 
+def _wind_snapshot(**overrides):
+    values = dict(
+        wind_relative_per_ms=0.019,
+        wind_evidence="winter",
+        daily_model=SimpleNamespace(wind_cold_hours=331, wind_evidence_days=25),
+    )
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+async def test_wind_issue_waits_a_day_and_respects_a_decline() -> None:
+    """The wind invitation is asked once, after a day, and never by itself."""
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    coordinator._mode = "active"
+    snapshot = _wind_snapshot()
+    start = 1_000_000.0
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ):
+        coordinator._async_sync_wind_issue(snapshot, start)
+        create_issue.assert_not_called()
+        coordinator._async_sync_wind_issue(snapshot, start + 12 * 3600)
+        create_issue.assert_not_called()
+
+        coordinator._async_sync_wind_issue(snapshot, start + 25 * 3600)
+        create_issue.assert_called_once()
+        assert create_issue.call_args.args[2] == "curve_wind_entry"
+        kwargs = create_issue.call_args.kwargs
+        assert kwargs["translation_key"] == "curve_wind"
+        assert kwargs["is_fixable"] is True
+        assert kwargs["learn_more_url"].endswith("README.md#adaptive-heating-curve")
+
+        coordinator.async_decline_wind_issue()
+        create_issue.reset_mock()
+        coordinator._async_sync_wind_issue(snapshot, start + 48 * 3600)
+        create_issue.assert_not_called()
+
+
+async def test_wind_issue_needs_an_active_writable_curve_with_wind_off() -> None:
+    """A term toggled in shadow changes nothing, and wind on needs no question."""
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    snapshot = _wind_snapshot()
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ) as delete_issue:
+        coordinator._mode = "shadow"
+        coordinator._async_sync_wind_issue(snapshot, 1_000_000.0)
+        coordinator._async_sync_wind_issue(snapshot, 1_000_000.0 + 48 * 3600)
+        create_issue.assert_not_called()
+        assert any(
+            call.args[2] == "curve_wind_entry" for call in delete_issue.call_args_list
+        )
+
+        coordinator._mode = "active"
+        coordinator._main.client.writable = False
+        coordinator._async_sync_wind_issue(snapshot, 2_000_000.0)
+        coordinator._async_sync_wind_issue(snapshot, 2_000_000.0 + 48 * 3600)
+        create_issue.assert_not_called()
+
+        coordinator._main.client.writable = True
+        coordinator._terms["wind"] = True
+        coordinator._async_sync_wind_issue(snapshot, 3_000_000.0)
+        coordinator._async_sync_wind_issue(snapshot, 3_000_000.0 + 48 * 3600)
+        create_issue.assert_not_called()
+
+        coordinator._terms["wind"] = False
+        coordinator._async_sync_wind_issue(snapshot, 4_000_000.0)
+        coordinator._async_sync_wind_issue(snapshot, 4_000_000.0 + 25 * 3600)
+        create_issue.assert_called_once()
+
+
+async def test_wind_decline_survives_curve_off_and_resets_on_evidence_lapse() -> None:
+    """Only the wind evidence lapsing re-opens the question.
+
+    Switching the curve off and on again does not change the wind evidence and
+    must not re-ask a user who already declined.
+    """
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    coordinator._mode = "active"
+    snapshot = _wind_snapshot()
+    start = 1_000_000.0
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ):
+        coordinator._async_sync_wind_issue(snapshot, start)
+        coordinator._async_sync_wind_issue(snapshot, start + 25 * 3600)
+        create_issue.assert_called_once()
+        create_issue.reset_mock()
+        coordinator.async_decline_wind_issue()
+
+        coordinator._mode = "shadow"
+        coordinator._async_sync_wind_issue(snapshot, start + 100 * 3600)
+        coordinator._mode = "active"
+        coordinator._async_sync_wind_issue(snapshot, start + 125 * 3600)
+        create_issue.assert_not_called()
+        assert coordinator._wind_issue_declined is True
+
+        coordinator._async_sync_wind_issue(
+            _wind_snapshot(wind_relative_per_ms=None), start + 150 * 3600
+        )
+        assert coordinator._wind_issue_declined is False
+
+        coordinator._async_sync_wind_issue(snapshot, start + 200 * 3600)
+        create_issue.assert_not_called()
+        coordinator._async_sync_wind_issue(snapshot, start + 225 * 3600)
+        create_issue.assert_called_once()
+
+
+async def test_wind_issue_streak_survives_a_restart() -> None:
+    """The wind streak stamp and decline persist like the ready ones."""
+
+    class SavingStore(FakeStore):
+        def async_delay_save(self, func, delay):
+            self.saved = func()
+            self.delay_seconds = delay
+
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    coordinator._mode = "active"
+    snapshot = _wind_snapshot()
+    start = 1_000_000.0
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ):
+        coordinator._async_sync_wind_issue(snapshot, start)
+        payload = coordinator._state_payload()
+        assert payload["wind_since_ts"] == start
+        assert payload["wind_issue_declined"] is False
+
+        restored, _ = make_writable_coordinator(
+            settings={"curve_type_heating": 1}, live_curve_type=1
+        )
+        restored._mode = "active"
+        restored_store = SavingStore(data=payload)
+        restored._store = restored_store
+        await restored.async_restore()
+        assert restored._wind_since_ts == start
+        assert restored._wind_issue_declined is False
+
+        restored._async_sync_wind_issue(snapshot, start + 25 * 3600)
+        create_issue.assert_called_once()
+        create_issue.reset_mock()
+
+        restored.async_decline_wind_issue()
+        assert restored_store.delay_seconds == 0
+        saved = restored_store.saved
+        assert saved["wind_since_ts"] == start
+        assert saved["wind_issue_declined"] is True
+
+        again, _ = make_writable_coordinator(
+            settings={"curve_type_heating": 1}, live_curve_type=1
+        )
+        again._mode = "active"
+        again._store = FakeStore(data=saved)
+        await again.async_restore()
+        assert again._wind_issue_declined is True
+        again._async_sync_wind_issue(snapshot, start + 48 * 3600)
+        create_issue.assert_not_called()
+
+
+async def test_wind_streak_restore_tolerates_absent_null_and_garbage() -> None:
+    """The shared stamp rule applies to the wind streak as well."""
+    for data, expected in (
+        ({}, 555.0),
+        ({"wind_since_ts": None}, None),
+        ({"wind_since_ts": 123.5}, 123.5),
+        ({"wind_since_ts": True}, 555.0),
+        ({"wind_since_ts": "soon"}, 555.0),
+        ({"wind_since_ts": 10**400}, 555.0),
+    ):
+        coordinator = make_coordinator(store=FakeStore(data=data))
+        coordinator._wind_since_ts = 555.0
+        await coordinator.async_restore()
+        assert coordinator._wind_since_ts == expected, data
+
+
 async def test_revert_logs_why_it_happened(caplog) -> None:
     """A reversion that writes Auto must say why: it looks like an app write."""
     coordinator, _client = make_writable_coordinator()
@@ -6981,6 +7168,8 @@ def test_every_persisted_curve_field_reaches_the_dump() -> None:
         # The ready streak's stamp: persisted with the decline it belongs to,
         # dumped with the other dated fields.
         "ready_since_ts": "timestamps",
+        # The wind invitation's streak stamp, beside the ready one.
+        "wind_since_ts": "timestamps",
         # The fitted slope's date: the age rides beside the slope, the epoch
         # lands in the timestamps block like every other dated field.
         "room_gain_fitted_measured_at": "timestamps",

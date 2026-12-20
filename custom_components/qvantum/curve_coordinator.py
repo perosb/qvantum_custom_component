@@ -91,7 +91,7 @@ from .open_meteo import (
     fetch_forecast,
     fetch_weather_history,
 )
-from .repairs import CURVE_READY_PREFIX
+from .repairs import CURVE_READY_PREFIX, CURVE_WIND_PREFIX
 from .solar_gain import (
     MIN_SAMPLE_Q_W,
     SolarDailyModel,
@@ -138,6 +138,11 @@ TRIM_REFRESH_HOURS = 24.0
 #: fail the next; a day of agreement is the cheapest hysteresis that still
 #: answers within a heating season.
 READY_ISSUE_MIN_HOURS = 24.0
+#: How long a usable wind coefficient must hold while the curve is active before
+#: the integration asks whether to switch the wind term on. The day-block model
+#: is refit daily, so a day of agreement means it survived a refresh rather than
+#: asking on one window.
+WIND_ISSUE_MIN_HOURS = 24.0
 #: Dead band for the room-error verdict. Below it the reading says nothing:
 #: the indoor sensors resolve ~0.1 K and the pump's own room term moves the
 #: supply by a fraction of a kelvin.
@@ -493,6 +498,29 @@ def _restored_number(value: Any, low: float, high: float) -> float | None:
     if not math.isfinite(numeric):
         return None
     return max(low, min(high, numeric))
+
+
+def _restored_stamp(
+    data: Mapping[str, Any], key: str, current: float | None
+) -> float | None:
+    """Restore a persisted streak stamp: absent ≠ null ≠ garbage.
+
+    Absent leaves the current value untouched; an explicit null clears it; a
+    finite number restores it. Anything else is store garbage and is ignored —
+    in particular bool, which ``isinstance(..., int)`` would otherwise read as
+    the 1970 epoch and make the issue fire immediately, and a huge hand-edited
+    int (10**400) whose ``float()`` raises OverflowError and would fail the
+    whole restore. Shared by every issue streak so the rules cannot drift.
+    """
+    if key not in data:
+        return current
+    raw = data.get(key)
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return current
+    stamp = finite(raw)
+    return stamp if stamp is not None else current
 
 
 def signal_blocker(
@@ -1084,6 +1112,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: once per streak: a decline is remembered until readiness lapses.
         self._ready_since_ts: float | None = None
         self._ready_issue_declined = False
+        #: When a usable wind coefficient was first seen while the curve is
+        #: active, and whether the user already answered the invitation to
+        #: switch the wind term on. The decline is remembered until the
+        #: evidence lapses; switching the curve off does not re-ask.
+        self._wind_since_ts: float | None = None
+        self._wind_issue_declined = False
         self._trim_evidence: dict[str, int] = {}
         #: Knots ``trim_extrapolated_points`` says no trim can reach, with the
         #: moment they were read. Read-only diagnostics, so the stamp is
@@ -1245,6 +1279,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         entry_id = getattr(getattr(self, "config_entry", None), "entry_id", None)
         return f"{CURVE_READY_PREFIX}{entry_id or 'entry'}"
 
+    def _wind_issue_id(self) -> str:
+        """Repair issue asking whether to switch on an identified wind term."""
+        entry_id = getattr(getattr(self, "config_entry", None), "entry_id", None)
+        return f"{CURVE_WIND_PREFIX}{entry_id or 'entry'}"
+
     def _async_sync_ready_issue(self, snapshot: Any, now_ts: float) -> None:
         """Ask once, and only after readiness has held for a day.
 
@@ -1293,24 +1332,81 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             ),
         )
 
-    def async_decline_ready_issue(self) -> None:
-        """Remember a "not now" so the question is not repeated for this streak."""
+    def _async_delete_curve_issue(self, issue_id: str) -> None:
+        """Delete an answered curve issue and persist the answer immediately.
+
+        Saving at delay 0 rather than at the next periodic flush means a
+        restart right after the answer cannot lose the decline and ask again.
+        Tolerate a harness store without the method (or no store at all).
+        """
         from homeassistant.helpers import issue_registry as ir
 
-        self._ready_issue_declined = True
-        ir.async_delete_issue(self.hass, DOMAIN, self._ready_issue_id())
-        # Save now, not at the next periodic flush: the decline and the
-        # streak stamp beside it are the whole point of the memory, and a
-        # restart inside the delay window would ask again. Tolerate a
-        # harness store without the method (or no store at all).
+        ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         store = getattr(self, "_store", None)
-        if store is not None:
-            try:
-                store.async_delay_save(self._state_payload, 0)
-            except Exception:
-                _LOGGER.debug(
-                    "Failed to persist the ready-issue decline", exc_info=True
-                )
+        if store is None:
+            return
+        try:
+            store.async_delay_save(self._state_payload, 0)
+        except Exception:
+            _LOGGER.debug("Failed to persist the curve issue answer", exc_info=True)
+
+    def async_decline_ready_issue(self) -> None:
+        """Remember a "not now" so the question is not repeated for this streak."""
+        self._ready_issue_declined = True
+        self._async_delete_curve_issue(self._ready_issue_id())
+
+    def async_decline_wind_issue(self) -> None:
+        """Remember a "not now" until the wind evidence lapses."""
+        self._wind_issue_declined = True
+        self._async_delete_curve_issue(self._wind_issue_id())
+
+    def _async_sync_wind_issue(self, snapshot: Any, now_ts: float) -> None:
+        """Ask once to switch on the wind term when it becomes identifiable.
+
+        The term is a heuristic, off by default, and the switch stays the
+        user's. What the integration knows is when this house's history holds
+        a usable wind coefficient (the applied relative pair — a coupled fit
+        or a stable winter pair blended with the fleet prior) while the curve
+        is active and writing: the state in which turning it on actually
+        changes what is written. A day of agreement is the same hysteresis the
+        activation invitation uses, and a decline is forgotten only when the
+        evidence lapses — switching the curve off or losing write access is
+        not the evidence changing.
+        """
+        from homeassistant.helpers import issue_registry as ir
+
+        identifiable = getattr(snapshot, "wind_relative_per_ms", None) is not None
+        if not identifiable:
+            # The evidence itself lapsed: a later renewal is a new question.
+            self._wind_issue_declined = False
+        eligible = (
+            bool(getattr(self, "active", False))
+            and bool(getattr(self, "writable", False))
+            and not bool((getattr(self, "_terms", None) or {}).get("wind", False))
+            and identifiable
+        )
+        if not eligible:
+            self._wind_since_ts = None
+            ir.async_delete_issue(self.hass, DOMAIN, self._wind_issue_id())
+            return
+        if not isinstance(getattr(self, "_wind_since_ts", None), (int, float)):
+            self._wind_since_ts = now_ts
+        if getattr(self, "_wind_issue_declined", False):
+            return
+        if now_ts - self._wind_since_ts < WIND_ISSUE_MIN_HOURS * 3600.0:
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._wind_issue_id(),
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="curve_wind",
+            learn_more_url=(
+                "https://github.com/perosb/qvantum_custom_component/blob/main/"
+                "README.md#adaptive-heating-curve"
+            ),
+        )
 
     def _async_raise_left_user_defined(self) -> None:
         """Tell the user the pump left User defined; we cannot reassert it.
@@ -1446,6 +1542,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             # resets the day-long hysteresis even though the decline itself
             # was persisted, and a renewed streak could ask again.
             "ready_since_ts": getattr(self, "_ready_since_ts", None),
+            "wind_issue_declined": bool(
+                getattr(self, "_wind_issue_declined", False)
+            ),
+            "wind_since_ts": getattr(self, "_wind_since_ts", None),
             "trim_evidence": dict(self._trim_evidence),
             "trim_span_low_c": (
                 None
@@ -1737,24 +1837,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 if key in CURVE_KEYS and clamped is not None:
                     self._trims[key] = clamped
         self._ready_issue_declined = bool(data.get("ready_issue_declined", False))
-        if "ready_since_ts" in data:
-            # Absent (a state written before the stamp was persisted) leaves
-            # the streak untouched; an explicit null clears it; a finite
-            # number restores it. Anything else is store garbage and is
-            # ignored — in particular bool, which ``isinstance(..., int)``
-            # would otherwise read as the 1970 epoch and ask immediately.
-            ready_since = data.get("ready_since_ts")
-            if ready_since is None:
-                self._ready_since_ts = None
-            elif isinstance(ready_since, (int, float)) and not isinstance(
-                ready_since, bool
-            ):
-                # ``finite`` rather than ``float()`` + ``isfinite``: a huge
-                # hand-edited int (10**400) raises OverflowError in float()
-                # and would fail the whole restore — and with it setup.
-                stamp = finite(ready_since)
-                if stamp is not None:
-                    self._ready_since_ts = stamp
+        self._ready_since_ts = _restored_stamp(
+            data, "ready_since_ts", getattr(self, "_ready_since_ts", None)
+        )
+        self._wind_issue_declined = bool(data.get("wind_issue_declined", False))
+        self._wind_since_ts = _restored_stamp(
+            data, "wind_since_ts", getattr(self, "_wind_since_ts", None)
+        )
         cap_since = data.get("trim_cap_since")
         if isinstance(cap_since, dict):
             if not isinstance(getattr(self, "_trim_cap_since", None), dict):
@@ -4609,4 +4698,5 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             wind_evidence=None if result is None else result.wind_evidence,
         )
         self._async_sync_ready_issue(snapshot, now_ts)
+        self._async_sync_wind_issue(snapshot, now_ts)
         return snapshot

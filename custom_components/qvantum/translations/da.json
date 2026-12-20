@@ -1140,6 +1140,32 @@
           "not_loaded": "Qvantum-integrationen er ikke indlæst."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Vindterm identificeret — slå den til?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Vindterm identificeret — slå den til?",
+            "description": "Den adaptive kurve er aktiv, og husets historik rummer nu en brugbar vindkoefficient: {wind} % af varmetabet pr. m/s vind, fra {hours} kolde, blæsende timer over {days} dage.\n\nVindtermen er slået fra som standard, fordi den er en heuristik: den hæver fremløbet, når prognosen er blæsende, og sænker det aldrig. Senere kan du slå den til eller fra i integrationens indstillinger eller med servicen set_curve_terms.",
+            "menu_options": {
+              "enable": "Slå vindtermen til",
+              "decline": "Ikke nu"
+            }
+          },
+          "enable": {
+            "title": "Vindterm til",
+            "description": "Vindtermen bidrager nu til kurven, når prognosen indeholder vind."
+          },
+          "decline": {
+            "title": "Ikke nu",
+            "description": "Spørgsmålet stilles ikke igen, før vindbeviset svinder og vender tilbage."
+          }
+        },
+        "abort": {
+          "not_loaded": "Qvantum-integrationen er ikke indlæst."
+        }
+      }
     }
   }
 }

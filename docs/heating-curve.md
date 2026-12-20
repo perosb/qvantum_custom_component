@@ -956,6 +956,23 @@ what it is, how it learns, what it writes and what it does not touch — because
 the feature is the integration's own and the explanation has to be ours. The
 on/off instructions are in the issue text itself.
 
+**The wind term gets a smaller version of the same invitation.** While the
+curve is active and writing, a usable wind coefficient — the applied relative
+pair, i.e. a coupled fit or a stable winter pair blended with the fleet prior,
+the same `wind_identifiable` state the card reads — opens a fixable repair
+issue asking whether to switch the optional wind term on, after it has held
+for a day (`WIND_ISSUE_MIN_HOURS`). The flow carries the numbers behind it
+(the applied relative coefficient in %/ms and the cold, windy hours and days)
+and offers *turn on* (the same `async_set_terms(wind=True)` the options box and
+the service make) or *not now*. The term stays off by default and the switch
+stays the user's; in shadow nothing is asked, because a term toggled there
+changes no write. A decline is remembered until the wind evidence lapses —
+switching the curve off or losing write access does not re-ask — and both the
+streak stamp and the decline persist (`curve.timestamps.wind_since_ts`,
+`curve.wind_issue_declined`, the latter in the diagnostics only: the summary
+export keeps its schema, because the invitation is policy rather than a curve
+measurement).
+
 `ready` becomes true when the **learned
 baseline** — not the adjusted shadow — reproduces the pump over at least three
 full local days: a median absolute deviation ≤ 1.5 °C and a 95th percentile
@@ -1367,7 +1384,9 @@ gates, so a refused window carries them too — which is the only kind of window
 that exists right now.
 
 The **wind term** is optional and off by default
-(`qvantum.set_curve_terms: wind: true`), like the other optional terms. When
+(`qvantum.set_curve_terms: wind: true`), like the other optional terms. While
+the curve is active and a usable coefficient exists, the integration asks once
+through a repair issue (above); it never switches the term on itself. When
 enabled, it adds
 
 ```
@@ -1609,7 +1628,9 @@ comparing the two is a category error), `forecast_wind_ms`/`forecast_wind_availa
 failed run and why), `timestamps.room_gain_factor_since_ts` (the floor a factor change set),
 `indoor_cap_armed` / `indoor_margin_c` (with its two inputs and the band
 `indoor_cap_floor_c` / `indoor_cap_ceiling_c`), `bt2_detected`, `pump_room_c`/`pump_room_source`,
-`terms` (which optional terms are on), `cop_reference`/`cop_samples` (the COP
+`terms` (which optional terms are on), `wind_issue_declined` and
+`timestamps.wind_since_ts` (the wind-term invitation's answer and streak
+stamp), `cop_reference`/`cop_samples` (the COP
 feedback's learned reference and the evidence behind each bucket) and the readiness
 gates and the whole model, where `model_daily` holds both the three-column fit
 and the four-column one (`a_w_per_k_4col`, `b_m2_4col`) beside the wind column.

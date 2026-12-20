@@ -297,6 +297,84 @@ async def test_curve_ready_flow_aborts_when_the_entry_is_gone():
 
 
 @pytest.mark.asyncio
+async def test_curve_wind_flow_offers_enable_with_the_numbers():
+    """The wind invitation carries the coefficient and the evidence behind it."""
+    daily = SimpleNamespace(wind_cold_hours=331, wind_evidence_days=25)
+    curve = MagicMock()
+    curve.data = SimpleNamespace(wind_relative_per_ms=0.0206, daily_model=daily)
+    entry = SimpleNamespace(
+        entry_id="entry",
+        runtime_data=SimpleNamespace(curve_coordinator=curve),
+    )
+    hass = MagicMock()
+    hass.config_entries.async_entries.return_value = [entry]
+
+    flow = await async_create_fix_flow(hass, "curve_wind_entry", None)
+    assert isinstance(flow, qvantum_repairs.CurveWindFlow)
+    flow.hass = hass
+
+    menu = await flow.async_step_init()
+
+    assert menu["type"] == "menu"
+    assert menu["menu_options"] == ["enable", "decline"]
+    assert menu["description_placeholders"] == {
+        "wind": "2.06",
+        "hours": "331",
+        "days": "25",
+    }
+
+
+@pytest.mark.asyncio
+async def test_curve_wind_flow_enables_through_the_coordinator():
+    curve = MagicMock()
+    curve.async_set_terms = AsyncMock()
+    entry = SimpleNamespace(
+        entry_id="entry",
+        runtime_data=SimpleNamespace(curve_coordinator=curve),
+    )
+    hass = MagicMock()
+    hass.config_entries.async_entries.return_value = [entry]
+    flow = qvantum_repairs.CurveWindFlow("entry")
+    flow.hass = hass
+
+    result = await flow.async_step_enable()
+
+    curve.async_set_terms.assert_awaited_once_with(wind=True)
+    assert result["type"] == "create_entry"
+
+
+@pytest.mark.asyncio
+async def test_curve_wind_flow_remembers_a_decline():
+    curve = MagicMock()
+    entry = SimpleNamespace(
+        entry_id="entry",
+        runtime_data=SimpleNamespace(curve_coordinator=curve),
+    )
+    hass = MagicMock()
+    hass.config_entries.async_entries.return_value = [entry]
+    flow = qvantum_repairs.CurveWindFlow("entry")
+    flow.hass = hass
+
+    result = await flow.async_step_decline()
+
+    curve.async_decline_wind_issue.assert_called_once()
+    assert result["type"] == "create_entry"
+
+
+@pytest.mark.asyncio
+async def test_curve_wind_flow_aborts_when_the_entry_is_gone():
+    hass = MagicMock()
+    hass.config_entries.async_entries.return_value = []
+    flow = qvantum_repairs.CurveWindFlow("entry")
+    flow.hass = hass
+
+    result = await flow.async_step_enable()
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "not_loaded"
+
+
+@pytest.mark.asyncio
 async def test_unknown_issue_is_rejected():
     with pytest.raises(ValueError):
         await async_create_fix_flow(MagicMock(), "not_ours", None)

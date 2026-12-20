@@ -1140,6 +1140,32 @@
           "not_loaded": "La integración de Qvantum no está cargada."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Término de viento identificado — ¿activarlo?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Término de viento identificado — ¿activarlo?",
+            "description": "La curva adaptativa está activa y el historial de esta casa ya contiene un coeficiente de viento utilizable: {wind} % de la pérdida de calor por m/s de viento, a partir de {hours} horas frías y ventosas repartidas en {days} días.\n\nEl término de viento está desactivado de forma predeterminada porque es una heurística: aumenta la impulsión cuando el pronóstico trae viento y nunca la reduce. Más tarde puedes activarlo o desactivarlo en los ajustes de la integración o con el servicio set_curve_terms.",
+            "menu_options": {
+              "enable": "Activar el término de viento",
+              "decline": "Ahora no"
+            }
+          },
+          "enable": {
+            "title": "Término de viento activado",
+            "description": "El término de viento ya contribuye a la curva cuando el pronóstico trae viento."
+          },
+          "decline": {
+            "title": "Ahora no",
+            "description": "No se volverá a preguntar hasta que la evidencia de viento desaparezca y vuelva."
+          }
+        },
+        "abort": {
+          "not_loaded": "La integración de Qvantum no está cargada."
+        }
+      }
     }
   }
 }

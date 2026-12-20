@@ -1140,6 +1140,32 @@
           "not_loaded": "Die Qvantum-Integration ist nicht geladen."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Windterm erkannt — einschalten?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Windterm erkannt — einschalten?",
+            "description": "Die adaptive Kurve ist aktiv, und die Historie dieses Hauses enthält jetzt einen nutzbaren Windkoeffizienten: {wind} % des Wärmeverlusts pro m/s Wind, aus {hours} kalten, windigen Stunden über {days} Tage.\n\nDer Windterm ist standardmäßig aus, weil er eine Heuristik ist: Er hebt den Vorlauf bei windiger Vorhersage an und senkt ihn nie. Später kannst du ihn in den Einstellungen der Integration oder mit dem Dienst set_curve_terms ein- oder ausschalten.",
+            "menu_options": {
+              "enable": "Windterm einschalten",
+              "decline": "Nicht jetzt"
+            }
+          },
+          "enable": {
+            "title": "Windterm ein",
+            "description": "Der Windterm trägt jetzt zur Kurve bei, wenn die Vorhersage Wind enthält."
+          },
+          "decline": {
+            "title": "Nicht jetzt",
+            "description": "Die Frage wird nicht wieder gestellt, bis der Windnachweis schwindet und zurückkehrt."
+          }
+        },
+        "abort": {
+          "not_loaded": "Die Qvantum-Integration ist nicht geladen."
+        }
+      }
     }
   }
 }
