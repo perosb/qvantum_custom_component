@@ -1140,6 +1140,32 @@
           "not_loaded": "A Qvantum integráció nincs betöltve."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Széltag azonosítva — bekapcsolod?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Széltag azonosítva — bekapcsolod?",
+            "description": "Az adaptív görbe aktív, és a ház előzményei most már használható szélegyütthatót tartalmaznak: a hőveszteség {wind} %-a m/s szélre, {hours} hideg, szeles órából {days} nap alatt.\n\nA széltag alapértelmezés szerint ki van kapcsolva, mert heurisztika: növeli az előremenőt, ha az előrejelzés szeles, és soha nem csökkenti. Később be- vagy kikapcsolhatod az integráció beállításaiban vagy a set_curve_terms szolgáltatással.",
+            "menu_options": {
+              "enable": "Széltag bekapcsolása",
+              "decline": "Most nem"
+            }
+          },
+          "enable": {
+            "title": "Széltag bekapcsolva",
+            "description": "A széltag mostantól hozzájárul a görbéhez, ha az előrejelzés szelet tartalmaz."
+          },
+          "decline": {
+            "title": "Most nem",
+            "description": "A kérdés nem ismétlődik, amíg a szélbizonyíték el nem tűnik és vissza nem tér."
+          }
+        },
+        "abort": {
+          "not_loaded": "A Qvantum integráció nincs betöltve."
+        }
+      }
     }
   }
 }

@@ -77,6 +77,7 @@ _CURVE_TIMESTAMP_FIELDS = (
     "_trim_residual_ts",
     "_room_integral_ts",
     "_ready_since_ts",
+    "_wind_since_ts",
 )
 
 
@@ -993,6 +994,12 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # held long enough to ask".
         "ready_issue_declined": bool(
             getattr(coordinator, "_ready_issue_declined", False)
+        ),
+        # Whether the user answered "not now" to the wind-term invitation. A
+        # report cannot otherwise tell "they declined" from "no usable wind
+        # coefficient existed to ask about".
+        "wind_issue_declined": bool(
+            getattr(coordinator, "_wind_issue_declined", False)
         ),
         "trim_cap_since": {
             key: stamp

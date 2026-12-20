@@ -1140,6 +1140,32 @@
           "not_loaded": "L'intégration Qvantum n'est pas chargée."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Terme vent identifié — l'activer ?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Terme vent identifié — l'activer ?",
+            "description": "La courbe adaptative est active et l'historique de cette maison contient désormais un coefficient de vent exploitable : {wind} % des pertes de chaleur par m/s de vent, à partir de {hours} heures froides et ventées sur {days} jours.\n\nLe terme vent est désactivé par défaut car c'est une heuristique : il augmente le départ lorsque la prévision annonce du vent et ne le diminue jamais. Vous pourrez l'activer ou le désactiver plus tard dans les réglages de l'intégration ou avec le service set_curve_terms.",
+            "menu_options": {
+              "enable": "Activer le terme vent",
+              "decline": "Pas maintenant"
+            }
+          },
+          "enable": {
+            "title": "Terme vent activé",
+            "description": "Le terme vent contribue désormais à la courbe lorsque la prévision contient du vent."
+          },
+          "decline": {
+            "title": "Pas maintenant",
+            "description": "La question ne sera pas reposée tant que la preuve de vent ne disparaît pas et ne revient pas."
+          }
+        },
+        "abort": {
+          "not_loaded": "L'intégration Qvantum n'est pas chargée."
+        }
+      }
     }
   }
 }

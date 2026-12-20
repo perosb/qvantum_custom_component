@@ -1140,6 +1140,32 @@
           "not_loaded": "De Qvantum-integratie is niet geladen."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Windterm geïdentificeerd — inschakelen?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Windterm geïdentificeerd — inschakelen?",
+            "description": "De adaptieve curve is actief en de geschiedenis van dit huis bevat nu een bruikbare windcoëfficiënt: {wind} % van het warmteverlies per m/s wind, uit {hours} koude, winderige uren over {days} dagen.\n\nDe windterm staat standaard uit omdat hij een heuristiek is: hij verhoogt de aanvoer bij winderige verwachting en verlaagt die nooit. Later kun je hem in- of uitschakelen in de instellingen van de integratie of met de service set_curve_terms.",
+            "menu_options": {
+              "enable": "Windterm inschakelen",
+              "decline": "Niet nu"
+            }
+          },
+          "enable": {
+            "title": "Windterm aan",
+            "description": "De windterm draagt nu bij aan de curve wanneer de verwachting wind bevat."
+          },
+          "decline": {
+            "title": "Niet nu",
+            "description": "De vraag wordt niet opnieuw gesteld totdat het windbewijs wegvalt en terugkeert."
+          }
+        },
+        "abort": {
+          "not_loaded": "De Qvantum-integratie is niet geladen."
+        }
+      }
     }
   }
 }

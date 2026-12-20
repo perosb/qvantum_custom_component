@@ -988,7 +988,12 @@ The rules that must not drift:
   a decline is remembered (`ready_issue_declined`, persisted) until readiness
   lapses, and the issue is only raised when the curve's transport can write
   (`curve.writable`), because without it the switch is unavailable. The text says whose feature it is: the
-  integration's, not Qvantum's.
+  integration's, not Qvantum's. The optional wind term gets its own invitation
+  (`curve_wind`, persisted `wind_issue_declined` / `wind_since_ts`): asked only
+  while the curve is active and writing and a usable coefficient exists
+  (`wind_identifiable`), after a day, with a decline remembered until the
+  evidence lapses — it never switches the term on itself, and the default
+  stays off.
 - When the pump stops following our table (the app or a cloud profile moved the
   curve type) the coordinator drops to shadow, clears the trims and opens
   `curve_left_user_defined` — and deliberately does **not** write Auto back: that

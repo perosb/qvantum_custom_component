@@ -1140,6 +1140,32 @@
           "not_loaded": "The Qvantum integration is not loaded."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Wind term identified — turn it on?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Wind term identified — turn it on?",
+            "description": "The adaptive curve is active, and this house's history now holds a usable wind coefficient: {wind} % of the heat loss per m/s of wind, from {hours} cold, windy hours over {days} days.\n\nThe wind term is off by default because it is a heuristic: it raises the supply while the forecast is windy and never lowers it. Later you can turn it on or off in the integration's settings or with the set_curve_terms service.",
+            "menu_options": {
+              "enable": "Turn on the wind term",
+              "decline": "Not now"
+            }
+          },
+          "enable": {
+            "title": "Wind term on",
+            "description": "The wind term now contributes to the curve when the forecast carries wind."
+          },
+          "decline": {
+            "title": "Not now",
+            "description": "The question is not asked again until the wind evidence lapses and returns."
+          }
+        },
+        "abort": {
+          "not_loaded": "The Qvantum integration is not loaded."
+        }
+      }
     }
   }
 }

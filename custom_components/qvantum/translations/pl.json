@@ -1140,6 +1140,32 @@
           "not_loaded": "Integracja Qvantum nie jest załadowana."
         }
       }
+    },
+    "curve_wind": {
+      "title": "Człon wiatrowy zidentyfikowany — włączyć go?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Człon wiatrowy zidentyfikowany — włączyć go?",
+            "description": "Krzywa adaptacyjna jest aktywna, a historia tego domu zawiera teraz użyteczny współczynnik wiatru: {wind} % strat ciepła na m/s wiatru, z {hours} zimnych i wietrznych godzin w ciągu {days} dni.\n\nCzłon wiatrowy jest domyślnie wyłączony, ponieważ jest heurystyką: podnosi zasilanie przy wietrznej prognozie i nigdy go nie obniża. Później możesz go włączyć lub wyłączyć w ustawieniach integracji lub usługą set_curve_terms.",
+            "menu_options": {
+              "enable": "Włącz człon wiatrowy",
+              "decline": "Nie teraz"
+            }
+          },
+          "enable": {
+            "title": "Człon wiatrowy włączony",
+            "description": "Człon wiatrowy wpływa teraz na krzywą, gdy prognoza zawiera wiatr."
+          },
+          "decline": {
+            "title": "Nie teraz",
+            "description": "Pytanie nie pojawi się ponownie, dopóki dowód wiatru nie zniknie i nie wróci."
+          }
+        },
+        "abort": {
+          "not_loaded": "Integracja Qvantum nie jest załadowana."
+        }
+      }
     }
   }
 }
