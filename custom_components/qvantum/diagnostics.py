@@ -388,6 +388,11 @@ _EFFICIENCY_FIELDS = (
     "defrosts_24h",
     "compressor_run_hours_24h",
     "compressor_duty_cycle",
+    # Per-compressor-unit activity (v30): two-unit QG only.
+    "ep10_compressor_hours_30d",
+    "ep10_compressor_rpm_mean_30d",
+    "ep11_compressor_hours_30d",
+    "ep11_compressor_rpm_mean_30d",
     "efficiency_health_grade",
     "efficiency_health_score",
     "efficiency_health_coverage",

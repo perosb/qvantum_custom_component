@@ -138,6 +138,16 @@ creates enabled-by-default sensors only for metrics present in the payload): `[I
 On a pump without the block nothing is created, so the default-enabled Modbus
 metric list costs no permanently unavailable entities.
 
+**Summary export (schema 30).** The two unit speeds are also aggregated over the
+30-day SCOP window into `fitted.ep10_compressor_hours_30d` /
+`ep10_compressor_rpm_mean_30d` and the `ep11_` twins: the hourly buckets in which
+that unit's mean speed was above zero, and the mean of those hourly means. They
+exist to test whether the legacy `compressorenergy` counter (single register
+pair, inputs 95/96) sees one unit or both — equal activity on the two units
+implies the total is about twice the counter. `null` when the optional block was
+not answered (cloud, single-unit QG, other families); `0.0` hours is a measured
+idle window.
+
 ## 5. Alarm codes seen in the app but missing from the public list
 
 The Qvantum app shows these texts; the public Q-Alarms-A list does not

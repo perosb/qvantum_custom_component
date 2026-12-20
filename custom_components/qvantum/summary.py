@@ -429,7 +429,20 @@ _ENTITY_PREFIXES = (
 #: undated one. The key and its meaning (hours since measurement) are
 #: unchanged from the active branch; only the always-null auto branch gains
 #: a value.
-SUMMARY_SCHEMA_VERSION = 29
+#: v30 carries the per-compressor-unit activity of a two-unit QG:
+#: `fitted.ep10_compressor_hours_30d` / `ep11_compressor_hours_30d` (hourly
+#: buckets in the 30-day SCOP window in which that unit's mean speed was above
+#: zero) and `ep10_compressor_rpm_mean_30d` / `ep11_compressor_rpm_mean_30d`
+#: (the mean of those hourly means, rpm). Additive and never applied. They
+#: answer one open question: the legacy `compressorenergy` counter is a single
+#: register pair (input 95/96) and nothing says whether it sums both units —
+#: measured on the pool 2026-12-20, two of three QG rows sit at 1.36–1.55 kW
+#: average compressor power against a 2.53 kW pool median, with an implied
+#: compressor COP of 7.0 and 9.7. If the two units show similar activity the
+#: counter is seeing one of them and the total is about twice it. `null` when
+#: the optional block was not answered (single-unit QG, other families,
+#: cloud) or no hour fell in the window; `0.0` hours is a measured idle window.
+SUMMARY_SCHEMA_VERSION = 30
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -507,6 +520,13 @@ FITTED_EFFICIENCY_KEYS: tuple[str, ...] = (
     "defrosts_24h",
     "compressor_run_hours_24h",
     "compressor_duty_cycle",
+    # Two-unit QG only (v30): active hours and mean speed per compressor unit
+    # over the 30-day window, so the pool can ask whether the legacy
+    # compressor-energy counter sees one unit or both.
+    "ep10_compressor_hours_30d",
+    "ep10_compressor_rpm_mean_30d",
+    "ep11_compressor_hours_30d",
+    "ep11_compressor_rpm_mean_30d",
     "scop_total",
     # The same figure over the 90-day window. The health grade reads the 30-day
     # one, so a shoulder-season row and a poor installation look alike without

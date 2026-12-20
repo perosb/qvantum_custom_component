@@ -63,6 +63,7 @@ from .open_meteo import (
     fetch_forecast,
 )
 from .plant_analytics import (
+    compressor_unit_activity,
     cycling_counter_stalled,
     duty_cycle,
     health_grade,
@@ -110,6 +111,12 @@ CYCLING_KEYS = ("compressor_starts", "compressor_run_time", "defrost_count")
 CYCLING_WINDOW_DAYS = 1
 #: Operating-point series (hourly means while the unit is running).
 OPERATING_KEYS = ("compressormeasuredspeed", "compressor_power", "fanrpm")
+#: Per-compressor-unit speed series (QG two-unit pumps, Modbus inputs 128/143,
+#: read as ``ep10_compressor_rpm`` / ``ep11_compressor_rpm``). Their 30-day
+#: aggregates let the pool test whether the legacy compressor-energy counter
+#: sees one unit or both: with equal activity the two units together are about
+#: twice what the single counter reports (schema 30).
+COMPRESSOR_UNIT_RPM_KEYS = ("ep10_compressor_rpm", "ep11_compressor_rpm")
 #: Minimum observed hours before the duty cycle is published.
 MIN_DUTY_CYCLE_HOURS = 12.0
 #: Draw time and metered energy behind the heat-meter comparison, both read
@@ -237,6 +244,17 @@ class EfficiencySnapshot:
     compressor_power_avg: float | None = None
     compressor_duty_cycle: float | None = None
     exhaust_fan_speed_avg: float | None = None
+    #: Per-compressor-unit activity over the 30-day SCOP window (schema 30):
+    #: for a two-unit QG the hours in which one unit's hourly mean speed was
+    #: above zero, and the mean of those hourly means (rpm). The legacy
+    #: compressor-energy counter is a single register pair and nothing says
+    #: whether it sums both units; equal activity on the two units means the
+    #: total is about twice that counter. ``None`` when the optional block was
+    #: not answered (single-unit QG, other families, cloud).
+    ep10_compressor_hours_30d: float | None = None
+    ep10_compressor_rpm_mean_30d: float | None = None
+    ep11_compressor_hours_30d: float | None = None
+    ep11_compressor_rpm_mean_30d: float | None = None
     dhw_heat_meter_deviation: float | None = None
     dhw_heat_meter_warning: bool | None = None
     #: The level over each half of the window. The warning compares them; a
@@ -559,6 +577,9 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         operating = resolve_statistic_entity_ids(
             self.hass, self.device_id, OPERATING_KEYS
         )
+        compressor_units = resolve_statistic_entity_ids(
+            self.hass, self.device_id, COMPRESSOR_UNIT_RPM_KEYS
+        )
         dhw_standing_loss = self._update_dhw_standing_loss(now_ts)
         # The DHW-meter comparison needs no statistics: both sides come from the
         # poll-resolution window, so it is available on a recorder-less setup.
@@ -569,7 +590,7 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             dhw_meter_metered_kwh,
             dhw_meter_draw_hours,
         ) = self._dhw_heat_meter_metrics(now_ts)
-        keys = {**counters, **building, **cycling, **operating}
+        keys = {**counters, **building, **cycling, **operating, **compressor_units}
         if not keys:
             solar = await self._async_solar(now_ts)
             return EfficiencySnapshot(
@@ -613,6 +634,10 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         cycling_series = {
             key: counter_points(rows.get(entity_id, []))
             for key, entity_id in cycling.items()
+        }
+        unit_series = {
+            key: stat_series(rows.get(entity_id, []), "mean")
+            for key, entity_id in compressor_units.items()
         }
 
         short_deltas, short_coverage, short_span = self._window(
@@ -792,6 +817,15 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         duty = None
         if run_coverage_days * 24.0 >= MIN_DUTY_CYCLE_HOURS:
             duty = duty_cycle(run_hours_delta, run_coverage_days * 24.0)
+        unit_window_start = now_ts - SCOP_WINDOW_DAYS * 86400.0
+        unit_activity = {
+            unit: compressor_unit_activity(
+                unit_series.get(f"{unit}_compressor_rpm", []),
+                start_ts=unit_window_start,
+                end_ts=now_ts,
+            )
+            for unit in ("ep10", "ep11")
+        }
         solar = await self._async_solar(now_ts)
         health = health_grade(
             {
@@ -838,6 +872,10 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             compressor_power_avg=power_avg,
             compressor_duty_cycle=duty,
             exhaust_fan_speed_avg=fan_avg,
+            ep10_compressor_hours_30d=unit_activity["ep10"][0],
+            ep10_compressor_rpm_mean_30d=unit_activity["ep10"][1],
+            ep11_compressor_hours_30d=unit_activity["ep11"][0],
+            ep11_compressor_rpm_mean_30d=unit_activity["ep11"][1],
             dhw_heat_meter_deviation=dhw_meter_deviation,
             dhw_heat_meter_warning=dhw_meter_warning,
             dhw_heat_meter_deviation_recent=getattr(

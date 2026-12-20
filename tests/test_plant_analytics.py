@@ -13,6 +13,7 @@ from custom_components.qvantum.plant_analytics import (
     DhwMeterWindow,
     HealthGrade,
     HeatingPowerWindow,
+    compressor_unit_activity,
     cycling_counter_stalled,
     dhw_heat_meter_power_w,
     duty_cycle,
@@ -58,6 +59,45 @@ class TestStartsPerHour:
         # A negative raw delta is a counter reset, not "fewer starts than
         # defrosts": it stays unmeasured whatever the defrost series says.
         assert starts_per_hour(-1.0, 3.0, defrost_delta=1.0) is None
+
+
+class TestCompressorUnitActivity:
+    """Per-unit speed aggregates: two-unit QG, schema 30."""
+
+    def test_active_hours_and_mean_speed(self):
+        # ep10 ran in three of the window's hourly buckets at 2400 rpm, the
+        # other hours are zero (idle) and must not dilute the operating point.
+        points = [
+            (1000, 0.0),
+            (4600, 2400.0),
+            (8200, 2400.0),
+            (11800, 1800.0),
+            # Before the window start (0) is excluded even though it is active.
+            (-100, 3000.0),
+        ]
+        hours, rpm = compressor_unit_activity(points, start_ts=0.0, end_ts=20000.0)
+        assert hours == pytest.approx(3.0)
+        assert rpm == pytest.approx((2400.0 + 2400.0 + 1800.0) / 3.0)
+
+    def test_an_idle_unit_is_zero_hours_not_missing(self):
+        # The series covers the window and the unit never ran: measured idle.
+        points = [(1000, 0.0), (4600, 0.0)]
+        assert compressor_unit_activity(points, start_ts=0.0, end_ts=20000.0) == (
+            0.0,
+            None,
+        )
+
+    def test_a_series_outside_the_window_is_missing(self):
+        # No bucket inside the window: an absent series is not an idle unit.
+        points = [(-1000, 2400.0), (20000, 2400.0)]
+        assert compressor_unit_activity(points, start_ts=0.0, end_ts=20000.0) == (
+            None,
+            None,
+        )
+        assert compressor_unit_activity([], start_ts=0.0, end_ts=20000.0) == (
+            None,
+            None,
+        )
 
 
 class TestMeanWhileRunning:
