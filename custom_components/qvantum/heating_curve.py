@@ -2290,6 +2290,18 @@ AWAY_DEFAULT_LOWERING_C = 2.0
 AWAY_RETURN_WARMUP_HOURS = 2.0
 AWAY_WARMUP_MIN_HOURS = 1.0
 AWAY_WARMUP_MAX_HOURS = 72.0
+#: Minimum decay episodes behind the identified envelope before its time
+#: constant may drive a warm-up lead (the fit accepts three without a
+#: significance test).
+AWAY_WARMUP_MIN_EPISODES = 5
+
+
+@dataclass(frozen=True)
+class WarmupLead:
+    """An envelope warm-up lead and whether the envelope can reach the target."""
+
+    hours: float
+    cannot_recover: bool = False
 
 
 def clamp_away_lowering(value: object) -> float:
@@ -2302,6 +2314,19 @@ def clamp_away_lowering(value: object) -> float:
     return round(snapped, 3) + 0.0
 
 
+def away_warmup_lead_from_rate(
+    lowering_c: object, rate_k_per_h: object
+) -> float | None:
+    """Lead time from an observed room recovery rate (K/h), clamped."""
+    lowering = finite(lowering_c)
+    rate = finite(rate_k_per_h)
+    if lowering is None or rate is None or lowering <= 0.0 or rate <= 0.0:
+        return None
+    return round(
+        min(AWAY_WARMUP_MAX_HOURS, max(AWAY_WARMUP_MIN_HOURS, lowering / rate)), 1
+    )
+
+
 def away_warmup_lead_hours(
     *,
     target_c: object,
@@ -2310,15 +2335,20 @@ def away_warmup_lead_hours(
     heat_loss_w_per_k: object,
     time_constant_h: object,
     available_power_w: object,
-) -> float | None:
-    """How long before the return the house needs to start warming, or None.
+    standing_gain_w: object = 0.0,
+) -> WarmupLead | None:
+    """Envelope fallback lead: how long to recharge the building mass, or None.
 
-    First-order envelope: the pump's full output ``P`` raises the indoor
-    equilibrium to ``T_inf = T_out + P / UA``; recovering from the away target
-    to the real target with time constant ``tau = C / UA`` takes
-    ``tau * ln((T_inf - T_away) / (T_inf - target))`` hours. ``None`` when any
-    input is missing or the envelope cannot reach the target (no surplus over
-    the loss at the target) — the caller falls back to the fixed lead.
+    First-order envelope: full output ``P`` plus standing gains ``G`` raise
+    the indoor equilibrium to ``T_inf = T_out + (P + G) / UA``; recovering from
+    the away target to the real target with time constant ``tau = C / UA``
+    takes ``tau * ln((T_inf - T_away) / (T_inf - target))`` hours. When
+    ``T_inf`` cannot reach the target the cap is returned with
+    ``cannot_recover``. ``None`` when any input is missing or invalid.
+
+    This is an **upper bound for the envelope**, not the room's return: the
+    observed room rate (:func:`away_warmup_lead_from_rate`) is preferred when
+    the recorder has it.
     """
     target = finite(target_c)
     away_target = finite(away_target_c)
@@ -2326,6 +2356,7 @@ def away_warmup_lead_hours(
     ua = finite(heat_loss_w_per_k)
     tau = finite(time_constant_h)
     power = finite(available_power_w)
+    gain = finite(standing_gain_w)
     if (
         target is None
         or away_target is None
@@ -2339,15 +2370,15 @@ def away_warmup_lead_hours(
         or target <= away_target
     ):
         return None
-    t_inf = outdoor + power / ua
+    t_inf = outdoor + (power + max(0.0, gain or 0.0)) / ua
     if t_inf <= target + 1e-9:
-        # No surplus over the loss at the target: the house cannot recover;
-        # warming must start as early as the cap allows.
-        return AWAY_WARMUP_MAX_HOURS
+        return WarmupLead(AWAY_WARMUP_MAX_HOURS, cannot_recover=True)
     hours = tau * math.log((t_inf - away_target) / (t_inf - target))
     if not math.isfinite(hours):
         return None
-    return round(min(AWAY_WARMUP_MAX_HOURS, max(AWAY_WARMUP_MIN_HOURS, hours)), 1)
+    return WarmupLead(
+        round(min(AWAY_WARMUP_MAX_HOURS, max(AWAY_WARMUP_MIN_HOURS, hours)), 1)
+    )
 
 
 def away_is_holding(

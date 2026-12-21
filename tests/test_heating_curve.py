@@ -42,6 +42,7 @@ from custom_components.qvantum.heating_curve import (
     PumpRoomReading,
     apply_indoor_cap,
     away_is_holding,
+    away_warmup_lead_from_rate,
     away_warmup_lead_hours,
     bt2_fallback_c,
     clamp_away_lowering,
@@ -2772,16 +2773,32 @@ def test_away_warmup_lead_follows_the_envelope_and_degrades_safely() -> None:
         time_constant_h=289.5,
         available_power_w=2342.0,
     )
-    assert lead == pytest.approx(62.4, abs=0.2)
-    # No surplus over the loss at the target: warm as early as the cap allows.
-    assert away_warmup_lead_hours(
+    assert lead is not None and lead.hours == pytest.approx(62.4, abs=0.2)
+    assert lead.cannot_recover is False
+    # Standing gains raise T_inf: with 1780 W the same envelope recovers in ~18.8 h.
+    gained = away_warmup_lead_hours(
         target_c=20.0,
         away_target_c=18.0,
         outdoor_c=0.0,
+        heat_loss_w_per_k=82.7,
+        time_constant_h=289.5,
+        available_power_w=2342.0,
+        standing_gain_w=1780.0,
+    )
+    assert gained is not None and gained.hours == pytest.approx(18.8, abs=0.3)
+    # No surplus over the loss at the target: warm as early as the cap allows,
+    # and say the envelope cannot recover rather than silently capping.
+    without = away_warmup_lead_hours(
+        target_c=20.0,
+        away_target_c=18.0,
+        outdoor_c=-15.0,
         heat_loss_w_per_k=100.0,
         time_constant_h=50.0,
         available_power_w=1000.0,
-    ) == pytest.approx(AWAY_WARMUP_MAX_HOURS)
+    )
+    assert without is not None
+    assert without.hours == pytest.approx(AWAY_WARMUP_MAX_HOURS)
+    assert without.cannot_recover is True
     # Missing inputs: no number, the caller falls back to the fixed lead.
     assert away_warmup_lead_hours(
         target_c=20.0,
@@ -2800,7 +2817,16 @@ def test_away_warmup_lead_follows_the_envelope_and_degrades_safely() -> None:
         time_constant_h=289.5,
         available_power_w=2342.0,
     )
-    assert small is not None and small < lead
+    assert small is not None and small.hours < lead.hours
+
+
+def test_away_warmup_lead_from_observed_room_rate() -> None:
+    # 2 K at 0.08 K/h = 25 h; clamped at both ends.
+    assert away_warmup_lead_from_rate(2.0, 0.08) == pytest.approx(25.0)
+    assert away_warmup_lead_from_rate(2.0, 10.0) == pytest.approx(1.0)
+    assert away_warmup_lead_from_rate(2.0, 0.001) == pytest.approx(72.0)
+    assert away_warmup_lead_from_rate(2.0, 0.0) is None
+    assert away_warmup_lead_from_rate(None, 0.08) is None
 
 
 def test_away_is_holding_uses_the_given_warmup_window() -> None:

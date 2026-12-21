@@ -7835,7 +7835,7 @@ async def test_away_is_inert_in_shadow_and_says_inactive() -> None:
     assert coordinator._away_suspended_by == "inactive"
 
 
-async def test_away_return_warms_up_by_the_learned_lead_time() -> None:
+async def test_away_return_warms_up_by_the_identified_envelope() -> None:
     from types import SimpleNamespace
 
     values = {**VALUES, "bt1": 0.0, "indoor_temperature_target": 20.0}
@@ -7851,34 +7851,39 @@ async def test_away_return_warms_up_by_the_learned_lead_time() -> None:
         runtime_data=SimpleNamespace(
             efficiency_coordinator=SimpleNamespace(
                 data=SimpleNamespace(
-                    heat_loss_w_per_k=82.7, thermal_time_constant=289.5
+                    heat_loss_w_per_k=82.7,
+                    thermal_time_constant=289.5,
+                    thermal_episodes=5,
+                    thermal_mass_kwh_per_k=23.9,
+                    thermal_gain_k_per_h=0.0,
                 )
             )
         )
     )
     now = time.time()
     coordinator._warmup_capacity = {0: 2342.0}
+    coordinator._warmup_rate = {}
     coordinator._warmup_capacity_ts = now
     coordinator._away = {
         "enabled": True,
         "lowering_c": 2.0,
         "ended_ts": None,
-        "return_ts": now + 3 * 3600.0,
+        "return_ts": now + 200 * 3600.0,
+        "started_ts": now - 1 * 3600.0,
     }
 
     await coordinator._async_compute_snapshot()
 
-    # The learned lead (~62 h) is far longer than the 3 h until return, so the
-    # warm-up window is already open and the real target stands.
-    assert coordinator._away_warmup_hours > 10.0
+    # Envelope fallback: ~62 h lead, long before the return -> still holding.
+    assert coordinator._away_warmup_hours == pytest.approx(62.4, abs=0.5)
     assert coordinator._away_warmup_source == "identified"
-    assert coordinator._away_suspended_by == "return_warmup"
-    assert coordinator._away_effective_target_c is None
-    assert coordinator._indoor_margins_target == pytest.approx(20.0)
+    assert coordinator._away_warmup_duration_capped is False
+    assert coordinator._away_effective_target_c == pytest.approx(18.0)
+    assert coordinator._indoor_margins_target == pytest.approx(18.0)
 
 
-async def test_away_return_falls_back_to_two_hours_without_the_envelope() -> None:
-    values = {**VALUES, "indoor_temperature_target": 20.0}
+async def test_away_return_prefers_the_observed_room_rate() -> None:
+    values = {**VALUES, "bt1": 0.0, "indoor_temperature_target": 20.0}
     coordinator = make_coordinator(values=values, settings=SETTINGS)
     coordinator._baseline = dict(BASELINE)
     coordinator._mode = "active"
@@ -7889,20 +7894,139 @@ async def test_away_return_falls_back_to_two_hours_without_the_envelope() -> Non
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
     coordinator.config_entry = None
     now = time.time()
-    coordinator._warmup_capacity = {}
+    coordinator._warmup_capacity = {0: 2342.0}
+    coordinator._warmup_rate = {0: 0.08}
     coordinator._warmup_capacity_ts = now
     coordinator._away = {
         "enabled": True,
         "lowering_c": 2.0,
         "ended_ts": None,
-        "return_ts": now + 1 * 3600.0,
+        "return_ts": now + 200 * 3600.0,
+        "started_ts": now - 3600.0,
+    }
+
+    await coordinator._async_compute_snapshot()
+
+    # 2 K at 0.08 K/h = 25 h; no envelope needed.
+    assert coordinator._away_warmup_hours == pytest.approx(25.0)
+    assert coordinator._away_warmup_source == "observed"
+
+
+async def test_away_return_caps_the_lead_to_half_the_hold_duration() -> None:
+    values = {**VALUES, "bt1": 0.0, "indoor_temperature_target": 20.0}
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator.config_entry = None
+    now = time.time()
+    coordinator._warmup_capacity = {0: 2342.0}
+    coordinator._warmup_rate = {0: 0.01}  # 2 K would be 200 h -> 72 h cap
+    coordinator._warmup_capacity_ts = now
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": now + 3 * 3600.0,
+        "started_ts": now - 1 * 3600.0,  # hold total 4 h -> cap 2 h
+    }
+
+    await coordinator._async_compute_snapshot()
+
+    assert coordinator._away_warmup_hours == pytest.approx(2.0)
+    assert coordinator._away_warmup_duration_capped is True
+    # With a 2 h lead and 3 h until return the hold still acts for the first hour.
+    assert coordinator._away_effective_target_c == pytest.approx(18.0)
+
+
+async def test_away_return_skips_the_envelope_with_too_few_episodes() -> None:
+    from types import SimpleNamespace
+
+    values = {**VALUES, "bt1": 0.0, "indoor_temperature_target": 20.0}
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator.config_entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(
+            efficiency_coordinator=SimpleNamespace(
+                data=SimpleNamespace(
+                    heat_loss_w_per_k=82.7,
+                    thermal_time_constant=289.5,
+                    thermal_episodes=3,
+                    thermal_mass_kwh_per_k=23.9,
+                    thermal_gain_k_per_h=0.0,
+                )
+            )
+        )
+    )
+    now = time.time()
+    coordinator._warmup_capacity = {0: 2342.0}
+    coordinator._warmup_rate = {}
+    coordinator._warmup_capacity_ts = now
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": now + 200 * 3600.0,
+        "started_ts": now - 3600.0,
     }
 
     await coordinator._async_compute_snapshot()
 
     assert coordinator._away_warmup_hours == pytest.approx(2.0)
     assert coordinator._away_warmup_source == "fallback"
-    assert coordinator._away_suspended_by == "return_warmup"
+
+
+async def test_away_return_reports_cannot_recover_when_no_surplus() -> None:
+    from types import SimpleNamespace
+
+    values = {**VALUES, "bt1": -20.0, "indoor_temperature_target": 20.0}
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator.config_entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(
+            efficiency_coordinator=SimpleNamespace(
+                data=SimpleNamespace(
+                    heat_loss_w_per_k=100.0,
+                    thermal_time_constant=50.0,
+                    thermal_episodes=5,
+                    thermal_mass_kwh_per_k=5.0,
+                    thermal_gain_k_per_h=0.0,
+                )
+            )
+        )
+    )
+    now = time.time()
+    coordinator._warmup_capacity = {-20: 1000.0}
+    coordinator._warmup_rate = {}
+    coordinator._warmup_capacity_ts = now
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": now + 200 * 3600.0,
+        "started_ts": now - 3600.0,
+    }
+
+    await coordinator._async_compute_snapshot()
+
+    assert coordinator._away_warmup_source == "cannot_recover"
+    assert coordinator._away_warmup_hours == pytest.approx(72.0)
 
 
 async def test_away_ends_when_the_return_time_has_passed() -> None:
@@ -7919,6 +8043,7 @@ async def test_away_ends_when_the_return_time_has_passed() -> None:
         "lowering_c": 2.0,
         "ended_ts": None,
         "return_ts": now - 60.0,
+        "started_ts": now - 7200.0,
     }
 
     await coordinator._async_compute_snapshot()
@@ -7929,26 +8054,45 @@ async def test_away_ends_when_the_return_time_has_passed() -> None:
     assert coordinator._away_effective_target_c is None
 
 
-async def test_warmup_capacity_is_learned_as_a_p95_per_outdoor_bucket() -> None:
+async def test_warmup_evidence_learns_peak_capacity_and_room_rate() -> None:
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
     coordinator._resolve_statistic_ids = MagicMock(
-        return_value={"bt1": "sensor.t", "heatingpower": "sensor.q"}
+        return_value={
+            "bt1": "sensor.t",
+            "heatingpower": "sensor.q",
+            "room_temp_external": "sensor.r",
+        }
+    )
+    coordinator._effective_indoor_key = MagicMock(
+        return_value="room_temp_external"
     )
     hours = [1_700_000_000 + index * 3600 for index in range(30)]
     coordinator._async_statistics = AsyncMock(
         return_value={
             "sensor.t": [{"start": ts, "mean": 0.0} for ts in hours],
             "sensor.q": [
-                {"start": ts, "mean": float(1000 + index * 50)}
+                {
+                    "start": ts,
+                    "mean": float(1000 + index * 20),
+                    "max": float(2000 + index * 20),
+                }
                 for index, ts in enumerate(hours)
+            ],
+            "sensor.r": [
+                {"start": ts, "mean": 20.0 + index * 0.1} for index, ts in enumerate(hours + [hours[-1] + 3600])
             ],
         }
     )
 
-    capacity = await coordinator._async_learn_warmup_capacity(2_000_000_000.0)
+    capacity, rates = await coordinator._async_learn_warmup_evidence(2_000_000_000.0)
 
-    assert 0 in capacity
-    assert capacity[0] == pytest.approx(2350.0)
+    assert coordinator._async_statistics.await_args.kwargs["types"] == {
+        "mean",
+        "max",
+    }
+    assert capacity[0] == pytest.approx(2540.0)
+    assert rates[0] == pytest.approx(0.1, abs=0.01)
     assert coordinator._state_payload()["warmup_capacity"]["0"] == pytest.approx(
-        2350.0
+        2540.0
     )
+    assert coordinator._state_payload()["warmup_rate"]["0"] == pytest.approx(0.1, abs=0.01)
