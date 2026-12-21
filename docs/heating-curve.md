@@ -351,8 +351,11 @@ source as well and reports `external_room_feed.self_reference` in the
 diagnostics, so an option set earlier, or through a service, cannot loop either.
 
 **One or more room sensors** (`external_room_temp_entity` in the options is a
-multi-select; Modbus only): with **one** sensor selected the feed behaves
-exactly as before; with **several** it writes the **coldest adjusted** room to
+multi-select; Modbus only): with **one** sensor selected the feed keeps the
+single-source behaviour, except that the plausibility gate now applies there
+too — an implausible reading stops the feed for that tick instead of being
+clamped into holding 14's register range; with **several** it writes the
+**coldest adjusted** room to
 holding 14 — a room that is cold rules, the way a thermostat in the coldest
 room does. Each sensor has an optional calibration (`room_sensor_offsets`,
 `{entity_id: offset}`), clamped to ±3 K and snapped to 0.5 K steps; a positive
