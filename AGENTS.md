@@ -951,10 +951,14 @@ The rules that must not drift:
   while active; `vacation_mode` suspends it; trims are skipped for the whole
   enabled hold and away hours are excluded from the seven-day trim window
   afterwards (`away.ended_ts`). `adaptive_curve_away_return` releases the hold
-  before the return time for a learned lead (`away_warmup_lead_hours`, UA/τ from
-  the envelope and p95 heating power per 5 K outdoor bucket, clamp 1–72 h,
-  fallback `AWAY_RETURN_WARMUP_HOURS` = 2 h), reporting `suspended_by =
-  return_warmup`; the hold ends once the return time passes.
+  before the return time for a learned lead: observed room recovery rate per
+  5 K bucket first (p75 of hourly rise in high-power hours, `lowering / rate`),
+  else the envelope fallback (`away_warmup_lead_hours` with UA/τ gated on
+  `thermal_episodes ≥ 5`, standing gains, p95 of hourly max heating power,
+  `cannot_recover` when T∞ cannot reach the target), else
+  `AWAY_RETURN_WARMUP_HOURS` = 2 h; clamped 1–72 h and to half the hold
+  duration; `suspended_by = return_warmup`; the hold ends once the return time
+  passes.
 - Writes are **masked and hysteretic**, never "whatever changed": only knots the
   forecast (or the measured outdoor reading) can reach, plus a 0.75 K dead band
   per knot, and the table is validated as what the pump will **end up** with.

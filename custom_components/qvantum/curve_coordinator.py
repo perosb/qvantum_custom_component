@@ -52,6 +52,7 @@ from .heating_curve import (
     AWAY_DEFAULT_LOWERING_C,
     AWAY_RETURN_WARMUP_HOURS,
     AWAY_WARMUP_MAX_HOURS,
+    AWAY_WARMUP_MIN_EPISODES,
     COMFORT_BAND_C,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
@@ -66,6 +67,7 @@ from .heating_curve import (
     PumpRoomReading,
     _room_compensation_fit,
     away_is_holding,
+    away_warmup_lead_from_rate,
     away_warmup_lead_hours,
     bt2_fallback_c,
     clamp_away_lowering,
@@ -1327,6 +1329,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
             "ended_ts": None,
             "return_ts": None,
+            "started_ts": None,
         }
         #: Last computed effective away target and why it was suspended (dump).
         self._away_effective_target_c: float | None = None
@@ -1334,6 +1337,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: Learned warm-up lead for the away return (hours) and its source.
         self._away_warmup_hours: float | None = None
         self._away_warmup_source: str | None = None
+        self._away_warmup_duration_capped = False
+        #: Observed room recovery rate (K/h) per 5 K outdoor bucket.
+        self._warmup_rate: dict[int, float] = {}
         #: p95 heating power per 5 K outdoor bucket, learned daily from the
         #: recorder while an away return time is configured.
         self._warmup_capacity: dict[int, float] = {}
@@ -1738,12 +1744,17 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 ),
                 "ended_ts": getattr(self, "_away", {}).get("ended_ts"),
                 "return_ts": getattr(self, "_away", {}).get("return_ts"),
+                "started_ts": getattr(self, "_away", {}).get("started_ts"),
             },
             "warmup_capacity": {
                 str(bucket): value
                 for bucket, value in getattr(self, "_warmup_capacity", {}).items()
             },
             "warmup_capacity_ts": getattr(self, "_warmup_capacity_ts", None),
+            "warmup_rate": {
+                str(bucket): value
+                for bucket, value in getattr(self, "_warmup_rate", {}).items()
+            },
             "write_journal": [dict(entry) for entry in self._write_journal]
             if getattr(self, "_write_journal", None)
             else [],
@@ -2196,6 +2207,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             )
             self._away["ended_ts"] = finite(away_state.get("ended_ts"))
             self._away["return_ts"] = finite(away_state.get("return_ts"))
+            self._away["started_ts"] = finite(away_state.get("started_ts"))
         terms = data.get("terms")
         if isinstance(terms, dict):
             for key in ("solar", "cop_feedback", "precharge", "wind", "room_integral"):
@@ -2214,6 +2226,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     restored_capacity[bucket] = value
             self._warmup_capacity = restored_capacity
         self._warmup_capacity_ts = finite(data.get("warmup_capacity_ts"))
+        rate_state = data.get("warmup_rate")
+        if isinstance(rate_state, dict):
+            restored_rate: dict[int, float] = {}
+            for raw_bucket, raw_value in rate_state.items():
+                try:
+                    bucket = int(raw_bucket)
+                except (TypeError, ValueError):
+                    continue
+                value = finite(raw_value)
+                if value is not None and value > 0.0:
+                    restored_rate[bucket] = value
+            self._warmup_rate = restored_rate
         journal_state = data.get("write_journal")
         if isinstance(journal_state, list):
             restored_journal: deque[dict[str, Any]] = deque(
@@ -2319,15 +2343,19 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
                 "ended_ts": None,
                 "return_ts": None,
+                "started_ts": None,
             }
             self._away = away
         wanted = bool(enabled)
         if wanted == bool(away.get("enabled", False)):
             return
         away["enabled"] = wanted
-        if not wanted:
+        if wanted:
+            away["started_ts"] = dt_util.utcnow().timestamp()
+        else:
             away["ended_ts"] = dt_util.utcnow().timestamp()
             away["return_ts"] = None
+            away["started_ts"] = None
         await self._async_persist()
         self.async_update_listeners()
         refresh = getattr(self, "async_request_refresh", None)
@@ -2346,6 +2374,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
                 "ended_ts": None,
                 "return_ts": None,
+                "started_ts": None,
             }
             self._away = away
         if value is None:
@@ -2372,6 +2401,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
                 "ended_ts": None,
                 "return_ts": None,
+                "started_ts": None,
             }
             self._away = away
         away["lowering_c"] = clamp_away_lowering(value)
@@ -4751,43 +4781,83 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return 0.0
         return precharge_adjustment_c(forecast_temperature, int(now_ts))
 
-    async def _async_learn_warmup_capacity(self, now_ts: float) -> dict[int, float]:
-        """p95 heating power per 5 K outdoor bucket from the recorder.
+    async def _async_learn_warmup_evidence(
+        self, now_ts: float
+    ) -> tuple[dict[int, float], dict[int, float]]:
+        """Learn the pump's capacity and the room's recovery rate per 5 K bucket.
 
-        The pump's own output ceiling at each outdoor temperature, used as the
-        available power when computing how long an away recovery takes. Only
-        called while an away return time is configured, at most once a day.
+        Capacity is the p95 of the hourly **maximum** heating power (a duty-cycle
+        mean would understate the ceiling); the recovery rate is the p75 of the
+        hourly room rise in high-power hours (>= 70 % of the bucket capacity).
+        Only called while an away return time is configured, at most once a day.
         """
         resolved = self._resolve_statistic_ids()
         outdoor_id = resolved.get("bt1")
         power_id = resolved.get("heatingpower")
+        indoor_key = self._effective_indoor_key(self._main_values())
+        indoor_id = resolved.get(indoor_key) or resolved.get("room_temp_external")
         if not outdoor_id or not power_id:
             self._warmup_capacity_ts = now_ts
-            return {}
+            return {}, {}
+        ids = {outdoor_id, power_id}
+        if indoor_id:
+            ids.add(indoor_id)
         rows = await self._async_statistics(
-            {outdoor_id, power_id},
+            ids,
             dt_util.utcnow() - timedelta(days=60),
+            types={"mean", "max"},
         )
         outdoor = _hourly_series(rows, outdoor_id)
-        power = _hourly_series(rows, power_id)
-        buckets: dict[int, list[float]] = {}
-        for ts in sorted(set(outdoor) & set(power)):
-            value = power[ts]
-            if value < MIN_SAMPLE_Q_W:
+        power_mean = _hourly_series(rows, power_id)
+        power_max = dict(stat_series(rows.get(power_id, []), "max"))
+        room = _hourly_series(rows, indoor_id) if indoor_id else {}
+        samples: dict[int, list[tuple[float, float | None]]] = {}
+        for ts in sorted(set(outdoor) & set(power_mean)):
+            mean_value = power_mean[ts]
+            peak = power_max.get(ts, mean_value)
+            if peak < MIN_SAMPLE_Q_W:
                 continue
+            slope = None
+            if room and (ts + 3600) in room and ts in room:
+                slope = room[ts + 3600] - room[ts]
             bucket = int(math.floor(outdoor[ts] / 5.0)) * 5
-            buckets.setdefault(bucket, []).append(value)
+            samples.setdefault(bucket, []).append((peak, slope))
         capacity: dict[int, float] = {}
-        for bucket, values in buckets.items():
-            if len(values) < WARMUP_CAPACITY_MIN_HOURS:
+        rates: dict[int, float] = {}
+        for bucket, bucket_samples in samples.items():
+            if len(bucket_samples) < WARMUP_CAPACITY_MIN_HOURS:
                 continue
-            values.sort()
-            index = min(len(values) - 1, int(0.95 * (len(values) - 1)))
-            capacity[bucket] = round(values[index], 1)
+            peaks = sorted(peak for peak, _ in bucket_samples)
+            index = min(len(peaks) - 1, int(0.95 * (len(peaks) - 1)))
+            cap = round(peaks[index], 1)
+            capacity[bucket] = cap
+            high_slopes = sorted(
+                slope
+                for peak, slope in bucket_samples
+                if slope is not None and peak >= 0.7 * cap
+            )
+            if len(high_slopes) >= WARMUP_CAPACITY_MIN_HOURS:
+                r_index = min(len(high_slopes) - 1, int(0.75 * (len(high_slopes) - 1)))
+                rate = round(high_slopes[r_index], 4)
+                if rate > 0.0:
+                    rates[bucket] = rate
         self._warmup_capacity = capacity
+        self._warmup_rate = rates
         self._warmup_capacity_ts = now_ts
         await self._async_persist()
-        return capacity
+        return capacity, rates
+
+    def _bucket_value(self, table: Mapping[int, float], outdoor: float) -> float | None:
+        """Nearest 5 K bucket value, within one bucket step."""
+        if not table:
+            return None
+        bucket = int(math.floor(outdoor / 5.0)) * 5
+        if bucket in table:
+            return table[bucket]
+        nearest = min(table, key=lambda key: abs(key - bucket))
+        if abs(nearest - bucket) <= 5:
+            return table[nearest]
+        return None
 
     async def _away_warmup_lead(
         self,
@@ -4796,18 +4866,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         base_target: object,
         away_state: Mapping[str, Any],
     ) -> float:
-        """Learned warm-up lead in hours, or the fixed fallback.
-
-        Uses the identified envelope (heat loss, time constant) and the learned
-        p95 heating power for the current outdoor bucket; falls back to
-        ``AWAY_RETURN_WARMUP_HOURS`` when any input or evidence is missing.
-        """
-        fallback = AWAY_RETURN_WARMUP_HOURS
+        """Warm-up lead in hours: observed room rate, then envelope, then fallback."""
 
         def use_fallback() -> float:
-            self._away_warmup_hours = fallback
+            self._away_warmup_hours = AWAY_RETURN_WARMUP_HOURS
             self._away_warmup_source = "fallback"
-            return fallback
+            self._away_warmup_duration_capped = False
+            return AWAY_RETURN_WARMUP_HOURS
 
         outdoor = finite(values.get("bt1"))
         if outdoor is None and self._forecast is not None:
@@ -4820,47 +4885,69 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return use_fallback()
         last = getattr(self, "_warmup_capacity_ts", None)
         if not isinstance(last, (int, float)) or now_ts - last >= 86400.0:
-            await self._async_learn_warmup_capacity(now_ts)
-        capacity_map = getattr(self, "_warmup_capacity", {}) or {}
-        capacity = None
-        if capacity_map:
-            bucket = int(math.floor(outdoor / 5.0)) * 5
-            if bucket in capacity_map:
-                capacity = capacity_map[bucket]
-            else:
-                nearest = min(capacity_map, key=lambda key: abs(key - bucket))
-                if abs(nearest - bucket) <= 5:
-                    capacity = capacity_map[nearest]
+            await self._async_learn_warmup_evidence(now_ts)
+        away_target = effective_away_target(
+            base_target, away_state.get("lowering_c"), enabled=True
+        )
+        target = finite(base_target)
+        if away_target is None or target is None:
+            return use_fallback()
+        lowering = target - away_target
+        rate = self._bucket_value(getattr(self, "_warmup_rate", {}) or {}, outdoor)
+        if rate is not None:
+            observed = away_warmup_lead_from_rate(lowering, rate)
+            if observed is not None:
+                self._away_warmup_hours = observed
+                self._away_warmup_source = (
+                    "observed_capped" if observed >= AWAY_WARMUP_MAX_HOURS else "observed"
+                )
+                self._away_warmup_duration_capped = False
+                return observed
+        capacity = self._bucket_value(
+            getattr(self, "_warmup_capacity", {}) or {}, outdoor
+        )
         runtime = getattr(self.config_entry, "runtime_data", None)
         efficiency = getattr(
             getattr(runtime, "efficiency_coordinator", None), "data", None
         )
         heat_loss = finite(getattr(efficiency, "heat_loss_w_per_k", None))
         tau = finite(getattr(efficiency, "thermal_time_constant", None))
-        if capacity is None or heat_loss is None or tau is None:
+        episodes = finite(getattr(efficiency, "thermal_episodes", None))
+        mass = finite(getattr(efficiency, "thermal_mass_kwh_per_k", None))
+        gain_rate = finite(getattr(efficiency, "thermal_gain_k_per_h", None))
+        if (
+            capacity is None
+            or heat_loss is None
+            or tau is None
+            or episodes is None
+            or episodes < AWAY_WARMUP_MIN_EPISODES
+        ):
             return use_fallback()
-        away_target = effective_away_target(
-            base_target,
-            away_state.get("lowering_c"),
-            enabled=True,
+        standing_gain = (
+            max(0.0, gain_rate) * mass * 1000.0
+            if mass is not None and gain_rate is not None
+            else 0.0
         )
-        lead = away_warmup_lead_hours(
-            target_c=base_target,
+        estimate = away_warmup_lead_hours(
+            target_c=target,
             away_target_c=away_target,
             outdoor_c=outdoor,
             heat_loss_w_per_k=heat_loss,
             time_constant_h=tau,
             available_power_w=capacity,
+            standing_gain_w=standing_gain,
         )
-        if lead is None:
+        if estimate is None:
             return use_fallback()
-        self._away_warmup_hours = lead
-        self._away_warmup_source = (
-            "identified_capped"
-            if lead >= AWAY_WARMUP_MAX_HOURS - 1e-9
-            else "identified"
-        )
-        return lead
+        self._away_warmup_hours = estimate.hours
+        self._away_warmup_duration_capped = False
+        if estimate.cannot_recover:
+            self._away_warmup_source = "cannot_recover"
+        elif estimate.hours >= AWAY_WARMUP_MAX_HOURS:
+            self._away_warmup_source = "identified_capped"
+        else:
+            self._away_warmup_source = "identified"
+        return estimate.hours
 
     async def _async_compute_snapshot(self) -> CurveSnapshot:
         values = self._main_values()
@@ -4922,9 +5009,23 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             warmup_lead = await self._away_warmup_lead(
                 float(now_ts), values, base_target, away_state
             )
+            started = away_state.get("started_ts")
+            hold_start = (
+                float(started)
+                if isinstance(started, (int, float))
+                and not isinstance(started, bool)
+                else float(now_ts)
+            )
+            hold_total_h = max(0.0, float(return_ts) - hold_start) / 3600.0
+            cap = max(0.25, 0.5 * hold_total_h)
+            if warmup_lead > cap:
+                warmup_lead = round(cap, 2)
+                self._away_warmup_hours = warmup_lead
+                self._away_warmup_duration_capped = True
         else:
             self._away_warmup_hours = None
             self._away_warmup_source = None
+            self._away_warmup_duration_capped = False
         holding = away_is_holding(
             away_enabled,
             return_ts if isinstance(return_ts, (int, float)) else None,

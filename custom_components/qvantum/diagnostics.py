@@ -1103,6 +1103,14 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         if isinstance(getattr(coordinator, "_warmup_capacity", None), dict)
         else None,
         "warmup_capacity_ts": getattr(coordinator, "_warmup_capacity_ts", None),
+        "warmup_rate": {
+            str(bucket): value
+            for bucket, value in (
+                getattr(coordinator, "_warmup_rate", None) or {}
+            ).items()
+        }
+        if isinstance(getattr(coordinator, "_warmup_rate", None), dict)
+        else None,
         "away": {
             "enabled": bool(getattr(coordinator, "away_enabled", False)),
             "lowering_c": getattr(coordinator, "away_lowering_c", None),
@@ -1116,6 +1124,12 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             "return_ts": getattr(coordinator, "away_return_ts", None),
             "warmup_hours": getattr(coordinator, "_away_warmup_hours", None),
             "warmup_source": getattr(coordinator, "_away_warmup_source", None),
+            "warmup_duration_capped": bool(
+                getattr(coordinator, "_away_warmup_duration_capped", False)
+            ),
+            "started_ts": getattr(coordinator, "_away", {}).get("started_ts")
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
 
         },
         # The bounded write journal: which knot moved, when, from what to what

@@ -1268,23 +1268,40 @@ observation window is cut at `away.ended_ts`, so the away hours leave the window
 once the hold ends.
 A return time is set with the `adaptive_curve_away_return` datetime entity
 (`away_return_ts`, persisted with the hold). The hold is released before that
-time for a **learned warm-up lead**, not a fixed window: the identified envelope
-gives `τ = C / UA`, the full-output equilibrium is `T∞ = T_ute + P / UA` with `P`
-the learnt p95 heating power for the current 5 K outdoor bucket (60 days of
-recorder statistics, refreshed daily while a return time is set), and the lead
-is `τ · ln((T∞ − T_away) / (T∞ − T_target))` hours, clamped to 1–72 h
-(`away_warmup_lead_hours` in `heating_curve.py`). With no surplus over the loss
-the cap 72 h is used; any missing input — envelope, capacity or outdoor — falls
-back to `AWAY_RETURN_WARMUP_HOURS` (2 h). During the warm-up window the real
-target stands and `suspended_by` is `return_warmup`; once the return time has
-passed the hold ends and `ended_ts` is stamped. On a heavy envelope (measured:
-UA 82.7 W/K, τ 289.5 h, p95 capacity ~2.3 kW) a 2 K lowering needs tens of
-hours, which is exactly why the fixed 2 h is only the fallback.
+time for a **learned warm-up lead**, not a fixed window:
+
+- **Observed room rate first.** The recorder gives the actual room recovery
+  rate per 5 K outdoor bucket: the p75 of the hourly `room_temp_external` rise
+  among high-power hours (≥ 70 % of the bucket capacity, at least 24 samples).
+  The lead is `lowering / rate`, clamped to 1–72 h. This is the room's response
+  and is preferred over the envelope.
+- **Envelope fallback.** Without an observed rate the identified envelope gives
+  `τ = C / UA`, the full-output equilibrium is
+  `T∞ = T_ute + (P + G) / UA` (P = learnt p95 of the hourly **maximum**
+  `heatingpower` per 5 K bucket — a duty-cycle mean understates the ceiling;
+  G = identified standing gains `thermal_gain_k_per_h · C`), and the lead is
+  `τ · ln((T∞ − T_away) / (T∞ − target))` hours. The fallback is gated on at
+  least `AWAY_WARMUP_MIN_EPISODES` (5) decay episodes behind `τ`. When `T∞`
+  cannot reach the target the cap 72 h is returned and the source says
+  `cannot_recover` instead of silently behaving like a normal lead.
+- **Fallback and duration cap.** Any missing input — envelope, capacity, rate
+  or outdoor — falls back to `AWAY_RETURN_WARMUP_HOURS` (2 h). The lead is
+  capped at half the hold's duration (`away.started_ts` → `return_ts`) so a
+  trip shorter than the lead still gets a lowered hold before the warm-up;
+  `warmup_duration_capped` says so. Note the envelope number is an **upper bound
+  for the building mass**, not the room's return: measured live (UA 82.7 W/K,
+  τ 289.5 h, C 23.9 kWh/K, p95 peak 2.34 kW) the envelope gives ~62 h for 2 K,
+  while the observed room rate gives a much shorter, room-side lead.
+
+During the warm-up window the real target stands and `suspended_by` is
+`return_warmup`; once the return time has passed the hold ends and `ended_ts`
+is stamped.
 
 The diagnostics' curve block carries `away` (`enabled`, `lowering_c`,
 `effective_target_c`, `suspended_by`, `ended_ts`, `return_ts`, and the learnt
-`warmup_hours` / `warmup_source`; the learnt p95 table is `warmup_capacity`
-with its stamp `warmup_capacity_ts` at the curve-block top level). No summary field and no
+`warmup_hours` / `warmup_source` / `warmup_duration_capped`; the learnt tables
+are `warmup_capacity` (p95 of hourly peaks), `warmup_rate` (observed room K/h)
+and their stamp `warmup_capacity_ts` at the curve-block top level). No summary field and no
 schema change: this is local regulation state.
 
 ### Optional terms
