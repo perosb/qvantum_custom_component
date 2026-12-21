@@ -1343,7 +1343,11 @@ solar model:
   `qvantum.recalibrate` returns a short summary (`internal_gain_valid`,
   `internal_gain_days`, `internal_gain_t_max`, `internal_gain_buckets_c`,
   `internal_gain_age_hours`) so the profile can be judged without opening the
-  dump. No summary field and no schema bump: this is local regulation state.
+  dump. The profile is exported in the summary (schema 31, `curve.internal_gain`:
+  `valid`, `sample_days`, `t_max`, eight-block `buckets_c`, `applied_max_c`,
+  `room_gain_c`, `stale`, `ghi_excluded_hours`, `enabled`) even while the term
+  is off, so the pool can measure how often a diurnal internal-gain pattern is
+  identifiable across installations.
 
 ### Optional terms
 
