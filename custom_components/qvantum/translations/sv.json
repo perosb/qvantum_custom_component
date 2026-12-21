@@ -858,6 +858,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Adaptiv värmekurva: sänkning borta"
+      },
+      "room_sensor_offset": {
+        "name": "Rumsgivar-offset: {sensor}"
       }
     },
     "climate": {
@@ -1004,27 +1007,25 @@
           "modbus_unit_id": "Enhets-ID",
           "modbus_scan_interval": "Modbus-skanningsintervall (sekunder)",
           "modbus_write": "Aktivera skrivning via Modbus",
-          "external_room_temp_entity": "Källa för extern inomhustemperatur",
+          "external_room_temp_entity": "Källor för extern inomhustemperatur",
           "telemetry": "Dela anonyma driftdata",
           "curve_solar_term": "Solterm",
           "curve_cop_feedback_term": "COP-feedback-term",
           "curve_precharge_term": "Förladdningsterm",
           "curve_wind_term": "Vindterm",
-          "curve_room_integral_term": "Rumsfelets integral",
-          "room_sensor_offsets": "Rumsgivar-offset (K)"
+          "curve_room_integral_term": "Rumsfelets integral"
         },
         "data_description": {
           "modbus_scan_interval": "Hur ofta värmepumpen pollas via Modbus TCP. Lägre värden ger nästan realtidsnoggrannhet för flöde och volym. Minimum är 5 sekunder. Standard är 15 sekunder.",
           "modbus_write": "Genom att aktivera Modbus-skrivning tar du fullt ansvar för alla värden som skrivs via gränssnittet. Tillverkaren ansvarar inte för problem orsakade av felaktiga eller utanför intervallet liggande värden, och sådana åtgärder kan ogiltigförklara garantin och/eller påverka produktens livslängd och prestanda.",
           "scan_interval": "Hur ofta Qvantum-moln-API:et pollas. Standard är 120 sekunder.",
-          "external_room_temp_entity": "Sensor eller sensorer vars värden skickas till värmepumpen som extern rumstemperatur vid varje poll när Modbus-skrivning är på. En vald givare fungerar som tidigare; flera ger det kallaste justerade rummet. Lämna tomt för att stänga av.",
+          "external_room_temp_entity": "Sensor eller sensorer vars värden skickas till värmepumpen som extern rumstemperatur vid varje poll när Modbus-skrivning är på. En vald givare fungerar som tidigare; flera ger det kallaste justerade rummet. Lämna tomt för att stänga av. Offset ställs in på den number-entitet som skapas för varje vald givare.",
           "telemetry": "En sammanfattning utan identifierare var femte dag (modell, firmware, anläggningsinställningar, identifierade storheter och några räknare). Skickar aldrig namn, entity-id, koordinater, energitotaler eller serier.",
           "curve_solar_term": "Sänker framledningen med den identifierade solinstrålningen; identifierad och mätt, därför på som default.",
           "curve_cop_feedback_term": "Sänker framledningen när uppmätt COP ligger under sitt inlärda referensvärde",
           "curve_precharge_term": "Höjer framledningen inför ett prognosticerat köldryck",
           "curve_wind_term": "Höjer framledningen när en identifierad vindkänslighet visar extra förlust",
-          "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan.",
-          "room_sensor_offsets": "Mappning från sensorentitets-id till kalibrering i kelvin, ±3 i halva steg; positivt betyder att givaren visar för varmt (använt värde = avläsning − offset). Endast offset för valda givare sparas."
+          "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan."
         },
         "description": "Inställningar för aktuellt anslutningsläge. Använd omkonfiguration för att växla mellan moln och Modbus.",
         "title": "Alternativ"

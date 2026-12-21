@@ -858,6 +858,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Courbe de chauffage adaptative : abaissement absent"
+      },
+      "room_sensor_offset": {
+        "name": "Décalage du capteur de pièce : {sensor}"
       }
     },
     "climate": {
@@ -1004,27 +1007,25 @@
           "modbus_unit_id": "ID d'unité",
           "modbus_scan_interval": "Intervalle de scan Modbus (secondes)",
           "modbus_write": "Activer l'écriture via Modbus",
-          "external_room_temp_entity": "Source de température ambiante externe",
+          "external_room_temp_entity": "Capteurs de température extérieure de la pièce",
           "telemetry": "Partager des données de fonctionnement anonymes",
           "curve_solar_term": "Terme solaire",
           "curve_cop_feedback_term": "Retour COP",
           "curve_precharge_term": "Pré-charge",
           "curve_wind_term": "Terme vent",
-          "curve_room_integral_term": "Intégrale de l'écart de pièce",
-          "room_sensor_offsets": "Décalages des capteurs (K)"
+          "curve_room_integral_term": "Intégrale de l'écart de pièce"
         },
         "data_description": {
           "modbus_scan_interval": "Fréquence d'interrogation de la pompe à chaleur via Modbus TCP. Des valeurs plus basses offrent une précision quasi temps réel du débit et du volume. Minimum 5 secondes. Par défaut 15 secondes.",
           "modbus_write": "En activant l'écriture Modbus, vous acceptez l'entière responsabilité de toutes les valeurs écrites via l'interface. Le fabricant n'est pas responsable des problèmes causés par des valeurs incorrectes ou hors limites, et de telles actions peuvent annuler la garantie et/ou affecter le cycle de vie et les performances du produit.",
           "scan_interval": "Fréquence d'interrogation de l'API cloud Qvantum. Par défaut : 120 secondes.",
-          "external_room_temp_entity": "Capteur ou capteurs dont les valeurs sont envoyées à la pompe comme température extérieure de pièce à chaque cycle lorsque l'écriture Modbus est activée. Avec un capteur, le comportement est inchangé ; avec plusieurs, la pièce ajustée la plus froide est envoyée. Laisser vide pour désactiver.",
+          "external_room_temp_entity": "Capteur ou capteurs dont les valeurs sont envoyées à la pompe comme température extérieure de pièce à chaque cycle lorsque l'écriture Modbus est activée. Avec un capteur, le comportement est inchangé ; avec plusieurs, la pièce ajustée la plus froide est envoyée. Laisser vide pour désactiver. Les décalages se règlent sur l'entité numérique créée pour chaque capteur sélectionné.",
           "telemetry": "Un résumé tous les cinq jours sans identifiant (modèle, firmware, réglages de l'installation, grandeurs identifiées et quelques compteurs). N'envoie jamais de noms, identifiants d'entité, coordonnées, totaux d'énergie ni séries.",
           "curve_solar_term": "Réduit le départ selon le gain solaire identifié ; identifié et mesuré, donc actif par défaut.",
           "curve_cop_feedback_term": "Réduit le départ tant que le COP mesuré reste sous sa référence apprise",
           "curve_precharge_term": "Augmente le départ avant un coup de froid prévu",
           "curve_wind_term": "Augmente le départ tant qu'une sensibilité au vent identifiée signale une perte supplémentaire",
-          "curve_room_integral_term": "Réduit le départ tant que l'écart de pièce sur 24 h reste au-dessus de sa bande morte ; actif par défaut et ne peut que baisser la courbe.",
-          "room_sensor_offsets": "Correspondance entre l'entité capteur et la calibration en kelvin, ±3 par pas de 0,5 ; une valeur positive signifie que le capteur lit trop chaud (valeur utilisée = lecture − offset). Seuls les décalages des capteurs sélectionnés sont conservés."
+          "curve_room_integral_term": "Réduit le départ tant que l'écart de pièce sur 24 h reste au-dessus de sa bande morte ; actif par défaut et ne peut que baisser la courbe."
         },
         "description": "Paramètres du mode de connexion actuel. Utilisez la reconfiguration pour basculer entre le cloud et Modbus.",
         "title": "Options"

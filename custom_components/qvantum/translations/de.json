@@ -858,6 +858,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Adaptive Heizkurve: Absenkung Abwesenheit"
+      },
+      "room_sensor_offset": {
+        "name": "Raumsensor-Offset: {sensor}"
       }
     },
     "climate": {
@@ -1004,27 +1007,25 @@
           "modbus_unit_id": "Geräte-ID",
           "modbus_scan_interval": "Modbus-Scan-Intervall (Sekunden)",
           "modbus_write": "Schreiben über Modbus aktivieren",
-          "external_room_temp_entity": "Externe Raumtemperaturquelle",
+          "external_room_temp_entity": "Sensoren für die externe Raumtemperatur",
           "telemetry": "Anonyme Betriebsdaten teilen",
           "curve_solar_term": "Solarterm",
           "curve_cop_feedback_term": "COP-Rückmeldung",
           "curve_precharge_term": "Vorlade-Term",
           "curve_wind_term": "Windterm",
-          "curve_room_integral_term": "Raumfehler-Integral",
-          "room_sensor_offsets": "Raumsensor-Offsets (K)"
+          "curve_room_integral_term": "Raumfehler-Integral"
         },
         "data_description": {
           "modbus_scan_interval": "Wie oft die Wärmepumpe über Modbus TCP abgefragt wird. Niedrigere Werte ermöglichen nahezu Echtzeit-Durchfluss- und Volumenmessung. Minimum sind 5 Sekunden. Standard sind 15 Sekunden.",
           "modbus_write": "Durch die Aktivierung des Modbus-Schreibens übernehmen Sie die volle Verantwortung für alle über die Schnittstelle geschriebenen Werte. Der Hersteller haftet nicht für Probleme, die durch falsche oder außerhalb des Bereichs liegende Werte verursacht werden, und solche Maßnahmen können die Garantie und/oder die Lebensdauer und Leistung des Produkts beeinträchtigen.",
           "scan_interval": "Wie oft die Qvantum-Cloud-API abgefragt wird. Standard sind 120 Sekunden.",
-          "external_room_temp_entity": "Sensor oder Sensoren, deren Werte bei aktiviertem Modbus-Schreiben bei jedem Poll als externe Raumtemperatur an die Wärmepumpe gesendet werden. Ein Sensor verhält sich wie bisher; bei mehreren wird der kälteste angepasste Raum übermittelt. Leer lassen zum Deaktivieren.",
+          "external_room_temp_entity": "Sensor oder Sensoren, deren Werte bei aktiviertem Modbus-Schreiben bei jedem Poll als externe Raumtemperatur an die Wärmepumpe gesendet werden. Ein Sensor verhält sich wie bisher; bei mehreren wird der kälteste angepasste Raum übermittelt. Leer lassen zum Deaktivieren. Offsets werden auf der Zahlen-Entität eingestellt, die für jeden ausgewählten Sensor angelegt wird.",
           "telemetry": "Eine alle fünf Tage gesendete, identifierfreie Zusammenfassung (Modell, Firmware, Anlageneinstellungen, identifizierte Größen und einige Zähler). Sendet nie Namen, Entity-IDs, Koordinaten, Energiesummen oder Reihen.",
           "curve_solar_term": "Senkt den Vorlauf um den identifizierten Solarertrag; identifiziert und gemessen, daher standardmäßig aktiv.",
           "curve_cop_feedback_term": "Senkt den Vorlauf, solange die gemessene COP unter ihrer gelernten Referenz liegt",
           "curve_precharge_term": "Hebt den Vorlauf vor einem prognostizierten Kälteeinbruch an",
           "curve_wind_term": "Hebt den Vorlauf an, solange eine identifizierte Windempfindlichkeit zusätzlichen Verlust meldet",
-          "curve_room_integral_term": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur.",
-          "room_sensor_offsets": "Zuordnung von Sensor-Entitäts-ID zu Kalibrierung in Kelvin, ±3 in 0,5-Schritten; positiv bedeutet, der Sensor liest zu warm (verwendeter Wert = Messwert − Offset). Nur Offsets ausgewählter Sensoren bleiben erhalten."
+          "curve_room_integral_term": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur."
         },
         "description": "Einstellungen für den aktuellen Verbindungsmodus. Über Rekonfiguration zwischen Cloud und Modbus wechseln.",
         "title": "Optionen"

@@ -28,6 +28,7 @@ from .coordinator import (
 )
 from .curve_coordinator import QvantumCurveCoordinator
 from .entity import QvantumEntity, cleanup_disabled_entities
+from .house_room import normalized_offset
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -151,6 +152,15 @@ async def async_setup_entry(
             QvantumCurveAwayLoweringNumber(curve_coordinator, device)
         )
         allowed_number_metrics.add("number_adaptive_curve_away_lowering")
+    room_sensors = getattr(coordinator, "external_room_temp_entities", None)
+    if getattr(coordinator, "modbus_enabled", False) and isinstance(
+        room_sensors, list
+    ):
+        for entity_id in room_sensors:
+            sensors.append(QvantumRoomSensorOffsetNumber(coordinator, entity_id, device))
+            allowed_number_metrics.add(
+                f"number_room_sensor_offset_{entity_id.replace('.', '_')}"
+            )
     async_add_entities(sensors)
     # Number unique ids carry an extra ``number_`` prefix, so the shared cleanup
     # expects the metric keys with it. Without this a metric dropped from
@@ -411,6 +421,89 @@ class QvantumNumberEntity(QvantumEntity, NumberEntity):
         )
 
 
+
+
+class QvantumRoomSensorOffsetNumber(QvantumEntity, NumberEntity):
+    """Per-sensor calibration for the multi-room house temperature feed.
+
+    One number entity per selected room sensor; the value is stored in the
+    entry options (``room_sensor_offsets``) and read by the feed, so a positive
+    offset means the sensor over-reads and the adjusted value is ``raw - offset``.
+    """
+
+    _attr_icon = "mdi:home-thermometer-outline"
+    _attr_native_min_value = -3.0
+    _attr_native_max_value = 3.0
+    _attr_native_step = 0.5
+    _attr_native_unit_of_measurement = "K"
+
+    def __init__(
+        self,
+        coordinator: QvantumDataUpdateCoordinator,
+        entity_id: str,
+        device: DeviceInfo,
+    ) -> None:
+        slug = entity_id.replace(".", "_")
+        super().__init__(coordinator, f"room_sensor_offset_{slug}", device)
+        self._room_sensor = entity_id
+        self._attr_translation_key = "room_sensor_offset"
+        self._attr_translation_placeholders = {"sensor": entity_id}
+        self._attr_unique_id = (
+            f"qvantum_number_room_sensor_offset_{slug}_{self._hpid}"
+        )
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Stable English slug."""
+        return f"room_sensor_offset_{self._room_sensor.replace('.', '_')}"
+
+    @property
+    def native_value(self) -> float:
+        """Return the configured offset in kelvin."""
+        offsets = getattr(self.coordinator, "room_sensor_offsets", {}) or {}
+        return normalized_offset(offsets.get(self._room_sensor))
+
+    @property
+    def native_min_value(self) -> float:
+        """Return the minimum offset."""
+        return self._attr_native_min_value
+
+    @property
+    def native_max_value(self) -> float:
+        """Return the maximum offset."""
+        return self._attr_native_max_value
+
+    @property
+    def native_step(self) -> float:
+        """Return the 0.5 K step."""
+        return self._attr_native_step
+
+    @property
+    def available(self) -> bool:
+        """Only meaningful while the room feed is configured and writable."""
+        if not super().available:
+            return False
+        return getattr(self.coordinator, "external_room_feed_interval", None) is not None
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Persist the offset into the entry options used by the feed."""
+        self._require_write_access()
+        entry = getattr(self.coordinator, "config_entry", None)
+        if entry is None:
+            raise HomeAssistantError("Config entry is not available")
+        numeric = normalized_offset(value)
+        options = dict(entry.options)
+        offsets = dict(options.get("room_sensor_offsets") or {})
+        if numeric == 0.0:
+            offsets.pop(self._room_sensor, None)
+        else:
+            offsets[self._room_sensor] = numeric
+        if offsets:
+            options["room_sensor_offsets"] = offsets
+        else:
+            options.pop("room_sensor_offsets", None)
+        self.hass.config_entries.async_update_entry(entry, options=options)
+        self.async_write_ha_state()
 
 
 class QvantumCurveAwayLoweringNumber(QvantumEntity, NumberEntity):

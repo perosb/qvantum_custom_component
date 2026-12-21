@@ -34,6 +34,7 @@ from qvantum_client.modbus import QvantumModbusClient
 from qvantum_client.models import result_applied
 
 from .const import (
+    CONF_EXTERNAL_ROOM_TEMP_ENTITY,
     CONF_MODBUS_WRITE,
     CONFIG_VERSION,
     DEFAULT_MODBUS_HOST,
@@ -278,6 +279,9 @@ class RuntimeData:
     modbus_host: str = DEFAULT_MODBUS_HOST
     modbus_port: int = DEFAULT_MODBUS_PORT
     modbus_unit_id: int = DEFAULT_MODBUS_UNIT_ID
+    #: Room sensors at setup time; a change needs a reload so the per-sensor
+    #: offset number entities follow the selection.
+    room_sensors: tuple[str, ...] = ()
 
 
 async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) -> bool:
@@ -454,6 +458,13 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
         modbus_host=modbus_host,
         modbus_port=modbus_port,
         modbus_unit_id=modbus_unit_id,
+        room_sensors=(
+            tuple(coordinator.external_room_temp_entities)
+            if isinstance(
+                getattr(coordinator, "external_room_temp_entities", None), (list, tuple)
+            )
+            else ()
+        ),
     )
     try:
         await curve_coordinator.async_refresh()
@@ -502,6 +513,19 @@ def _modbus_transport_changed(
     return False
 
 
+def _room_sensor_option(config_entry: ConfigEntry) -> tuple[str, ...]:
+    """The room sensors selected in the entry options, cleaned and ordered."""
+    raw = config_entry.options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
+    items = raw if isinstance(raw, list) else [raw]
+    sensors: list[str] = []
+    for item in items:
+        if isinstance(item, str):
+            entity_id = item.strip()
+            if entity_id and entity_id not in sensors:
+                sensors.append(entity_id)
+    return tuple(sensors)
+
+
 async def _async_update_listener(hass: HomeAssistant, config_entry: ConfigEntry):
     """Handle config options update.
 
@@ -511,6 +535,16 @@ async def _async_update_listener(hass: HomeAssistant, config_entry: ConfigEntry)
     """
     runtime = getattr(config_entry, "runtime_data", None)
     if runtime is None:
+        await hass.config_entries.async_reload(config_entry.entry_id)
+        return
+
+    if tuple(getattr(runtime, "room_sensors", ())) != _room_sensor_option(
+        config_entry
+    ):
+        _LOGGER.debug(
+            "Reloading %s after room sensor selection change",
+            config_entry.entry_id,
+        )
         await hass.config_entries.async_reload(config_entry.entry_id)
         return
 

@@ -25,7 +25,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
-    ObjectSelector,
 )
 from qvantum_client.cloud import QvantumCloudClient
 from qvantum_client.exceptions import APIAuthError, APIConnectionError, APIRateLimitError
@@ -173,16 +172,17 @@ def _apply_room_sensor_options(
 
     One multi-select field, stored as a list under
     ``external_room_temp_entity``; an older single string is read as a list and
-    folded into the list on save. Offsets are kept only for sensors still
-    selected, clamped to ±3 K and snapped to the 0.5 K step, and dropped when
-    zero. An empty selection removes the keys, which disables the feed.
+    folded into the list on save. Per-sensor offsets are edited on their own
+    number entities; saving the dialog keeps the offsets of still-selected
+    sensors (clamped/snapped) and drops the rest. An empty selection removes the
+    keys, which disables the feed.
     """
     result = dict(options)
     sensors = _room_sensor_list(user_input.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY))
-    raw_offsets = user_input.get(CONF_ROOM_SENSOR_OFFSETS)
+    previous_offsets = options.get(CONF_ROOM_SENSOR_OFFSETS)
     offsets: dict[str, float] = {}
-    if isinstance(raw_offsets, dict):
-        for entity_id, value in raw_offsets.items():
+    if isinstance(previous_offsets, dict):
+        for entity_id, value in previous_offsets.items():
             if entity_id not in sensors:
                 continue
             numeric = normalized_offset(value)
@@ -723,9 +723,16 @@ class QvantumOptionsFlowHandler(OptionsFlow):
                         CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
                     ),
                 }
-            result = _apply_room_sensor_options(
-                {**self.options, **normalized}, user_input
-            )
+            base_options = {**self.options, **normalized}
+            # Offsets are written live by the per-sensor number entities; use
+            # the entry's current value rather than the dialog-start snapshot so
+            # a save cannot revert an offset changed while the dialog was open.
+            live_offsets = self._config_entry.options.get(CONF_ROOM_SENSOR_OFFSETS)
+            if live_offsets is None:
+                base_options.pop(CONF_ROOM_SENSOR_OFFSETS, None)
+            else:
+                base_options[CONF_ROOM_SENSOR_OFFSETS] = live_offsets
+            result = _apply_room_sensor_options(base_options, user_input)
             await self._async_apply_telemetry_choice(user_input.get(CONF_TELEMETRY))
             await self._async_apply_curve_terms(user_input)
             return self.async_create_entry(title="", data=result)
@@ -789,7 +796,6 @@ class QvantumOptionsFlowHandler(OptionsFlow):
                     vol.Optional(CONF_EXTERNAL_ROOM_TEMP_ENTITY): (
                         _external_room_temp_selector(self.hass)
                     ),
-                    vol.Optional(CONF_ROOM_SENSOR_OFFSETS): ObjectSelector(),
                     **_curve_term_schema(self._curve_coordinator()),
                 }
             )
@@ -817,9 +823,6 @@ class QvantumOptionsFlowHandler(OptionsFlow):
         existing_room_sensors = _selected_room_sensors(self.options)
         if existing_room_sensors:
             suggested_room[CONF_EXTERNAL_ROOM_TEMP_ENTITY] = existing_room_sensors
-        existing_room_offsets = self.options.get(CONF_ROOM_SENSOR_OFFSETS)
-        if isinstance(existing_room_offsets, dict) and existing_room_offsets:
-            suggested_room[CONF_ROOM_SENSOR_OFFSETS] = existing_room_offsets
         if suggested_room:
             data_schema = self.add_suggested_values_to_schema(
                 data_schema, suggested_room

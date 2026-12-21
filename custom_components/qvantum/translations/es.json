@@ -858,6 +858,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Curva de calefacción adaptativa: reducción ausencia"
+      },
+      "room_sensor_offset": {
+        "name": "Desplazamiento de sensor de habitación: {sensor}"
       }
     },
     "climate": {
@@ -1004,27 +1007,25 @@
           "modbus_unit_id": "ID de unidad",
           "modbus_scan_interval": "Intervalo de exploración Modbus (segundos)",
           "modbus_write": "Activar escritura mediante Modbus",
-          "external_room_temp_entity": "Fuente de temperatura ambiente externa",
+          "external_room_temp_entity": "Sensores de temperatura exterior de la habitación",
           "telemetry": "Compartir datos de funcionamiento anónimos",
           "curve_solar_term": "Término solar",
           "curve_cop_feedback_term": "Retroalimentación COP",
           "curve_precharge_term": "Precarga",
           "curve_wind_term": "Término viento",
-          "curve_room_integral_term": "Integral del error de la habitación",
-          "room_sensor_offsets": "Desplazamientos de sensores (K)"
+          "curve_room_integral_term": "Integral del error de la habitación"
         },
         "data_description": {
           "modbus_scan_interval": "Con qué frecuencia se consulta la bomba de calor por Modbus TCP. Valores más bajos dan precisión casi en tiempo real de caudal y volumen. El mínimo es 5 segundos. El valor predeterminado es 15 segundos.",
           "modbus_write": "Al activar la escritura Modbus, aceptas la plena responsabilidad de cualquier valor escrito a través de la interfaz. El fabricante no es responsable de los problemas causados por valores incorrectos o fuera de rango, y tales acciones pueden anular la garantía y/o afectar el ciclo de vida y el rendimiento del producto.",
           "scan_interval": "Con qué frecuencia se consulta la API en la nube de Qvantum. Predeterminado: 120 segundos.",
-          "external_room_temp_entity": "Sensor o sensores cuyos valores se envían a la bomba como temperatura exterior de la habitación en cada sondeo mientras la escritura Modbus está activada. Con uno se comporta como antes; con varios se envía la habitación ajustada más fría. Déjelo vacío para desactivar.",
+          "external_room_temp_entity": "Sensor o sensores cuyos valores se envían a la bomba como temperatura exterior de la habitación en cada sondeo mientras la escritura Modbus está activada. Con uno se comporta como antes; con varios se envía la habitación ajustada más fría. Déjelo vacío para desactivar. Los desplazamientos se ajustan en la entidad numérica creada para cada sensor seleccionado.",
           "telemetry": "Un resumen sin identificadores cada cinco días (modelo, firmware, ajustes de la instalación, magnitudes identificadas y algunos contadores). Nunca envía nombres, identificadores de entidad, coordenadas, totales de energía ni series.",
           "curve_solar_term": "Reduce la impulsión según la ganancia solar identificada; identificado y medido, por eso activo por defecto.",
           "curve_cop_feedback_term": "Reduce la impulsión mientras el COP medido esté por debajo de su referencia aprendida",
           "curve_precharge_term": "Aumenta la impulsión ante una entrada de frío prevista",
           "curve_wind_term": "Aumenta la impulsión mientras una sensibilidad al viento identificada indique pérdida adicional",
-          "curve_room_integral_term": "Reduce la impulsión mientras el error de 24 h de la habitación supera su banda muerta; activo por defecto y solo puede bajar la curva.",
-          "room_sensor_offsets": "Mapa de id de entidad de sensor a calibración en kelvin, ±3 en pasos de 0,5; positivo significa que el sensor lee demasiado caliente (valor usado = lectura − offset). Solo se guardan los desplazamientos de sensores seleccionados."
+          "curve_room_integral_term": "Reduce la impulsión mientras el error de 24 h de la habitación supera su banda muerta; activo por defecto y solo puede bajar la curva."
         },
         "description": "Ajustes del modo de conexión actual. Usa reconfigurar para cambiar entre nube y Modbus.",
         "title": "Opciones"
