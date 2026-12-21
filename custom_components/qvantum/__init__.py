@@ -279,6 +279,9 @@ class RuntimeData:
     modbus_host: str = DEFAULT_MODBUS_HOST
     modbus_port: int = DEFAULT_MODBUS_PORT
     modbus_unit_id: int = DEFAULT_MODBUS_UNIT_ID
+    #: Room sensors at setup time; a change needs a reload so the per-sensor
+    #: offset number entities follow the selection.
+    room_sensors: tuple[str, ...] = ()
 
 
 async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) -> bool:
