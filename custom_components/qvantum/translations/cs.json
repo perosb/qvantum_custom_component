@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "Zpětná vazba COP",
           "curve_precharge_term": "Předehřev",
           "curve_wind_term": "Větrný člen",
-          "curve_room_integral_term": "Integrál odchylky místnosti"
+          "curve_room_integral_term": "Integrál odchylky místnosti",
+          "room_sensors": "Senzory místnosti (nejchladnější místnost rozhoduje)",
+          "room_sensor_offsets": "Posuny senzorů místností (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Jak často dotazovat tepelné čerpadlo přes Modbus TCP. Nižší hodnoty poskytují téměř okamžitou přesnost průtoku a objemu. Minimum je 5 sekund. Výchozí je 15 sekund.",

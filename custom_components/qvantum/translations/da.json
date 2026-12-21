@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-feedback",
           "curve_precharge_term": "Foropladning",
           "curve_wind_term": "Vindterm",
-          "curve_room_integral_term": "Rumfejlsintegral"
+          "curve_room_integral_term": "Rumfejlsintegral",
+          "room_sensors": "Rumsensorer (koldeste rum bestemmer)",
+          "room_sensor_offsets": "Offsets for rumsensorer (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Hvor ofte varmepumpen skal forespørges over Modbus TCP. Lavere værdier giver næsten realtidsnøjagtighed for flow og volumen. Minimum er 5 sekunder. Standard er 15 sekunder.",

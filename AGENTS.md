@@ -948,7 +948,11 @@ The rules that must not drift:
   A missing forecast must not widen the scope to all seven knots.
   `write_blocked_by` (deviation sensor, card, diagnostics) says why an active
   cycle wrote nothing — distinct from the readiness `blocker`; `dead_band` and
-  `outside_reach` must stay apart.
+  `outside_reach` must stay apart. Applied writes are journaled in a bounded
+  log (`write_journal`, 30 entries / 7 days) that never reaches the summary.
+  With `room_sensors` set, holding 14 receives the coldest adjusted room
+  (`raw − offset`, offset ±3 K in 0.5 K steps, positive = sensor over-reads);
+  an implausible or self-referencing sensor is skipped per sensor.
 - The learned baseline correction keeps its fitted **offset** on every knot and
   damps the fitted **slope** to zero `TRIM_MAX_DISTANCE_C` outside the observed
   span, the same rule the trims use: a rotation measured over the 10–15 K a

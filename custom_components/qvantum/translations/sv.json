@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-feedback-term",
           "curve_precharge_term": "Förladdningsterm",
           "curve_wind_term": "Vindterm",
-          "curve_room_integral_term": "Rumsfelets integral"
+          "curve_room_integral_term": "Rumsfelets integral",
+          "room_sensors": "Rumsgivare (kallaste rummet styr)",
+          "room_sensor_offsets": "Rumsgivar-offset (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Hur ofta värmepumpen pollas via Modbus TCP. Lägre värden ger nästan realtidsnoggrannhet för flöde och volym. Minimum är 5 sekunder. Standard är 15 sekunder.",

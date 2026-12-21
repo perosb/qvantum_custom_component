@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-terugkoppeling",
           "curve_precharge_term": "Voorverwarmen",
           "curve_wind_term": "Windterm",
-          "curve_room_integral_term": "Ruimtefout-integraal"
+          "curve_room_integral_term": "Ruimtefout-integraal",
+          "room_sensors": "Ruimsensoren (koudste ruimte beslist)",
+          "room_sensor_offsets": "Ruimsensor-offsets (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Hoe vaak de warmtepomp via Modbus TCP wordt gepolld. Lagere waarden geven bijna realtime debiet- en volumenauwkeurigheid. Minimum is 5 seconden. Standaard is 15 seconden.",

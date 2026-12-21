@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-Rückmeldung",
           "curve_precharge_term": "Vorlade-Term",
           "curve_wind_term": "Windterm",
-          "curve_room_integral_term": "Raumfehler-Integral"
+          "curve_room_integral_term": "Raumfehler-Integral",
+          "room_sensors": "Raumsensoren (kältester Raum entscheidet)",
+          "room_sensor_offsets": "Raumsensor-Offsets (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Wie oft die Wärmepumpe über Modbus TCP abgefragt wird. Niedrigere Werte ermöglichen nahezu Echtzeit-Durchfluss- und Volumenmessung. Minimum sind 5 Sekunden. Standard sind 15 Sekunden.",

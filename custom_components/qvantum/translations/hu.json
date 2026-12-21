@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-visszacsatolás",
           "curve_precharge_term": "Előfűtés",
           "curve_wind_term": "Széltag",
-          "curve_room_integral_term": "Szobahiba-integrál"
+          "curve_room_integral_term": "Szobahiba-integrál",
+          "room_sensors": "Szobaszenzorok (a leghűvösebb szoba dönt)",
+          "room_sensor_offsets": "Szobaszenzor offsetek (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Milyen gyakran kérdezze le a hőszivattyút Modbus TCP-n. Az alacsonyabb értékek közel valós idejű áramlás- és térfogatpontosságot adnak. Minimum 5 másodperc. Alapértelmezett 15 másodperc.",

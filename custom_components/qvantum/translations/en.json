@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-feedback term",
           "curve_precharge_term": "Pre-charge term",
           "curve_wind_term": "Wind term",
-          "curve_room_integral_term": "Room-error integral"
+          "curve_room_integral_term": "Room-error integral",
+          "room_sensors": "Room sensors (coldest room rules)",
+          "room_sensor_offsets": "Room sensor offsets (K)"
         },
         "data_description": {
           "modbus_scan_interval": "How often to poll the heat pump over Modbus TCP. Minimum is 5 seconds. Default is 15 seconds.",

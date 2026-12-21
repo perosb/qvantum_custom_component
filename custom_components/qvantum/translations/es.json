@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "Retroalimentación COP",
           "curve_precharge_term": "Precarga",
           "curve_wind_term": "Término viento",
-          "curve_room_integral_term": "Integral del error de la habitación"
+          "curve_room_integral_term": "Integral del error de la habitación",
+          "room_sensors": "Sensores de habitación (manda la habitación más fría)",
+          "room_sensor_offsets": "Desplazamientos de sensores (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Con qué frecuencia se consulta la bomba de calor por Modbus TCP. Valores más bajos dan precisión casi en tiempo real de caudal y volumen. El mínimo es 5 segundos. El valor predeterminado es 15 segundos.",

@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "Retour COP",
           "curve_precharge_term": "Pré-charge",
           "curve_wind_term": "Terme vent",
-          "curve_room_integral_term": "Intégrale de l'écart de pièce"
+          "curve_room_integral_term": "Intégrale de l'écart de pièce",
+          "room_sensors": "Capteurs de pièce (la pièce la plus froide décide)",
+          "room_sensor_offsets": "Décalages des capteurs (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Fréquence d'interrogation de la pompe à chaleur via Modbus TCP. Des valeurs plus basses offrent une précision quasi temps réel du débit et du volume. Minimum 5 secondes. Par défaut 15 secondes.",

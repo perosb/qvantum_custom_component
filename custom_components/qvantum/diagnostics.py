@@ -505,6 +505,16 @@ def _coordinator_diagnostics(coordinator: Any) -> dict[str, Any]:
             "self_reference": getattr(
                 coordinator, "_external_room_feed_self_reference", False
             ),
+            # Multi-room: configured sensors, their offsets and which adjusted
+            # room was selected for holding 14 on the last tick (raw values
+            # included so a surprising pick is checkable).
+            "room_sensors": list(
+                getattr(coordinator, "room_sensor_entities", []) or []
+            ),
+            "room_sensor_offsets": dict(
+                getattr(coordinator, "room_sensor_offsets", {}) or {}
+            ),
+            "house_room": getattr(coordinator, "_house_room_selection", None),
         },
     }
 
