@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Skalibruj ponownie",
-      "description": "Uruchom kalibrację dzienną teraz, zamiast czekać na następną próbę. Wyznacza zysk słoneczny i kolumnę wiatru z historii; nic nie zapisuje do pompy."
+      "description": "Uruchom kalibrację dzienną teraz, zamiast czekać na następną próbę. Wyznacza zysk słoneczny i kolumnę wiatru z historii; nic nie zapisuje do pompy, i odświeża profil zysków wewnętrznych."
     }
   },
   "issues": {

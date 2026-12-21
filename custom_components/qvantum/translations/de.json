@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Neu kalibrieren",
-      "description": "Die Tageskalibrierung jetzt erneut ausführen, statt auf den nächsten Tagesversuch zu warten. Ermittelt Solarertrag und Windspalte aus der Historie; schreibt nichts an die Wärmepumpe."
+      "description": "Die Tageskalibrierung jetzt erneut ausführen, statt auf den nächsten Tagesversuch zu warten. Ermittelt Solarertrag und Windspalte aus der Historie; schreibt nichts an die Wärmepumpe, und aktualisiert das Profil der internen Gewinne."
     }
   },
   "issues": {

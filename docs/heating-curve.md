@@ -1340,7 +1340,10 @@ solar model:
   deviation sensor attributes, diagnostics (`internal_gain` block with buckets,
   per-block t and days, age/stale, excluded sunny hours) and the card term row
   (on/off; the switch is in the options dialog and `qvantum.set_curve_terms`).
-  No summary field and no schema bump: this is local regulation state.
+  `qvantum.recalibrate` returns a short summary (`internal_gain_valid`,
+  `internal_gain_days`, `internal_gain_t_max`, `internal_gain_buckets_c`,
+  `internal_gain_age_hours`) so the profile can be judged without opening the
+  dump. No summary field and no schema bump: this is local regulation state.
 
 ### Optional terms
 

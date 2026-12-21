@@ -2349,6 +2349,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         # column while every entity still shows the old one.
         await self.async_refresh()
         daily = self._daily_model
+        profile = getattr(self, "_internal_gain", None)
+        now_ts = dt_util.utcnow().timestamp()
+        profile_age = (
+            None
+            if profile is None
+            else max(0.0, (now_ts - float(profile.fitted_at)) / 3600.0)
+        )
         return {
             "calibration_ok": self._last_calibration_ok,
             "daily_model_valid": None if daily is None else daily.valid,
@@ -2356,6 +2363,23 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "wind_valid": None if daily is None else daily.wind_valid,
             "wind_hours": None if daily is None else daily.wind_hours,
             "wind_notes": None if daily is None else daily.wind_notes,
+            "internal_gain_valid": (
+                None if profile is None else bool(profile.valid)
+            ),
+            "internal_gain_days": (
+                None if profile is None else int(profile.sample_days)
+            ),
+            "internal_gain_t_max": (
+                None if profile is None else float(profile.t_max)
+            ),
+            "internal_gain_buckets_c": (
+                None
+                if profile is None
+                else {str(block): round(value, 4) for block, value in profile.buckets_c.items()}
+            ),
+            "internal_gain_age_hours": (
+                None if profile_age is None else round(profile_age, 2)
+            ),
         }
 
     @property

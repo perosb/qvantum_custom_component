@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Herkalibreren",
-      "description": "Voer de dagkalibratie nu opnieuw uit in plaats van te wachten op de volgende dagelijkse poging. Bepaalt de zonnewinst en de windkolom uit de historie; schrijft niets naar de warmtepomp."
+      "description": "Voer de dagkalibratie nu opnieuw uit in plaats van te wachten op de volgende dagelijkse poging. Bepaalt de zonnewinst en de windkolom uit de historie; schrijft niets naar de warmtepomp, en vernieuwt het profiel van interne winsten."
     }
   },
   "issues": {

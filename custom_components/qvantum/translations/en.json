@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Recalibrate",
-      "description": "Re-run the day-block calibration now instead of waiting for the next daily attempt. Identifies the solar aperture and the wind column from your history; writes nothing to the heat pump."
+      "description": "Re-run the day-block calibration now instead of waiting for the next daily attempt. Identifies the solar aperture and the wind column from your history; writes nothing to the heat pump, and refreshes the internal-gain profile."
     }
   },
   "issues": {

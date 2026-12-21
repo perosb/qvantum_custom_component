@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Kalibrér igen",
-      "description": "Kør dagskalibreringen igen nu i stedet for at vente på næste daglige forsøg. Finder soludbyttet og vindkolonnen ud fra historikken; skriver intet til varmepumpen."
+      "description": "Kør dagskalibreringen igen nu i stedet for at vente på næste daglige forsøg. Finder soludbyttet og vindkolonnen ud fra historikken; skriver intet til varmepumpen, og opdaterer profilen for interne gevinster."
     }
   },
   "issues": {
