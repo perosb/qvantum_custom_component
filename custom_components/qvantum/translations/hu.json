@@ -1013,7 +1013,9 @@
           "curve_cop_feedback_term": "Csökkenti az előremenőt, amíg a mért COP a tanult referencia alatt van",
           "curve_precharge_term": "Megemeli az előremenőt a jelzett hidegbetörés előtt",
           "curve_wind_term": "Megemeli az előremenőt, ha az azonosított szélérzékenység többletveszteséget jelez",
-          "curve_room_integral_term": "Csökkenti az előremenő hőmérsékletét, amíg a 24 órás szobahiba a holtsáv felett van; alapértelmezés szerint be, és a görbét csak csökkentheti."
+          "curve_room_integral_term": "Csökkenti az előremenő hőmérsékletét, amíg a 24 órás szobahiba a holtsáv felett van; alapértelmezés szerint be, és a görbét csak csökkentheti.",
+          "room_sensors": "Egy vagy több beltéri hőmérséklet-szenzor. Ha be van állítva, a leghűvösebb korrigált szoba kerül a hőszivattyúhoz; hagyja üresen a fenti egyetlen forráshoz.",
+          "room_sensor_offsets": "Szenzor entitás-azonosító hozzárendelése kelvin-kalibrációhoz, ±3 0,5-es lépésekben; pozitív érték azt jelenti, hogy a szenzor túl melegnek mér (használt érték = nyers − offset)."
         },
         "description": "Az aktuális kapcsolódási mód beállításai. A felhő és a Modbus közötti váltáshoz használja az újrakonfigurálást.",
         "title": "Beállítások"

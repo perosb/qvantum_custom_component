@@ -1013,7 +1013,9 @@
           "curve_cop_feedback_term": "Snižuje výstupní teplotu, dokud je měřené COP pod naučenou referencí",
           "curve_precharge_term": "Zvyšuje výstupní teplotu před předpovězeným ochlazením",
           "curve_wind_term": "Zvyšuje výstupní teplotu, když zjištěná citlivost na vítr ukazuje dodatečné ztráty",
-          "curve_room_integral_term": "Snižuje teplotu přívodu, dokud chyba místnosti za 24 h zůstává nad mrtvým pásmem; ve výchozím nastavení zapnuto a křivku pouze snižuje."
+          "curve_room_integral_term": "Snižuje teplotu přívodu, dokud chyba místnosti za 24 h zůstává nad mrtvým pásmem; ve výchozím nastavení zapnuto a křivku pouze snižuje.",
+          "room_sensors": "Jeden nebo více senzorů vnitřní teploty. Je-li nastaveno, do tepelného čerpadla se posílá nejchladnější upravená místnost; prázdné ponechá jediný zdroj výše.",
+          "room_sensor_offsets": "Mapa ID entity senzoru na kalibraci v kelvinech, ±3 v krocích 0,5; kladná hodnota znamená, že senzor čte příliš teplo (raw − offset)."
         },
         "description": "Nastavení aktuálního režimu připojení. Pro přepnutí mezi cloudem a Modbusem použijte nové nastavení.",
         "title": "Možnosti"

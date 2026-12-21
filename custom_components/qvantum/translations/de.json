@@ -1013,7 +1013,9 @@
           "curve_cop_feedback_term": "Senkt den Vorlauf, solange die gemessene COP unter ihrer gelernten Referenz liegt",
           "curve_precharge_term": "Hebt den Vorlauf vor einem prognostizierten Kälteeinbruch an",
           "curve_wind_term": "Hebt den Vorlauf an, solange eine identifizierte Windempfindlichkeit zusätzlichen Verlust meldet",
-          "curve_room_integral_term": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur."
+          "curve_room_integral_term": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur.",
+          "room_sensors": "Ein oder mehrere Innentemperatursensoren. Wenn gesetzt, wird der kälteste angepasste Raum an die Wärmepumpe übergeben; leer lassen für die einzelne Quelle oben.",
+          "room_sensor_offsets": "Zuordnung von Sensor-Entitäts-ID zu Kalibrierung in Kelvin, ±3 in 0,5-Schritten; positiv bedeutet, der Sensor liest zu warm (roh − Offset)."
         },
         "description": "Einstellungen für den aktuellen Verbindungsmodus. Über Rekonfiguration zwischen Cloud und Modbus wechseln.",
         "title": "Optionen"

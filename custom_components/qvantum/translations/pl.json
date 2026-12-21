@@ -1013,7 +1013,9 @@
           "curve_cop_feedback_term": "Obniża zasilanie, gdy zmierzony COP jest poniżej wyuczonego odniesienia",
           "curve_precharge_term": "Podnosi zasilanie przed prognozowanym spadkiem temperatury",
           "curve_wind_term": "Podnosi zasilanie, gdy zidentyfikowana wrażliwość na wiatr wskazuje dodatkowe straty",
-          "curve_room_integral_term": "Obniża temperaturę zasilania, dopóki 24-godzinny błąd pomieszczenia pozostaje powyżej martwej strefy; domyślnie włączona i może tylko obniżać krzywą."
+          "curve_room_integral_term": "Obniża temperaturę zasilania, dopóki 24-godzinny błąd pomieszczenia pozostaje powyżej martwej strefy; domyślnie włączona i może tylko obniżać krzywą.",
+          "room_sensors": "Jeden lub więcej czujników temperatury wewnętrznej. Po ustawieniu do pompy ciepła trafia najchłodniejsze skorygowane pomieszczenie; pozostaw puste, aby użyć pojedynczego źródła powyżej.",
+          "room_sensor_offsets": "Mapa identyfikatora encji czujnika na kalibrację w kelwinach, ±3 w krokach co 0,5; wartość dodatnia oznacza, że czujnik czyta zbyt ciepło (używana wartość = odczyt − offset)."
         },
         "description": "Ustawienia bieżącego trybu połączenia. Użyj rekonfiguracji, aby przełączyć między chmurą a Modbusem.",
         "title": "Opcje"

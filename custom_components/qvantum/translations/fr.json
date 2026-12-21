@@ -1013,7 +1013,9 @@
           "curve_cop_feedback_term": "Réduit le départ tant que le COP mesuré reste sous sa référence apprise",
           "curve_precharge_term": "Augmente le départ avant un coup de froid prévu",
           "curve_wind_term": "Augmente le départ tant qu'une sensibilité au vent identifiée signale une perte supplémentaire",
-          "curve_room_integral_term": "Réduit le départ tant que l'écart de pièce sur 24 h reste au-dessus de sa bande morte ; actif par défaut et ne peut que baisser la courbe."
+          "curve_room_integral_term": "Réduit le départ tant que l'écart de pièce sur 24 h reste au-dessus de sa bande morte ; actif par défaut et ne peut que baisser la courbe.",
+          "room_sensors": "Un ou plusieurs capteurs de température intérieure. Si défini, la pièce ajustée la plus froide est envoyée à la pompe ; laissez vide pour utiliser la source unique ci-dessus.",
+          "room_sensor_offsets": "Correspondance entre l'entité capteur et la calibration en kelvin, ±3 par pas de 0,5 ; une valeur positive signifie que le capteur lit trop chaud (valeur utilisée = lecture − offset)."
         },
         "description": "Paramètres du mode de connexion actuel. Utilisez la reconfiguration pour basculer entre le cloud et Modbus.",
         "title": "Options"

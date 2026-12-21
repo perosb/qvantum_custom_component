@@ -1013,7 +1013,9 @@
           "curve_cop_feedback_term": "Sænker fremløbet, mens den målte COP ligger under sin indlærte reference",
           "curve_precharge_term": "Hæver fremløbet forud for et varslet kuldetryk",
           "curve_wind_term": "Hæver fremløbet, mens en identificeret vindfølsomhed viser ekstra tab",
-          "curve_room_integral_term": "Sænker fremløbstemperaturen, mens 24-timers rumfejlen ligger over sit dødbånd; slået til som standard og sænker kun kurven."
+          "curve_room_integral_term": "Sænker fremløbstemperaturen, mens 24-timers rumfejlen ligger over sit dødbånd; slået til som standard og sænker kun kurven.",
+          "room_sensors": "En eller flere indeklimesensorer. Når sat, sendes det koldeste justerede rum til varmepumpen; lad være tom for den enkelte kilde ovenfor.",
+          "room_sensor_offsets": "Kort fra sensorentitets-id til kalibrering i kelvin, ±3 i trin på 0,5; positiv betyder, at sensoren læser for varmt (rå − offset)."
         },
         "description": "Indstillinger for den aktuelle forbindelsestilstand. Brug genkonfiguration til at skifte mellem sky og Modbus.",
         "title": "Indstillinger"
