@@ -1285,6 +1285,11 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             # idle (calm weather, or no evidence) looks exactly like one that is
             # switched off, which is the common case for wind.
             "terms": dict(getattr(self.coordinator, "terms", {}) or {}),
+            # Bounded log of applied point writes (newest last): what the
+            # table received, when, and which driver moved it.
+            "write_journal": [
+                dict(entry) for entry in (snapshot.write_journal or ())
+            ],
             "wind_valid": (
                 None if snapshot.daily_model is None else snapshot.daily_model.wind_valid
             ),

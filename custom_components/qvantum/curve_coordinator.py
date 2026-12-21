@@ -174,6 +174,12 @@ TRIM_SEED_MAX_AGE_DAYS = 90.0
 #: baseline the learning has *moved* must reject the seed.
 TRIM_SEED_BASELINE_TOLERANCE_C = 0.05
 INDOOR_MARGIN_CYCLES = 96  # 24 h at 15 min
+#: The bounded write journal kept in the curve store and shown on the
+#: adjustment sensor/card. The cap is load-bearing: an unbounded journal would
+#: grow in .storage forever and push the state attributes toward HA's 16 KB cap.
+WRITE_JOURNAL_MAX_ENTRIES = 30
+WRITE_JOURNAL_MAX_AGE_DAYS = 7.0
+
 READY_WINDOW_DAYS = 3
 #: How many active segments the store keeps. The readiness window is three
 #: local days, so a handful of recent segments covers every hour it can
@@ -483,6 +489,10 @@ class CurveSnapshot:
     #: made (or the module is not controlling). Unlike ``blocker`` — the
     #: readiness gate — this answers "why did the table not move this cycle?".
     write_blocked_by: str | None = None
+    #: Bounded log of applied point writes, oldest first: what the pump's table
+    #: received, when, which knot and which driver (``trim`` / ``adjustment`` /
+    #: ``baseline`` / ``shape`` / ``activation``).
+    write_journal: tuple[dict[str, Any], ...] = ()
 
 
 def freeze_baseline(settings: Mapping[str, Any]) -> dict[str, float] | None:
@@ -515,6 +525,43 @@ def _restored_number(value: Any, low: float, high: float) -> float | None:
     if not math.isfinite(numeric):
         return None
     return max(low, min(high, numeric))
+
+
+def _write_journal_entry(value: Any) -> dict[str, Any] | None:
+    """Validate one stored journal entry; drop malformed state on restore."""
+    if not isinstance(value, dict):
+        return None
+    knot = value.get("knot")
+    if knot not in CURVE_KEYS:
+        return None
+    ts = finite(value.get("ts"))
+    to_c = value.get("to_c")
+    if ts is None or isinstance(to_c, bool) or not isinstance(to_c, (int, float)):
+        return None
+    from_c = value.get("from_c")
+    if isinstance(from_c, bool) or (
+        from_c is not None and not isinstance(from_c, (int, float))
+    ):
+        from_c = None
+    driver = value.get("driver")
+    if not isinstance(driver, str) or not driver:
+        return None
+    raw_terms = value.get("terms")
+    terms: dict[str, float] = {}
+    if isinstance(raw_terms, dict):
+        for name, raw in raw_terms.items():
+            numeric = finite(raw)
+            if isinstance(name, str) and numeric is not None:
+                terms[name] = round(numeric, 3)
+    return {
+        "ts": float(ts),
+        "knot": str(knot),
+        "from_c": None if from_c is None else int(from_c),
+        "to_c": int(to_c),
+        "delta_c": None if from_c is None else float(to_c - int(from_c)),
+        "driver": driver,
+        "terms": terms,
+    }
 
 
 def _restored_stamp(
@@ -1237,6 +1284,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: Why the last cycle wrote nothing; per-cycle diagnostics, in memory
         #: only (same class as ``_write_scope``).
         self._write_blocked_by: str | None = None
+        #: Knots the last write plan forced or projected: the journal labels
+        #: those ``shape`` rather than a term. In memory, like _write_scope.
+        self._write_forced_keys: frozenset[str] = frozenset()
+        #: Bounded write journal (see WRITE_JOURNAL_MAX_ENTRIES).
+        self._write_journal: deque[dict[str, Any]] = deque(
+            maxlen=WRITE_JOURNAL_MAX_ENTRIES
+        )
         #: Setpoint regime for the comfort integral: the recorder keeps no
         #: target history, so the window is cut at the last change. In memory
         #: only (like the cap's own margin window): after a restart it starts
@@ -1636,6 +1690,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 str(bucket): count for bucket, count in self._cop_samples.items()
             },
             "terms": dict(self._terms),
+            "write_journal": [dict(entry) for entry in self._write_journal]
+            if getattr(self, "_write_journal", None)
+            else [],
         }
 
     def _segments(self) -> list[tuple[float, float | None]]:
@@ -2076,6 +2133,19 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             for key in ("solar", "cop_feedback", "precharge", "wind", "room_integral"):
                 if key in terms:
                     self._terms[key] = bool(terms[key])
+        journal_state = data.get("write_journal")
+        if isinstance(journal_state, list):
+            restored_journal: deque[dict[str, Any]] = deque(
+                maxlen=WRITE_JOURNAL_MAX_ENTRIES
+            )
+            now_ts = dt_util.utcnow().timestamp()
+            cutoff = now_ts - WRITE_JOURNAL_MAX_AGE_DAYS * 86400.0
+            for item in journal_state:
+                entry = _write_journal_entry(item)
+                if entry is None or entry["ts"] < cutoff:
+                    continue
+                restored_journal.append(entry)
+            self._write_journal = restored_journal
         if self.active and self._active_since_ts is None:
             # A store written before this field existed, or an activation this
             # process never saw, leaves the start unknown. Stamp the moment the
@@ -2242,9 +2312,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             )
             if response is None:
                 raise HomeAssistantError(f"Could not write {key}")
+            # A failed live read leaves `live` as the shared values mapping;
+            # read the held value before the optimistic update overwrites it.
+            from_c = self._pump_point(live, key)
             await handle_setting_update_response(
                 response, self._main, "values", key, value
             )
+            self._record_write(key, from_c, int(value), driver="activation")
             await asyncio.sleep(WRITE_PAUSE_SECONDS)
         response = await self._async_write_or_revert(
             client.set_indoor_temperature_offset(device_id, 0),
@@ -2469,6 +2543,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return
         self._write_blocked_by = None
         for key, value in writes:
+            # Read the pump's held value before the optimistic update below
+            # writes the new value into the shared mapping.
+            from_c = self._pump_point(values, key)
             response = await self._async_write_or_revert(
                 client.set_heating_curve_point(device_id, key, value),
                 label=f"{key}={value}",
@@ -2478,7 +2555,76 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             await handle_setting_update_response(
                 response, self._main, "values", key, value
             )
+            self._record_write(key, from_c, int(value), result=result)
             await asyncio.sleep(WRITE_PAUSE_SECONDS)
+
+    def _write_driver(self, key: str, result: Any) -> str:
+        """What moved a knot: the plan's shape repair or the dominant term."""
+        if key in getattr(self, "_write_forced_keys", ()):
+            return "shape"
+        trims = getattr(result, "trims", None) or {}
+        trim = trims.get(key, 0.0) if isinstance(trims, Mapping) else 0.0
+        adjustment = getattr(result, "adjustment_c", 0.0) or 0.0
+        if abs(trim) > abs(adjustment):
+            return "trim"
+        if adjustment != 0.0:
+            return "adjustment"
+        if trim != 0.0:
+            return "trim"
+        return "baseline"
+
+    def _record_write(
+        self,
+        key: str,
+        from_c: int | None,
+        to_c: int,
+        *,
+        result: Any | None = None,
+        driver: str | None = None,
+    ) -> None:
+        """Append one applied write to the bounded journal and prune old ones."""
+        journal = getattr(self, "_write_journal", None)
+        if journal is None:
+            journal = deque(maxlen=WRITE_JOURNAL_MAX_ENTRIES)
+            self._write_journal = journal
+        now = dt_util.utcnow().timestamp()
+        terms: dict[str, float] = {}
+        if result is not None:
+            for field_name in (
+                "adjustment_c",
+                "solar_c",
+                "load_c",
+                "wind_c",
+                "room_integral_c",
+                "cop_c",
+                "precharge_c",
+            ):
+                value = finite(getattr(result, field_name, None))
+                if value is not None:
+                    terms[field_name] = round(value, 3)
+            trims = getattr(result, "trims", None)
+            if isinstance(trims, Mapping):
+                trim = finite(trims.get(key))
+                if trim is not None:
+                    terms["trim_c"] = round(trim, 3)
+        journal.append(
+            {
+                "ts": now,
+                "knot": key,
+                "from_c": from_c,
+                "to_c": int(to_c),
+                "delta_c": None if from_c is None else float(to_c - from_c),
+                "driver": driver or self._write_driver(key, result),
+                "terms": terms,
+            }
+        )
+        cutoff = now - WRITE_JOURNAL_MAX_AGE_DAYS * 86400.0
+        while journal and finite(journal[0].get("ts")) is not None and float(
+            journal[0]["ts"]
+        ) < cutoff:
+            journal.popleft()
+        if journal and finite(journal[0].get("ts")) is None:
+            journal.popleft()
 
     def _points_in_reach(
         self,
@@ -2620,6 +2766,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 targets[key] = previous
                 projected.add(key)
             previous = targets[key]
+        self._write_forced_keys = frozenset(forced | projected)
 
         return [
             (key, targets[key])
@@ -4701,6 +4848,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 None if result is None else result.cap_ceiling_c
             ),
             write_blocked_by=self._write_blocked_by,
+            write_journal=tuple(
+                dict(entry) for entry in getattr(self, "_write_journal", ())
+            ),
             pump_room_c=pump_room.value_c,
             pump_room_source=pump_room.source,
             model=self._model,

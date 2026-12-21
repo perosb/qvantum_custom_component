@@ -133,6 +133,7 @@ const STRINGS = {
     days: "d",
     advice: { reduce: "Reduce", ok: "OK", increase: "Increase" },
     adviceMedian: "median",
+    lastWrite: "Last write",
   },
   sv: {
     baseline: "Baslinje (fryst)",
@@ -187,6 +188,7 @@ const STRINGS = {
     days: "d",
     advice: { reduce: "Sänk", ok: "OK", increase: "Höj" },
     adviceMedian: "median",
+    lastWrite: "Senaste skrivning",
   },
 };
 
@@ -278,6 +280,18 @@ function trimInForce(knots, at) {
  * snapshot that lands the module in shadow, so an `active` gate would hide the
  * very reasons that stopped the writes.
  */
+/** One-line summary of the last applied write, or null without a journal. */
+function lastWriteLine(model, t) {
+  const journal = model.writeJournal || [];
+  if (!journal.length) return null;
+  const last = journal[journal.length - 1];
+  const from =
+    last.from_c === null || last.from_c === undefined
+      ? "–"
+      : fmt(last.from_c, 0);
+  return `${t.lastWrite}: ${last.knot} ${from}→${fmt(last.to_c, 0)} (${last.driver})`;
+}
+
 function writeBlockedChip(model, t) {
   if (!model.writeBlockedBy) return null;
   const reason =
@@ -648,6 +662,7 @@ class QvantumCurveCard extends HTMLElement {
         clamped: attr(adj, "clamped") === true,
         capped: attr(adj, "capped_by_indoor") === true,
         loadMean: num(attr(adj, "load_power_mean_w")),
+        writeJournal: attr(adj, "write_journal") || [],
         loadCoverage: num(attr(adj, "load_power_coverage_hours")),
       },
       extrapolated: points
@@ -1130,6 +1145,8 @@ class QvantumCurveCard extends HTMLElement {
     // The indoor cap is a band whose edges follow the 24 h room error; showing
     // it while the cap is only *armed* answers "how close is it?" before the
     // warn chip ever appears.
+    const lastWrite = lastWriteLine(model, t);
+    if (lastWrite) footer.push(`<span>${esc(lastWrite)}</span>`);
     const roomMean = model.adjustment?.roomMean ?? null;
     if (model.capArmed && roomMean !== null && !model.adjustment?.capped) {
       footer.push(
@@ -1161,7 +1178,7 @@ if (typeof window !== "undefined") {
   }
 }
 
-export { niceTicks, trimInForce, writeBlockedChip };
+export { niceTicks, trimInForce, writeBlockedChip, lastWriteLine };
 
 console.info(
   `%c QVANTUM-CURVE-CARD %c v${CARD_VERSION} `,
