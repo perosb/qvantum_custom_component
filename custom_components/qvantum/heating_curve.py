@@ -35,7 +35,9 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TypeGuard
+from zoneinfo import ZoneInfo
 
 from qvantum_client.modbus.maps import HEATING_CURVE_OUTDOOR_TEMPS
 
@@ -2262,4 +2264,88 @@ def compute_curve(
         wind_c=wind_c,
         wind_relative_per_ms=wind_applied_relative_per_ms(daily_model),
         wind_evidence=wind_evidence(daily_model),
+    )
+
+
+#: The comfort band around the target: a reading within ±0.5 K of the target is
+#: comfortable. A reading numerically below the target but inside the band is
+#: not a missed hour; K·h is counted from the band's lower edge.
+COMFORT_BAND_C = 0.5
+#: Local hours [22, 06) counted as night for the night/day split.
+COMFORT_NIGHT_START_HOUR = 22
+COMFORT_NIGHT_END_HOUR = 6
+
+
+@dataclass(frozen=True)
+class ComfortTracking:
+    """How far the rooms fall below the comfort band over the window."""
+
+    degree_hours_c_h: float
+    band_c: float
+    median_c: float
+    hours_under: int
+    hours_total: int
+    share_under: float
+    night_degree_hours_c_h: float
+    day_degree_hours_c_h: float
+
+
+def comfort_degree_hours(
+    hourly_errors: Mapping[int, float],
+    now_ts: int,
+    tz: ZoneInfo,
+    *,
+    window_start: float,
+    minimum_hours: int,
+    target_since_ts: float | None = None,
+) -> ComfortTracking | None:
+    """Degree-hours below the comfort band, over the hourly room errors.
+
+    ``hourly_errors`` is ``indoor − target`` per hour (the same series the room
+    error summary reads). An hour counts as *under* only below the band's lower
+    edge (``error < −COMFORT_BAND_C``) and contributes how far below it the room
+    sits: ``max(0, −(error + band))`` K for that hour — so a room holding steady
+    at target −1.0 K accumulates 0.5 K·h per hour, not 1.0.
+
+    The window starts at ``window_start`` and is cut at ``target_since_ts``: the
+    recorder keeps no target history, so averaging across a setpoint change
+    would judge the house by a target it no longer has. ``None`` until
+    ``minimum_hours`` usable hours exist inside the regime, never 0 in place of
+    no data.
+    """
+    start = window_start
+    if target_since_ts is not None:
+        start = max(start, float(target_since_ts))
+    samples: list[tuple[int, float]] = []
+    for ts, value in hourly_errors.items():
+        if ts < start or ts >= now_ts:
+            continue
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            numeric = float(value)
+            if math.isfinite(numeric):
+                samples.append((int(ts), numeric))
+    if len(samples) < minimum_hours:
+        return None
+    night = 0.0
+    day = 0.0
+    hours_under = 0
+    for ts, value in samples:
+        if value < -COMFORT_BAND_C:
+            hours_under += 1
+            contribution = -(value + COMFORT_BAND_C)
+            hour = datetime.fromtimestamp(ts, tz).hour
+            if hour >= COMFORT_NIGHT_START_HOUR or hour < COMFORT_NIGHT_END_HOUR:
+                night += contribution
+            else:
+                day += contribution
+    total = night + day
+    return ComfortTracking(
+        degree_hours_c_h=round(total, 2),
+        band_c=COMFORT_BAND_C,
+        median_c=round(median([value for _, value in samples]), 2),
+        hours_under=hours_under,
+        hours_total=len(samples),
+        share_under=round(100.0 * hours_under / len(samples), 1),
+        night_degree_hours_c_h=round(night, 2),
+        day_degree_hours_c_h=round(day, 2),
     )

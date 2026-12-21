@@ -70,6 +70,7 @@ with patch(
                 QvantumCurrentEntity,
                 QvantumCurveAdjustmentSensor,
                 QvantumCurveAdviceSensor,
+                QvantumCurveComfortSensor,
                 QvantumCurveCoverageSensor,
                 QvantumCurveDeviationSensor,
                 QvantumCurvePointSensor,
@@ -1381,6 +1382,49 @@ class TestQvantumCurveSensors:
         assert entity.native_value is None
         assert entity.available is False
 
+    def test_comfort_sensor_reports_degree_hours_below_the_band(self, mock_device):
+        coordinator = _curve_coordinator(
+            _curve_snapshot(
+                comfort_degree_hours_c_h=1.75,
+                comfort_band_c=0.5,
+                comfort_median_c=-0.4,
+                comfort_hours_under=5,
+                comfort_hours_total=72,
+                comfort_share_under=6.9,
+                comfort_night_degree_hours_c_h=1.25,
+                comfort_day_degree_hours_c_h=0.5,
+                comfort_target_c=21.0,
+                comfort_source="room_temp_external",
+            )
+        )
+        entity = QvantumCurveComfortSensor(
+            coordinator, "adaptive_curve_comfort", mock_device
+        )
+
+        assert entity.native_value == 1.75
+        assert entity.available is True
+        assert entity._attr_native_unit_of_measurement == "°C·h"
+        assert entity.extra_state_attributes == {
+            "band_c": 0.5,
+            "median_c": -0.4,
+            "hours_under": 5,
+            "hours_total": 72,
+            "share_under": 6.9,
+            "target_c": 21.0,
+            "source": "room_temp_external",
+            "night_degree_hours_c_h": 1.25,
+            "day_degree_hours_c_h": 0.5,
+        }
+
+    def test_comfort_sensor_unavailable_until_a_day_in_the_regime(self, mock_device):
+        coordinator = _curve_coordinator(_curve_snapshot())
+        entity = QvantumCurveComfortSensor(
+            coordinator, "adaptive_curve_comfort", mock_device
+        )
+
+        assert entity.native_value is None
+        assert entity.available is False
+
     def test_advice_sensor_says_ok_inside_the_dead_band(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot())
         entity = QvantumCurveAdviceSensor(
@@ -2380,6 +2424,7 @@ class TestSensorSetup:
         assert "adaptive_curve_adjustment" in allowed
         assert "adaptive_curve_deviation" in allowed
         assert "adaptive_curve_room_error" in allowed
+        assert "adaptive_curve_comfort" in allowed
         assert "adaptive_curve_solar_model" in allowed
         assert "adaptive_curve_coverage" in allowed
         assert "compressor_power" in allowed

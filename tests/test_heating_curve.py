@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import random
 import statistics
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -12,6 +14,7 @@ from custom_components.qvantum.heating_curve import (
     BASELINE_MAX_CORRECTION_C,
     BASELINE_MIN_CORRECTION_C,
     CAP_EPSILON_C,
+    COMFORT_BAND_C,
     COP_FEEDBACK_MAX_C,
     INDOOR_CAP_C,
     LOAD_MAX_C,
@@ -37,6 +40,7 @@ from custom_components.qvantum.heating_curve import (
     PumpRoomReading,
     apply_indoor_cap,
     bt2_fallback_c,
+    comfort_degree_hours,
     compute_curve,
     cop_feedback_adjustment_c,
     corrected_baseline,
@@ -2648,3 +2652,81 @@ def test_measured_age_hours() -> None:
     )
     # A clock jump must not read as "very fresh" from the other side either.
     assert measured_age_hours(1_000_000.0 + 3600, 1_000_000.0) == 0.0
+
+
+def _hour_ts(text: str) -> int:
+    return int(datetime.fromisoformat(text).timestamp())
+
+
+def test_comfort_counts_only_hours_below_the_band_edge() -> None:
+    """Inside ±0.5 K is comfortable; K·h is measured from the lower edge."""
+    utc = ZoneInfo("UTC")
+    base = _hour_ts("2026-12-01T00:00:00")
+    errors = {
+        base: 1.0,  # warm
+        base + 3600: 0.0,
+        base + 7200: -0.3,  # below target, inside the band
+        base + 10800: -0.5,  # exactly on the edge: not under
+        base + 14400: -1.0,  # 0.5 K below the band
+    }
+    track = comfort_degree_hours(
+        errors,
+        base + 5 * 3600,
+        utc,
+        window_start=base - 3600,
+        minimum_hours=5,
+    )
+    assert track is not None
+    assert track.band_c == COMFORT_BAND_C
+    assert track.degree_hours_c_h == pytest.approx(0.5)
+    assert track.hours_under == 1
+    assert track.hours_total == 5
+    assert track.share_under == pytest.approx(20.0)
+    assert track.median_c == pytest.approx(-0.3)
+
+
+def test_comfort_window_is_cut_at_the_setpoint_change() -> None:
+    utc = ZoneInfo("UTC")
+    base = _hour_ts("2026-12-01T00:00:00")
+    errors = {base + index * 3600: -3.0 for index in range(6)}
+    since = base + 4 * 3600
+    track = comfort_degree_hours(
+        errors,
+        base + 6 * 3600,
+        utc,
+        window_start=base,
+        minimum_hours=2,
+        target_since_ts=since,
+    )
+    assert track is not None
+    assert track.hours_total == 2
+    assert track.degree_hours_c_h == pytest.approx(2 * 2.5)
+    # Too little history inside the new regime: unknown, not zero.
+    assert (
+        comfort_degree_hours(
+            errors,
+            base + 6 * 3600,
+            utc,
+            window_start=base,
+            minimum_hours=3,
+            target_since_ts=since,
+        )
+        is None
+    )
+
+
+def test_comfort_splits_night_and_day_in_local_hours() -> None:
+    stockholm = ZoneInfo("Europe/Stockholm")
+    night_ts = _hour_ts("2026-12-01T23:00:00+01:00")
+    day_ts = _hour_ts("2026-12-01T12:00:00+01:00")
+    track = comfort_degree_hours(
+        {night_ts: -1.0, day_ts: -1.0},
+        night_ts + 3600,
+        stockholm,
+        window_start=day_ts - 3600,
+        minimum_hours=1,
+    )
+    assert track is not None
+    assert track.night_degree_hours_c_h == pytest.approx(0.5)
+    assert track.day_degree_hours_c_h == pytest.approx(0.5)
+    assert track.degree_hours_c_h == pytest.approx(1.0)

@@ -641,6 +641,9 @@
       "adaptive_curve_room_error": {
         "name": "Courbe de chauffage adaptative : écart de pièce"
       },
+      "adaptive_curve_comfort": {
+        "name": "Courbe de chauffage adaptative : confort"
+      },
       "adaptive_curve_advice": {
         "name": "Courbe de chauffage adaptative : conseil"
       },

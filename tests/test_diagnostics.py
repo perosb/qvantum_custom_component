@@ -977,6 +977,16 @@ def test_every_curve_snapshot_field_reaches_the_dump() -> None:
         "room_error_p90_abs_c": "room_error.p90_abs_c",
         "room_error_samples": "room_error.samples",
         "room_error_source": "room_error.source",
+        "comfort_degree_hours_c_h": "comfort.degree_hours_c_h",
+        "comfort_band_c": "comfort.band_c",
+        "comfort_median_c": "comfort.median_c",
+        "comfort_hours_under": "comfort.hours_under",
+        "comfort_hours_total": "comfort.hours_total",
+        "comfort_share_under": "comfort.share_under",
+        "comfort_night_degree_hours_c_h": "comfort.night_degree_hours_c_h",
+        "comfort_day_degree_hours_c_h": "comfort.day_degree_hours_c_h",
+        "comfort_target_c": "comfort.target_c",
+        "comfort_source": "comfort.source",
     }
     missing: list[str] = []
     for snapshot_field in fields(CurveSnapshot):

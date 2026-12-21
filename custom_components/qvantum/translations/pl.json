@@ -641,6 +641,9 @@
       "adaptive_curve_room_error": {
         "name": "Adaptacyjna krzywa grzewcza: odchylenie w pomieszczeniu"
       },
+      "adaptive_curve_comfort": {
+        "name": "Adaptacyjna krzywa grzewcza: komfort"
+      },
       "adaptive_curve_advice": {
         "name": "Adaptacyjna krzywa grzewcza: zalecenie"
       },

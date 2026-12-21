@@ -641,6 +641,9 @@
       "adaptive_curve_room_error": {
         "name": "Adaptiv värmekurva: rumsavvikelse"
       },
+      "adaptive_curve_comfort": {
+        "name": "Adaptiv värmekurva: komfort"
+      },
       "adaptive_curve_advice": {
         "name": "Adaptiv värmekurva: råd"
       },
