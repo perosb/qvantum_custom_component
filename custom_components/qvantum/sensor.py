@@ -1277,6 +1277,13 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             "precharge_c": snapshot.precharge_c,
             # The one term that reads the house's outcome; one-sided downward.
             "room_integral_c": snapshot.room_integral_c,
+            # One-sided downward: the internal-gain term lowers the supply in
+            # the hours the house reliably gains heat.
+            "internal_gain_c": snapshot.internal_gain_c,
+            "internal_gain_valid": snapshot.internal_gain_valid,
+            "internal_gain_bucket_c": snapshot.internal_gain_bucket_c,
+            "internal_gain_sample_days": snapshot.internal_gain_sample_days,
+            "internal_gain_t_max": snapshot.internal_gain_t_max,
             # One-sided (0…WIND_MAX_C) and 0 unless the optional wind term is
             # enabled and the identified coefficient passed its gates.
             "wind_c": snapshot.wind_c,
@@ -1418,6 +1425,11 @@ class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
             # The value the pump's own room term is computed from: the
             # configured reading (the external one in the external mode), with
             # BT2 only as a fallback when that reading is missing.
+            "internal_gain_c": snapshot.internal_gain_c,
+            "internal_gain_valid": snapshot.internal_gain_valid,
+            "internal_gain_bucket_c": snapshot.internal_gain_bucket_c,
+            "internal_gain_sample_days": snapshot.internal_gain_sample_days,
+            "internal_gain_t_max": snapshot.internal_gain_t_max,
             "pump_room_c": snapshot.pump_room_c,
             # ``configured`` / ``bt2`` / ``none``. BT2 stands in only when it is
             # a probe the pump reports: an unconnected one holds -30 C, and

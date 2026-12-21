@@ -769,6 +769,37 @@ def _curve_comfort_diagnostics(snapshot: Any) -> dict[str, Any] | None:
     }
 
 
+def _curve_internal_gain_diagnostics(profile: Any, now_ts: float) -> dict[str, Any] | None:
+    """Mirror the learned internal-gain profile and its age/staleness."""
+    if profile is None:
+        return None
+    fitted_at = getattr(profile, "fitted_at", None)
+    age_hours = (
+        None
+        if not isinstance(fitted_at, (int, float)) or isinstance(fitted_at, bool)
+        else max(0.0, (now_ts - float(fitted_at)) / 3600.0)
+    )
+    return {
+        "valid": bool(getattr(profile, "valid", False)),
+        "buckets_c": {
+            str(key): value for key, value in (profile.buckets_c or {}).items()
+        },
+        "block_t": {
+            str(key): value for key, value in (profile.block_t or {}).items()
+        },
+        "block_days": {
+            str(key): value for key, value in (profile.block_days or {}).items()
+        },
+        "sample_days": getattr(profile, "sample_days", None),
+        "t_max": getattr(profile, "t_max", None),
+        "fitted_at": fitted_at,
+        "age_hours": None if age_hours is None else round(age_hours, 2),
+        "stale": None if age_hours is None else age_hours > 48.0,
+        "ghi_excluded_hours": getattr(profile, "ghi_excluded_hours", None),
+        "notes": getattr(profile, "notes", ""),
+    }
+
+
 def _point_names(snapshot: Any, attribute: str) -> list[str]:
     """A snapshot's knot tuple as a list of names, ``[]`` when it has none.
 
@@ -869,6 +900,9 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # fleet prior), so `wind_valid: false` beside a non-zero `wind_c` is
         # expected — `wind_evidence` says which fit supplied it.
         "wind_c": getattr(snapshot, "wind_c", None),
+        "internal_gain": _curve_internal_gain_diagnostics(
+            getattr(coordinator, "_internal_gain", None), now_ts
+        ),
         "wind_relative_per_ms": getattr(snapshot, "wind_relative_per_ms", None),
         "wind_evidence": getattr(snapshot, "wind_evidence", None),
         # The room-error integral: the only term that reads the outcome. Its
@@ -876,6 +910,13 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # has to carry, and a value pinned at -ROOM_INTEGRAL_MAX_C says the
         # gain is too high — both invisible from the shared adjustment alone.
         "room_integral_c": getattr(snapshot, "room_integral_c", None),
+        "internal_gain_c": getattr(snapshot, "internal_gain_c", None),
+        "internal_gain_valid": getattr(snapshot, "internal_gain_valid", None),
+        "internal_gain_bucket_c": getattr(snapshot, "internal_gain_bucket_c", None),
+        "internal_gain_sample_days": getattr(
+            snapshot, "internal_gain_sample_days", None
+        ),
+        "internal_gain_t_max": getattr(snapshot, "internal_gain_t_max", None),
         # The accumulator itself (the snapshot carries what this cycle used) and
         # the sample count behind the mean it stepped on.
         "room_integral": getattr(coordinator, "_room_integral", None),

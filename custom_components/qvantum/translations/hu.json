@@ -1014,7 +1014,8 @@
           "curve_precharge_term": "Előfűtés",
           "curve_wind_term": "Széltag",
           "curve_room_integral_term": "Szobahiba-integrál",
-          "curve_load_term": "Terhelés-tag"
+          "curve_load_term": "Terhelés-tag",
+          "curve_internal_gain_term": "Belső hőnyereség"
         },
         "data_description": {
           "modbus_scan_interval": "Milyen gyakran kérdezze le a hőszivattyút Modbus TCP-n. Az alacsonyabb értékek közel valós idejű áramlás- és térfogatpontosságot adnak. Minimum 5 másodperc. Alapértelmezett 15 másodperc.",
@@ -1027,7 +1028,8 @@
           "curve_precharge_term": "Megemeli az előremenőt a jelzett hidegbetörés előtt",
           "curve_wind_term": "Megemeli az előremenőt, ha az azonosított szélérzékenység többletveszteséget jelez",
           "curve_room_integral_term": "Csökkenti az előremenő hőmérsékletét, amíg a 24 órás szobahiba a holtsáv felett van; alapértelmezés szerint be, és a görbét csak csökkentheti.",
-          "curve_load_term": "Csökkenti az előremenőt, ha a mért fűtési teljesítmény a modell cél szobahőmérséklethez tartozó igénye alatt marad; mért és alapértelmezés szerint be, és csak csökkenti a görbét."
+          "curve_load_term": "Csökkenti az előremenőt, ha a mért fűtési teljesítmény a modell cél szobahőmérséklethez tartozó igénye alatt marad; mért és alapértelmezés szerint be, és csak csökkenti a görbét.",
+          "curve_internal_gain_term": "Opt-in: csökkenti a előremenőt azokban az órákban, amikor a ház megbízhatóan nyer hőt (főzés, TV, emberek), az utolsó 30 nap recorder-statisztikájából tanulva és 3 órás blokkonként helyben validálva."
         },
         "description": "Az aktuális kapcsolódási mód beállításai. A felhő és a Modbus közötti váltáshoz használja az újrakonfigurálást.",
         "title": "Beállítások"
@@ -1086,6 +1088,10 @@
         "load": {
           "name": "Terhelés-tag",
           "description": "Csökkenti az előremenőt, ha a mért fűtési teljesítmény a modell igénye alatt marad; alapértelmezés szerint be, és csak csökkenti a görbét"
+        },
+        "internal_gain": {
+          "name": "Belső hőnyereség",
+          "description": "Opt-in: csökkenti a előremenőt azokban az órákban, amikor a ház megbízhatóan nyer hőt (főzés, TV, emberek), az utolsó 30 nap recorder-statisztikájából tanulva és 3 órás blokkonként helyben validálva."
         }
       }
     },

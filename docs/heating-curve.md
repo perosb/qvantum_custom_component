@@ -1308,6 +1308,40 @@ are `warmup_capacity` (p95 of hourly peaks), `warmup_rate` (observed room K/h)
 and their stamp `warmup_capacity_ts` at the curve-block top level). No summary field and no
 schema change: this is local regulation state.
 
+### Internal gains (opt-in)
+
+The opt-in `internal_gain` term lowers the supply in the hours the house
+reliably gains internal heat (cooking, TV, people). It is a **diurnal profile**
+learned from the installation's own recorder statistics — the last **30 days**
+of hourly `room_temp_external` (or the selected indoor series), `heatingpower`
+and outdoor series — plus the archive GHI, sliced in the daily calibration like
+the solar model:
+
+- **Qualifying hours:** the pump is heating (`heatingpower >= 50 W`) and the
+  archived GHI is at or below 20 W/m²; sunlit hours belong to the solar term
+  and are excluded from both the fit and the application (missing GHI is not
+  evidence of shade and also suppresses the term).
+- **Fit:** each day's own mean residual minus the target is subtracted so only
+  within-day structure remains (days with fewer than four qualifying hours are
+  skipped); hours are grouped into eight 3-hour blocks, one anomaly per day per
+  block. A block acts only when it has ≥ `INTERNAL_GAIN_MIN_DAYS` (21) days, a
+  day-clustered one-sided t-statistic ≥ 3.0 (`INTERNAL_GAIN_MIN_T`), and a
+  positive mean in **both** halves of the window. An invalid fit still
+  publishes its numbers but acts on nothing and replaces any older profile.
+- **Application:** one-sided downward:
+  `−clamp(room_gain_c · anomaly_block, 1.5 K, 0)`, gated on the applied
+  reduction reaching `INTERNAL_GAIN_MIN_APPLIED_C` (0.25 K) and on the profile
+  being at most 48 h old (`INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS`). `room_gain_c`
+  is the pump's own factor; without it the term is inert. Sunny current hours
+  (forecast GHI > 20 W/m²) suppress it, as does an active away hold. The
+  profile is cleared on a setpoint change and on reversion; after an away hold
+  the window starts at `away.ended_ts`.
+- **Surfaces:** `internal_gain_c` in the adjustment breakdown, snapshot,
+  deviation sensor attributes, diagnostics (`internal_gain` block with buckets,
+  per-block t and days, age/stale, excluded sunny hours) and the card term row
+  (on/off; the switch is in the options dialog and `qvantum.set_curve_terms`).
+  No summary field and no schema bump: this is local regulation state.
+
 ### Optional terms
 
 Control-loop terms beyond the three forecast terms only act while the curve is

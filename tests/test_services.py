@@ -566,6 +566,7 @@ class TestSetCurveTermsService:
             room_integral=None,
             wind=None,
             load=None,
+            internal_gain=None,
         )
         assert result == {
             "qvantum": {"terms": {"cop_feedback": True, "precharge": False}}
@@ -592,6 +593,7 @@ class TestSetCurveTermsService:
             room_integral=None,
             wind=None,
             load=None,
+            internal_gain=None,
         )
 
     @pytest.mark.asyncio
@@ -615,6 +617,7 @@ class TestSetCurveTermsService:
             room_integral=None,
             wind=None,
             load=None,
+            internal_gain=None,
         )
 
     @pytest.mark.asyncio
@@ -638,6 +641,7 @@ class TestSetCurveTermsService:
             room_integral=None,
             wind=None,
             load=False,
+            internal_gain=None,
         )
         assert result == {"qvantum": {"terms": {"load": False}}}
 

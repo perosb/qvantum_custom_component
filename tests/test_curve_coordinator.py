@@ -8151,3 +8151,199 @@ async def test_warmup_evidence_learns_peak_capacity_and_room_rate() -> None:
         2540.0
     )
     assert coordinator._state_payload()["warmup_rate"]["0"] == pytest.approx(0.1, abs=0.01)
+
+
+async def test_snapshot_applies_internal_gain_only_when_enabled_and_fresh() -> None:
+    from datetime import datetime
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.qvantum.heating_curve import InternalGainProfile
+
+    tz = dt_util.get_default_time_zone()
+    now = time.time()
+    hour = datetime.fromtimestamp(now, tz).hour
+    block = (hour // 3) * 3
+    profile = InternalGainProfile(
+        valid=True, buckets_c={block: 0.5}, fitted_at=now
+    )
+
+    async def build(*, enabled: bool, ghi: float = 0.0):
+        coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+        coordinator._baseline = dict(BASELINE)
+        coordinator._async_calibrate = AsyncMock()
+        coordinator._async_fetch_forecast = AsyncMock(
+            return_value=make_forecast(temperature=10.0, ghi=ghi)
+        )
+        coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+        coordinator._async_trim_observations = AsyncMock(return_value=[])
+        coordinator._terms["internal_gain"] = enabled
+        coordinator._room_gain = 2.0
+        coordinator._internal_gain = profile
+        return await coordinator._async_compute_snapshot()
+
+    off = await build(enabled=False)
+    on = await build(enabled=True)
+    sunny = await build(enabled=True, ghi=200.0)
+
+    assert off.internal_gain_c == 0.0
+    # 2.0 °C/°C × 0.5 K room anomaly = 1.0 K supply reduction.
+    assert on.internal_gain_c == pytest.approx(-1.0)
+    assert on.internal_gain_valid is True
+    assert on.internal_gain_bucket_c == pytest.approx(0.5)
+    assert on.internal_gain_sample_days == 0
+    assert sunny.internal_gain_c == 0.0
+
+
+async def test_internal_gain_is_skipped_while_away_holds() -> None:
+    from datetime import datetime
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.qvantum.heating_curve import InternalGainProfile
+
+    tz = dt_util.get_default_time_zone()
+    now = time.time()
+    block = (datetime.fromtimestamp(now, tz).hour // 3) * 3
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._terms["internal_gain"] = True
+    coordinator._room_gain = 2.0
+    coordinator._internal_gain = InternalGainProfile(
+        valid=True, buckets_c={block: 0.5}, fitted_at=now
+    )
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": None,
+        "started_ts": now,
+    }
+
+    snapshot = await coordinator._async_compute_snapshot()
+
+    assert snapshot.internal_gain_c == 0.0
+
+
+async def test_internal_gain_profile_persists_restores_and_clears_on_setpoint() -> None:
+    from custom_components.qvantum.heating_curve import InternalGainProfile
+
+    profile = InternalGainProfile(
+        valid=True,
+        buckets_c={18: 0.4},
+        block_t={18: 4.0},
+        block_days={18: 28},
+        sample_days=30,
+        t_max=4.0,
+        fitted_at=1_799_000_000.0,
+        ghi_excluded_hours=3,
+        notes="b18:n=28,t=4.0",
+    )
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._internal_gain = profile
+    payload = coordinator._state_payload()
+
+    restored = make_coordinator(store=FakeStore(payload))
+    await restored.async_restore()
+    assert restored._internal_gain == profile
+
+    # A setpoint change starts a new regime and drops the profile.
+    restored._indoor_margins_target = 20.0
+    restored._push_indoor_margin(
+        {**VALUES, "indoor_temperature_target": 21.0}, time.time()
+    )
+    assert restored._internal_gain is None
+
+
+async def test_internal_gain_profile_clears_on_reversion() -> None:
+    from custom_components.qvantum.heating_curve import InternalGainProfile
+
+    coordinator, client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}
+    )
+    coordinator._mode = "active"
+    coordinator._baseline = dict(BASELINE)
+    coordinator._internal_gain = InternalGainProfile(
+        valid=True, buckets_c={18: 0.4}, fitted_at=1_799_000_000.0
+    )
+    client.set_curve_type_heating = AsyncMock(return_value={"status": "APPLIED"})
+
+    await coordinator._async_revert("switched off", code="switched_off")
+
+    assert coordinator._internal_gain is None
+
+
+async def test_calibrate_fits_the_internal_gain_profile_and_away_skips_it() -> None:
+    from datetime import UTC, datetime
+
+    from custom_components.qvantum.heating_curve import (
+        INTERNAL_GAIN_WINDOW_DAYS,
+        InternalGainProfile,
+    )
+
+    now = int(datetime(2026, 12, 21, tzinfo=UTC).timestamp())
+    start = now - INTERNAL_GAIN_WINDOW_DAYS * 86400
+    indoor = {}
+    power = {}
+    ghi = {}
+    for day in range(INTERNAL_GAIN_WINDOW_DAYS):
+        day_start = start + day * 86400
+        for hour in range(24):
+            ts = day_start + hour * 3600
+            if ts >= now:
+                continue
+            power[ts] = 1000.0 if hour <= 21 else 10.0
+            ghi[ts] = 0.0
+            indoor[ts] = 21.0
+        for hour in (18, 19, 20):
+            ts = day_start + hour * 3600
+            if ts >= now:
+                continue
+            indoor[ts] = 21.0 + 0.8 * (1.0 + 0.15 * ((day % 5) - 2))
+
+    def build():
+        coordinator = make_coordinator(
+            values={**VALUES, "indoor_temperature_target": 21.0},
+            settings=SETTINGS,
+        )
+        coordinator.hass.config.latitude = 59.0
+        coordinator.hass.config.longitude = 18.0
+        coordinator._async_hourly_maps = AsyncMock(
+            return_value={
+                "indoor": indoor,
+                "heatingpower": power,
+                "outdoor": {ts: 0.0 for ts in indoor},
+            }
+        )
+        coordinator._async_persist = AsyncMock()
+        return coordinator
+
+    with (
+        patch.object(
+            cc,
+            "fetch_weather_history",
+            AsyncMock(return_value=SimpleNamespace(ghi_by_hour=ghi, wind_by_hour={})),
+        ),
+        patch.object(cc, "fit_daily_solar_model", MagicMock()),
+    ):
+        coordinator = build()
+        await coordinator._async_calibrate(float(now))
+        assert coordinator._internal_gain is not None
+        assert coordinator._internal_gain.valid is True
+
+        # While away is on the profile is kept but not refitted.
+        coordinator._internal_gain = InternalGainProfile(
+            valid=True, buckets_c={18: 0.4}, fitted_at=1.0
+        )
+        coordinator._away = {
+            "enabled": True,
+            "lowering_c": 2.0,
+            "ended_ts": None,
+            "return_ts": None,
+            "started_ts": float(now),
+        }
+        await coordinator._async_calibrate(float(now + 3600))
+        assert coordinator._internal_gain.fitted_at == 1.0

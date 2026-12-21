@@ -1014,7 +1014,8 @@
           "curve_precharge_term": "Pré-charge",
           "curve_wind_term": "Terme vent",
           "curve_room_integral_term": "Intégrale de l'écart de pièce",
-          "curve_load_term": "Terme de charge"
+          "curve_load_term": "Terme de charge",
+          "curve_internal_gain_term": "Apports internes"
         },
         "data_description": {
           "modbus_scan_interval": "Fréquence d'interrogation de la pompe à chaleur via Modbus TCP. Des valeurs plus basses offrent une précision quasi temps réel du débit et du volume. Minimum 5 secondes. Par défaut 15 secondes.",
@@ -1027,7 +1028,8 @@
           "curve_precharge_term": "Augmente le départ avant un coup de froid prévu",
           "curve_wind_term": "Augmente le départ tant qu'une sensibilité au vent identifiée signale une perte supplémentaire",
           "curve_room_integral_term": "Réduit le départ tant que l'écart de pièce sur 24 h reste au-dessus de sa bande morte ; actif par défaut et ne peut que baisser la courbe.",
-          "curve_load_term": "Réduit le départ lorsque la puissance de chauffage mesurée reste sous la demande du modèle à la température intérieure cible ; mesuré et actif par défaut, et ne fait que baisser la courbe."
+          "curve_load_term": "Réduit le départ lorsque la puissance de chauffage mesurée reste sous la demande du modèle à la température intérieure cible ; mesuré et actif par défaut, et ne fait que baisser la courbe.",
+          "curve_internal_gain_term": "Opt-in : abaisse le départ dans les heures où la maison gagne de la chaleur de façon fiable (cuisine, TV, personnes), appris des 30 derniers jours de statistiques du recorder et validé localement par bloc de 3 heures."
         },
         "description": "Paramètres du mode de connexion actuel. Utilisez la reconfiguration pour basculer entre le cloud et Modbus.",
         "title": "Options"
@@ -1086,6 +1088,10 @@
         "load": {
           "name": "Terme de charge",
           "description": "Réduit le départ lorsque la puissance de chauffage mesurée reste sous la demande du modèle ; actif par défaut et ne fait que baisser la courbe"
+        },
+        "internal_gain": {
+          "name": "Apports internes",
+          "description": "Opt-in : abaisse le départ dans les heures où la maison gagne de la chaleur de façon fiable (cuisine, TV, personnes), appris des 30 derniers jours de statistiques du recorder et validé localement par bloc de 3 heures."
         }
       }
     },

@@ -32,6 +32,7 @@ from qvantum_client.modbus.device import IdentityProbeError, async_probe_identit
 
 from .const import (
     CONF_CURVE_COP,
+    CONF_CURVE_INTERNAL_GAIN,
     CONF_CURVE_LOAD,
     CONF_CURVE_PRECHARGE,
     CONF_CURVE_ROOM_INTEGRAL,
@@ -630,6 +631,7 @@ def _curve_term_schema(curve) -> dict:
         CONF_CURVE_WIND: bool(terms.get("wind", False)),
         CONF_CURVE_ROOM_INTEGRAL: bool(terms.get("room_integral", True)),
         CONF_CURVE_LOAD: bool(terms.get("load", True)),
+        CONF_CURVE_INTERNAL_GAIN: bool(terms.get("internal_gain", False)),
     }
     return {
         vol.Optional(field, default=value): bool for field, value in defaults.items()
@@ -689,6 +691,7 @@ class QvantumOptionsFlowHandler(OptionsFlow):
             "precharge": CONF_CURVE_PRECHARGE,
             "wind": CONF_CURVE_WIND,
             "load": CONF_CURVE_LOAD,
+            "internal_gain": CONF_CURVE_INTERNAL_GAIN,
         }
         updates = {
             name: bool(user_input[field])

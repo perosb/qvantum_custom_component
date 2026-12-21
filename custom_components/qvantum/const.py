@@ -149,6 +149,7 @@ CONF_CURVE_PRECHARGE = "curve_precharge_term"
 CONF_CURVE_ROOM_INTEGRAL = "curve_room_integral_term"
 CONF_CURVE_WIND = "curve_wind_term"
 CONF_CURVE_LOAD = "curve_load_term"
+CONF_CURVE_INTERNAL_GAIN = "curve_internal_gain_term"
 
 #: Stable codes for the curve's revert counter. The log keeps the human sentence
 #: (which write failed, which knot did not stick); the pool needs a fixed set it

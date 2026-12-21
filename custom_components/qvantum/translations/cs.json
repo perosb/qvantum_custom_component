@@ -1014,7 +1014,8 @@
           "curve_precharge_term": "Předehřev",
           "curve_wind_term": "Větrný člen",
           "curve_room_integral_term": "Integrál odchylky místnosti",
-          "curve_load_term": "Člen zatížení"
+          "curve_load_term": "Člen zatížení",
+          "curve_internal_gain_term": "Interní zisky"
         },
         "data_description": {
           "modbus_scan_interval": "Jak často dotazovat tepelné čerpadlo přes Modbus TCP. Nižší hodnoty poskytují téměř okamžitou přesnost průtoku a objemu. Minimum je 5 sekund. Výchozí je 15 sekund.",
@@ -1027,7 +1028,8 @@
           "curve_precharge_term": "Zvyšuje výstupní teplotu před předpovězeným ochlazením",
           "curve_wind_term": "Zvyšuje výstupní teplotu, když zjištěná citlivost na vítr ukazuje dodatečné ztráty",
           "curve_room_integral_term": "Snižuje teplotu přívodu, dokud chyba místnosti za 24 h zůstává nad mrtvým pásmem; ve výchozím nastavení zapnuto a křivku pouze snižuje.",
-          "curve_load_term": "Snižuje výstupní teplotu, když naměřený topný výkon zaostává za potřebou modelu při cílové vnitřní teplotě; naměřený a ve výchozím nastavení zapnutý a křivku pouze snižuje."
+          "curve_load_term": "Snižuje výstupní teplotu, když naměřený topný výkon zaostává za potřebou modelu při cílové vnitřní teplotě; naměřený a ve výchozím nastavení zapnutý a křivku pouze snižuje.",
+          "curve_internal_gain_term": "Opt-in: snižuje přívod v hodinách, kdy dům spolehlivě získává teplo (vaření, TV, lidé), naučeno z posledních 30 dnů statistiky recorderu a lokálně ověřeno po 3hodinových blocích."
         },
         "description": "Nastavení aktuálního režimu připojení. Pro přepnutí mezi cloudem a Modbusem použijte nové nastavení.",
         "title": "Možnosti"
@@ -1086,6 +1088,10 @@
         "load": {
           "name": "Člen zatížení",
           "description": "Snižuje výstupní teplotu, když naměřený topný výkon zaostává za potřebou modelu; ve výchozím nastavení zapnutý a křivku pouze snižuje"
+        },
+        "internal_gain": {
+          "name": "Interní zisky",
+          "description": "Opt-in: snižuje přívod v hodinách, kdy dům spolehlivě získává teplo (vaření, TV, lidé), naučeno z posledních 30 dnů statistiky recorderu a lokálně ověřeno po 3hodinových blocích."
         }
       }
     },

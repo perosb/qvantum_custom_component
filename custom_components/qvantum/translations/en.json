@@ -1014,7 +1014,8 @@
           "curve_precharge_term": "Pre-charge term",
           "curve_wind_term": "Wind term",
           "curve_room_integral_term": "Room-error integral",
-          "curve_load_term": "Load term"
+          "curve_load_term": "Load term",
+          "curve_internal_gain_term": "Internal gains"
         },
         "data_description": {
           "modbus_scan_interval": "How often to poll the heat pump over Modbus TCP. Minimum is 5 seconds. Default is 15 seconds.",
@@ -1027,7 +1028,8 @@
           "curve_precharge_term": "Raises the supply ahead of a forecast cold snap",
           "curve_wind_term": "Raises the supply while an identified wind sensitivity reports extra loss",
           "curve_room_integral_term": "Lowers the supply while the 24 h room error stays above its dead band; on by default, and it only ever lowers the curve.",
-          "curve_load_term": "Lowers the supply when the measured heating power falls short of the model's demand at the target indoor temperature; measured and on by default, and it only ever lowers the curve."
+          "curve_load_term": "Lowers the supply when the measured heating power falls short of the model's demand at the target indoor temperature; measured and on by default, and it only ever lowers the curve.",
+          "curve_internal_gain_term": "Opt-in: lowers the supply in the hours the house reliably gains heat (cooking, TV, people), learned from the last 30 days of recorder statistics and locally validated per 3-hour block."
         },
         "description": "Settings for the current connection mode. Use reconfigure to switch between cloud and Modbus.",
         "title": "Options"
@@ -1086,6 +1088,10 @@
         "load": {
           "name": "Load term",
           "description": "Lowers the supply when the measured heating power falls short of the model's demand; on by default, and it only ever lowers the curve"
+        },
+        "internal_gain": {
+          "name": "Internal gains",
+          "description": "Opt-in: lowers the supply in the hours the house reliably gains heat (cooking, TV, people), learned from the last 30 days of recorder statistics and locally validated per 3-hour block."
         }
       }
     },

@@ -1014,7 +1014,8 @@
           "curve_precharge_term": "Wstępne ładowanie",
           "curve_wind_term": "Człon wiatrowy",
           "curve_room_integral_term": "Całka błędu pomieszczenia",
-          "curve_load_term": "Człon obciążenia"
+          "curve_load_term": "Człon obciążenia",
+          "curve_internal_gain_term": "Zyski wewnętrzne"
         },
         "data_description": {
           "modbus_scan_interval": "Jak często odpytywać pompę ciepła przez Modbus TCP. Niższe wartości dają prawie rzeczywistą dokładność przepływu i objętości. Minimum to 5 sekund. Domyślnie 15 sekund.",
@@ -1027,7 +1028,8 @@
           "curve_precharge_term": "Podnosi zasilanie przed prognozowanym spadkiem temperatury",
           "curve_wind_term": "Podnosi zasilanie, gdy zidentyfikowana wrażliwość na wiatr wskazuje dodatkowe straty",
           "curve_room_integral_term": "Obniża temperaturę zasilania, dopóki 24-godzinny błąd pomieszczenia pozostaje powyżej martwej strefy; domyślnie włączona i może tylko obniżać krzywą.",
-          "curve_load_term": "Obniża temperaturę zasilania, gdy zmierzona moc grzewcza jest niższa od zapotrzebowania modelu przy docelowej temperaturze wewnętrznej; zmierzony i domyślnie włączony oraz może tylko obniżać krzywą."
+          "curve_load_term": "Obniża temperaturę zasilania, gdy zmierzona moc grzewcza jest niższa od zapotrzebowania modelu przy docelowej temperaturze wewnętrznej; zmierzony i domyślnie włączony oraz może tylko obniżać krzywą.",
+          "curve_internal_gain_term": "Opt-in: obniża zasilanie w godzinach, gdy dom niezawodnie zyskuje ciepło (gotowanie, TV, ludzie), uczone z ostatnich 30 dni statystyk recordera i lokalnie walidowane w blokach 3-godzinnych."
         },
         "description": "Ustawienia bieżącego trybu połączenia. Użyj rekonfiguracji, aby przełączyć między chmurą a Modbusem.",
         "title": "Opcje"
@@ -1086,6 +1088,10 @@
         "load": {
           "name": "Człon obciążenia",
           "description": "Obniża temperaturę zasilania, gdy zmierzona moc grzewcza jest niższa od zapotrzebowania modelu; domyślnie włączony i może tylko obniżać krzywą"
+        },
+        "internal_gain": {
+          "name": "Zyski wewnętrzne",
+          "description": "Opt-in: obniża zasilanie w godzinach, gdy dom niezawodnie zyskuje ciepło (gotowanie, TV, ludzie), uczone z ostatnich 30 dni statystyk recordera i lokalnie walidowane w blokach 3-godzinnych."
         }
       }
     },

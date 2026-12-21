@@ -62,6 +62,7 @@ SET_CURVE_TERMS_SCHEMA = vol.Schema(
         vol.Optional("room_integral"): cv.boolean,
         vol.Optional("wind"): cv.boolean,
         vol.Optional("load"): cv.boolean,
+        vol.Optional("internal_gain"): cv.boolean,
     }
 )
 
@@ -233,6 +234,7 @@ async def async_setup_services(hass: HomeAssistant):
                 room_integral=data.get("room_integral"),
                 wind=data.get("wind"),
                 load=data.get("load"),
+                internal_gain=data.get("internal_gain"),
             )
         except Exception as err:
             _LOGGER.error("Failed to set curve terms %s: %s", data, err)
