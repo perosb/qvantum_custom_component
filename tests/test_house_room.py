@@ -119,5 +119,10 @@ def test_the_history_cap_covers_the_window_at_the_fastest_feed_tick() -> None:
     # 5 s cadence, a slow 0.6 K rise over 30 min, then a 0.1 K step: only the
     # full window sees that the total rise exceeds the threshold.
     for index in range(360):
-        history.observe({"sensor.a": 20.0 + 0.6 * index / 360}, index * 5.0)
-    assert history.observe({"sensor.a": 20.72}, 1800.0) == frozenset({"sensor.a"})
+        history.observe(
+            {"sensor.a": 20.0 + 0.6 * index / 360, "sensor.b": 20.0},
+            index * 5.0,
+        )
+    assert history.observe(
+        {"sensor.a": 20.72, "sensor.b": 20.0}, 1800.0
+    ) == frozenset({"sensor.a"})
