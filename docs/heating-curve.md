@@ -359,8 +359,9 @@ tick instead of being clamped into holding 14's datasheet range; with
 **coldest adjusted** room to
 holding 14 — a room that is cold rules, the way a thermostat in the coldest
 room does. Each selected sensor gets its own **number entity** for its
-calibration (`room_sensor_offset_<sensor>`, stored in the entry option
-`room_sensor_offsets`), clamped to ±3 K and snapped to 0.5 K steps; a positive
+calibration (`room_sensor_offset_<sensor>`, named with the sensor's friendly
+name and stored in the entry option `room_sensor_offsets`), clamped to ±3 K and
+snapped to 0.5 K steps; a positive
 offset means the sensor **over-reads**, so the adjusted value is `raw − offset`.
 An offset for a single selected sensor is applied too; the options dialog only
 picks the sensors — no raw mapping to edit there. Saving the dialog keeps the
