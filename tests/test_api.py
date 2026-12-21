@@ -49,9 +49,7 @@ def attach_mock_modbus(client):
 
 def load_test_data(filename):
     """Load test data from JSON file."""
-    test_data_dir = os.path.join(
-        os.path.dirname(__file__), "..", "custom_components", "qvantum", "test_data"
-    )
+    test_data_dir = os.path.join(os.path.dirname(__file__), "test_data")
     filepath = os.path.join(test_data_dir, filename)
     with open(filepath, encoding="utf-8") as f:
         return json.load(f)

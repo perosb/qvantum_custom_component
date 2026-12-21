@@ -56,8 +56,7 @@ custom_components/qvantum/
   open_meteo.py               # forecast/history fetch (temperature, GHI, wind)
   www/                        # Lovelace card (qvantum-curve-card.js)
   translations/               # cs da de en es fi fr hu nl pl sv
-  test_data/
-tests/
+tests/                       # test suite; test_data/ holds the JSON fixtures
 docs/client-library.md
 docs/heating-curve.md
 docs/derived-metrics.md
