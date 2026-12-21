@@ -52,7 +52,7 @@ custom_components/qvantum/
   services.py / services.yaml
   # pure math, no HA imports:
   numeric.py, efficiency.py, heating_curve.py, solar_gain.py, building.py,
-  dhw_loss.py, plant_analytics.py
+  dhw_loss.py, plant_analytics.py, house_room.py
   open_meteo.py               # forecast/history fetch (temperature, GHI, wind)
   www/                        # Lovelace card (qvantum-curve-card.js)
   translations/               # cs da de en es fi fr hu nl pl sv
@@ -524,9 +524,9 @@ decision, and `E501` would flag forty lines, most of them log format strings.
 B as B)` stays one statement — without it every alias gets its own block.
 Run it locally with `uv run --with ruff==0.17.6 ruff check --fix`.
 
-Type checking is a gate **only for the seven Home-Assistant-free modules** —
+Type checking is a gate **only for the eight Home-Assistant-free modules** —
 `numeric`, `efficiency`, `building`, `dhw_loss`, `plant_analytics`,
-`heating_curve`, `solar_gain` — listed in `mypy.ini` and run by the `types` job
+`heating_curve`, `solar_gain`, `house_room` — listed in `mypy.ini` and run by the `types` job
 (`mypy==2.4.1`). They carry the curve's and the solar term's arithmetic, where a
 type error becomes a wrong number in the pump rather than a missing field in a
 report. The HA-facing modules are deliberately out: their
