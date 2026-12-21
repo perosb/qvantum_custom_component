@@ -565,6 +565,7 @@ class TestSetCurveTermsService:
             precharge=None,
             room_integral=None,
             wind=None,
+            load=None,
         )
         assert result == {
             "qvantum": {"terms": {"cop_feedback": True, "precharge": False}}
@@ -590,6 +591,7 @@ class TestSetCurveTermsService:
             precharge=None,
             room_integral=None,
             wind=None,
+            load=None,
         )
 
     @pytest.mark.asyncio
@@ -612,7 +614,32 @@ class TestSetCurveTermsService:
             precharge=True,
             room_integral=None,
             wind=None,
+            load=None,
         )
+
+    @pytest.mark.asyncio
+    async def test_disables_load(self, mock_hass):
+        curve = MagicMock()
+        curve.async_set_terms = AsyncMock()
+        curve.terms = {"load": False}
+        self._register(mock_hass, curve)
+        service_func = await self._service_func(mock_hass)
+
+        service_call = MagicMock()
+        service_call.data = {"load": False}
+        service_call.hass = mock_hass
+
+        result = await service_func(service_call)
+
+        curve.async_set_terms.assert_awaited_once_with(
+            solar=None,
+            cop_feedback=None,
+            precharge=None,
+            room_integral=None,
+            wind=None,
+            load=False,
+        )
+        assert result == {"qvantum": {"terms": {"load": False}}}
 
     @pytest.mark.asyncio
     async def test_reports_unknown_error_on_failure(self, mock_hass):

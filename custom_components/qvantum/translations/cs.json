@@ -1013,7 +1013,8 @@
           "curve_cop_feedback_term": "Zpětná vazba COP",
           "curve_precharge_term": "Předehřev",
           "curve_wind_term": "Větrný člen",
-          "curve_room_integral_term": "Integrál odchylky místnosti"
+          "curve_room_integral_term": "Integrál odchylky místnosti",
+          "curve_load_term": "Člen zatížení"
         },
         "data_description": {
           "modbus_scan_interval": "Jak často dotazovat tepelné čerpadlo přes Modbus TCP. Nižší hodnoty poskytují téměř okamžitou přesnost průtoku a objemu. Minimum je 5 sekund. Výchozí je 15 sekund.",
@@ -1025,7 +1026,8 @@
           "curve_cop_feedback_term": "Snižuje výstupní teplotu, dokud je měřené COP pod naučenou referencí",
           "curve_precharge_term": "Zvyšuje výstupní teplotu před předpovězeným ochlazením",
           "curve_wind_term": "Zvyšuje výstupní teplotu, když zjištěná citlivost na vítr ukazuje dodatečné ztráty",
-          "curve_room_integral_term": "Snižuje teplotu přívodu, dokud chyba místnosti za 24 h zůstává nad mrtvým pásmem; ve výchozím nastavení zapnuto a křivku pouze snižuje."
+          "curve_room_integral_term": "Snižuje teplotu přívodu, dokud chyba místnosti za 24 h zůstává nad mrtvým pásmem; ve výchozím nastavení zapnuto a křivku pouze snižuje.",
+          "curve_load_term": "Snižuje výstupní teplotu, když naměřený topný výkon zaostává za potřebou modelu při cílové vnitřní teplotě; naměřený a ve výchozím nastavení zapnutý a křivku pouze snižuje."
         },
         "description": "Nastavení aktuálního režimu připojení. Pro přepnutí mezi cloudem a Modbusem použijte nové nastavení.",
         "title": "Možnosti"
@@ -1080,6 +1082,10 @@
         "room_integral": {
           "name": "Integrál odchylky místnosti",
           "description": "Snižuje teplotu přívodu, dokud chyba místnosti za 24 h zůstává nad mrtvým pásmem; ve výchozím nastavení zapnuto a křivku pouze snižuje"
+        },
+        "load": {
+          "name": "Člen zatížení",
+          "description": "Snižuje výstupní teplotu, když naměřený topný výkon zaostává za potřebou modelu; ve výchozím nastavení zapnutý a křivku pouze snižuje"
         }
       }
     },

@@ -1013,7 +1013,8 @@
           "curve_cop_feedback_term": "COP-visszacsatolás",
           "curve_precharge_term": "Előfűtés",
           "curve_wind_term": "Széltag",
-          "curve_room_integral_term": "Szobahiba-integrál"
+          "curve_room_integral_term": "Szobahiba-integrál",
+          "curve_load_term": "Terhelés-tag"
         },
         "data_description": {
           "modbus_scan_interval": "Milyen gyakran kérdezze le a hőszivattyút Modbus TCP-n. Az alacsonyabb értékek közel valós idejű áramlás- és térfogatpontosságot adnak. Minimum 5 másodperc. Alapértelmezett 15 másodperc.",
@@ -1025,7 +1026,8 @@
           "curve_cop_feedback_term": "Csökkenti az előremenőt, amíg a mért COP a tanult referencia alatt van",
           "curve_precharge_term": "Megemeli az előremenőt a jelzett hidegbetörés előtt",
           "curve_wind_term": "Megemeli az előremenőt, ha az azonosított szélérzékenység többletveszteséget jelez",
-          "curve_room_integral_term": "Csökkenti az előremenő hőmérsékletét, amíg a 24 órás szobahiba a holtsáv felett van; alapértelmezés szerint be, és a görbét csak csökkentheti."
+          "curve_room_integral_term": "Csökkenti az előremenő hőmérsékletét, amíg a 24 órás szobahiba a holtsáv felett van; alapértelmezés szerint be, és a görbét csak csökkentheti.",
+          "curve_load_term": "Csökkenti az előremenőt, ha a mért fűtési teljesítmény a modell cél szobahőmérséklethez tartozó igénye alatt marad; mért és alapértelmezés szerint be, és csak csökkenti a görbét."
         },
         "description": "Az aktuális kapcsolódási mód beállításai. A felhő és a Modbus közötti váltáshoz használja az újrakonfigurálást.",
         "title": "Beállítások"
@@ -1080,6 +1082,10 @@
         "room_integral": {
           "name": "Szobahiba-integrál",
           "description": "Csökkenti az előremenő hőmérsékletét, amíg a 24 órás szobahiba a holtsáv felett van; alapértelmezés szerint be, és a görbét csak csökkentheti"
+        },
+        "load": {
+          "name": "Terhelés-tag",
+          "description": "Csökkenti az előremenőt, ha a mért fűtési teljesítmény a modell igénye alatt marad; alapértelmezés szerint be, és csak csökkenti a görbét"
         }
       }
     },

@@ -32,14 +32,15 @@ set_curve_terms:
   name: set_curve_terms
   description: >-
     Optional adaptive heating-curve control terms. Solar is on by default (it
-    lowers the supply by an identified solar gain) and the room-error integral
-    (which walks a warm house back to its target); COP feedback, pre-charge
-    and wind are off by default. COP feedback reduces the computed supply when
-    the measured COP falls below its learned reference; pre-charge raises it
-    ahead of a forecast cold snap; wind raises it while a wind sensitivity
-    identified for this installation reports extra envelope loss. The same
-    switches are in the integration's Configure dialog. The terms only act while
-    the curve is active.
+    lowers the supply by an identified solar gain), as are the room-error
+    integral (which walks a warm house back to its target) and the load term
+    (which lowers the supply when the measured heating power falls short of
+    the model's demand); COP feedback, pre-charge and wind are off by default.
+    COP feedback reduces the computed supply when the measured COP falls below
+    its learned reference; pre-charge raises it ahead of a forecast cold snap;
+    wind raises it while a wind sensitivity identified for this installation
+    reports extra envelope loss. The same switches are in the integration's
+    Configure dialog. The terms only act while the curve is active.
   fields:
     solar:
       description: >-
@@ -76,6 +77,16 @@ set_curve_terms:
         Enable or disable the wind term. It only acts while this
         installation's history can identify a wind coefficient.
       example: false
+      selector:
+        boolean:
+
+    load:
+      description: >-
+        Enable or disable the load term. On by default: it lowers the supply
+        when the measured heating power falls short of the model's demand at
+        the target indoor temperature, can only ever lower the curve, and only
+        acts when the hourly fit's r2_opaque clears its gate.
+      example: true
       selector:
         boolean:
 

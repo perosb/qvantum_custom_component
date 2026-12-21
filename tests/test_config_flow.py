@@ -1176,6 +1176,7 @@ class TestCurveTermsInOptions:
             "cop_feedback": True,
             "precharge": False,
             "wind": True,
+            "load": False,
         }
         flow = QvantumOptionsFlowHandler(self._entry(curve))
 
@@ -1186,6 +1187,7 @@ class TestCurveTermsInOptions:
         assert defaults["curve_cop_feedback_term"] is True
         assert defaults["curve_precharge_term"] is False
         assert defaults["curve_wind_term"] is True
+        assert defaults["curve_load_term"] is False
 
     @pytest.mark.asyncio
     async def test_submitting_the_dialog_applies_the_terms(self, hass):
@@ -1206,6 +1208,7 @@ class TestCurveTermsInOptions:
             "curve_cop_feedback_term": False,
             "curve_precharge_term": True,
             "curve_wind_term": True,
+            "curve_load_term": False,
         }
 
         with patch.object(flow, "async_create_entry") as create_entry:
@@ -1213,7 +1216,7 @@ class TestCurveTermsInOptions:
             await flow.async_step_init(payload)
 
         curve.async_set_terms.assert_awaited_once_with(
-            solar=False, cop_feedback=False, precharge=True, wind=True
+            solar=False, cop_feedback=False, precharge=True, wind=True, load=False
         )
         # The switches are the coordinator's, not the options payload's.
         saved = create_entry.call_args.kwargs["data"]
@@ -1233,6 +1236,8 @@ class TestCurveTermsInOptions:
 
         defaults = _schema_defaults(result)
         assert [key for key in defaults if key.startswith("curve_")]
+        # A terms dict without the new key predates the switch: default on.
+        assert defaults["curve_load_term"] is True
 
     async def test_cloud_form_has_no_terms_without_a_coordinator(self, hass):
         from custom_components.qvantum.config_flow import QvantumOptionsFlowHandler

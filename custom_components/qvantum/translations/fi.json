@@ -1013,7 +1013,8 @@
           "curve_cop_feedback_term": "COP-palaute",
           "curve_precharge_term": "Esilämmitys",
           "curve_wind_term": "Tuulitermi",
-          "curve_room_integral_term": "Huonevirheen integraali"
+          "curve_room_integral_term": "Huonevirheen integraali",
+          "curve_load_term": "Kuormatermi"
         },
         "data_description": {
           "modbus_scan_interval": "Kuinka usein lämpöpumppua kysytään Modbus TCP:n kautta. Pienemmät arvot tarjoavat lähes reaaliaikaisen virta- ja tilavuustarkkuuden. Minimi on 5 sekuntia. Oletus on 15 sekuntia.",
@@ -1025,7 +1026,8 @@
           "curve_cop_feedback_term": "Laskee menolämpöä, kun mitattu COP on opitun viitearvon alapuolella",
           "curve_precharge_term": "Nostaa menolämpöä ennustetun kylmäjakson edellä",
           "curve_wind_term": "Nostaa menolämpöä, kun tunnistettu tuuliherkkyys osoittaa lisähäviötä",
-          "curve_room_integral_term": "Laskee menoveden lämpötilaa, kun 24 h huonevirhe on kuolleen alueen yläpuolella; oletuksena päällä ja voi vain laskea käyrää."
+          "curve_room_integral_term": "Laskee menoveden lämpötilaa, kun 24 h huonevirhe on kuolleen alueen yläpuolella; oletuksena päällä ja voi vain laskea käyrää.",
+          "curve_load_term": "Laskee menolämpötilaa, kun mitattu lämpöteho jää mallin tarpeen alle tavoitteenmukaisessa sisälämpötilassa; mitattu ja oletuksena päällä, ja laskee vain käyrää."
         },
         "description": "Nykyisen yhteystilan asetukset. Käytä uudelleenmääritystä vaihtaaksesi pilven ja Modbusin välillä.",
         "title": "Asetukset"
@@ -1080,6 +1082,10 @@
         "room_integral": {
           "name": "Huonevirheen integraali",
           "description": "Laskee menoveden lämpötilaa, kun 24 h huonevirhe on kuolleen alueen yläpuolella; oletuksena päällä ja voi vain laskea käyrää"
+        },
+        "load": {
+          "name": "Kuormatermi",
+          "description": "Laskee menolämpötilaa, kun mitattu lämpöteho jää mallin tarpeen alle; oletuksena päällä ja laskee vain käyrää"
         }
       }
     },

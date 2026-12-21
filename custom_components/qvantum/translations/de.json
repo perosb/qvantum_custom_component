@@ -1013,7 +1013,8 @@
           "curve_cop_feedback_term": "COP-Rückmeldung",
           "curve_precharge_term": "Vorlade-Term",
           "curve_wind_term": "Windterm",
-          "curve_room_integral_term": "Raumfehler-Integral"
+          "curve_room_integral_term": "Raumfehler-Integral",
+          "curve_load_term": "Lastterm"
         },
         "data_description": {
           "modbus_scan_interval": "Wie oft die Wärmepumpe über Modbus TCP abgefragt wird. Niedrigere Werte ermöglichen nahezu Echtzeit-Durchfluss- und Volumenmessung. Minimum sind 5 Sekunden. Standard sind 15 Sekunden.",
@@ -1025,7 +1026,8 @@
           "curve_cop_feedback_term": "Senkt den Vorlauf, solange die gemessene COP unter ihrer gelernten Referenz liegt",
           "curve_precharge_term": "Hebt den Vorlauf vor einem prognostizierten Kälteeinbruch an",
           "curve_wind_term": "Hebt den Vorlauf an, solange eine identifizierte Windempfindlichkeit zusätzlichen Verlust meldet",
-          "curve_room_integral_term": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur."
+          "curve_room_integral_term": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur.",
+          "curve_load_term": "Senkt die Vorlauftemperatur, wenn die gemessene Heizleistung unter dem Modellbedarf bei der Zielraumtemperatur liegt; gemessen und standardmäßig an, und senkt die Kurve nur."
         },
         "description": "Einstellungen für den aktuellen Verbindungsmodus. Über Rekonfiguration zwischen Cloud und Modbus wechseln.",
         "title": "Optionen"
@@ -1080,6 +1082,10 @@
         "room_integral": {
           "name": "Raumfehler-Integral",
           "description": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur"
+        },
+        "load": {
+          "name": "Lastterm",
+          "description": "Senkt die Vorlauftemperatur, wenn die gemessene Heizleistung unter dem Modellbedarf liegt; standardmäßig an und senkt die Kurve nur"
         }
       }
     },

@@ -1013,7 +1013,8 @@
           "curve_cop_feedback_term": "COP-feedback-term",
           "curve_precharge_term": "Förladdningsterm",
           "curve_wind_term": "Vindterm",
-          "curve_room_integral_term": "Rumsfelets integral"
+          "curve_room_integral_term": "Rumsfelets integral",
+          "curve_load_term": "Lastterm"
         },
         "data_description": {
           "modbus_scan_interval": "Hur ofta värmepumpen pollas via Modbus TCP. Lägre värden ger nästan realtidsnoggrannhet för flöde och volym. Minimum är 5 sekunder. Standard är 15 sekunder.",
@@ -1025,7 +1026,8 @@
           "curve_cop_feedback_term": "Sänker framledningen när uppmätt COP ligger under sitt inlärda referensvärde",
           "curve_precharge_term": "Höjer framledningen inför ett prognosticerat köldryck",
           "curve_wind_term": "Höjer framledningen när en identifierad vindkänslighet visar extra förlust",
-          "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan."
+          "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan.",
+          "curve_load_term": "Sänker framledningen när den uppmätta värmeeffekten understiger modellens behov vid börvärdet; uppmätt och på som standard, och sänker bara kurvan."
         },
         "description": "Inställningar för aktuellt anslutningsläge. Använd omkonfiguration för att växla mellan moln och Modbus.",
         "title": "Alternativ"
@@ -1080,6 +1082,10 @@
         "room_integral": {
           "name": "Rumsfelets integral",
           "description": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och kan bara sänka kurvan"
+        },
+        "load": {
+          "name": "Lastterm",
+          "description": "Sänker framledningen när den uppmätta värmeeffekten understiger modellens behov; på som standard och sänker bara kurvan"
         }
       }
     },

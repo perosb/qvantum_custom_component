@@ -42,6 +42,7 @@ from custom_components.qvantum.curve_coordinator import (
 from custom_components.qvantum.heating_curve import (
     COP_FEEDBACK_MAX_C,
     INDOOR_CAP_C,
+    LOAD_MAX_C,
     PRECHARGE_MAX_C,
     ROOM_INTEGRAL_MAX_C,
     TOTAL_MAX_C,
@@ -4481,6 +4482,45 @@ async def test_snapshot_applies_the_solar_term_only_when_enabled() -> None:
     assert on.solar_raw_source in ("emitter", "curve")
 
 
+async def test_snapshot_applies_the_load_term_only_when_enabled() -> None:
+    """Load is on by default, and the switch silences it in the snapshot."""
+
+    def build(*, load: bool):
+        coordinator, _client = make_writable_coordinator(
+            settings={"curve_type_heating": 1}, live_curve_type=1
+        )
+        coordinator._baseline = dict(BASELINE)
+        coordinator._model = make_model()
+        coordinator._terms["solar"] = False
+        coordinator._terms["load"] = load
+        coordinator._mode = "active"
+        coordinator._active_since_ts = time.time() - 3600
+        coordinator._async_calibrate = AsyncMock()
+        coordinator._async_fetch_forecast = AsyncMock(
+            return_value=make_forecast(temperature=0.0, ghi=0.0)
+        )
+        coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+        coordinator._async_trim_observations = AsyncMock(return_value=[])
+        coordinator._main.data["values"].update(
+            {
+                "heating_power_mean_w": 0.0,
+                "compressor_power_mean_w": None,
+                "indoor_temperature_target": 21.0,
+                "cal_heat_temp": 35.0,
+                "room_temp_external": 20.0,
+            }
+        )
+        return coordinator
+
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        off = await build(load=False)._async_compute_snapshot()
+        on = await build(load=True)._async_compute_snapshot()
+
+    # q_actual 0 W against a ~3.7 kW model demand: full shortfall.
+    assert off.load_c == 0.0
+    assert on.load_c == pytest.approx(-LOAD_MAX_C)
+
+
 async def test_the_emitter_conversion_reaches_the_snapshot() -> None:
     """The coordinator plumbs Q, the flow temperature and the room into the term.
 
@@ -5772,6 +5812,21 @@ class TestCopFeedback:
         # The wind term is off by default like the other optional terms, and
         # enabling it only makes the model's own gates reachable.
         assert store.saved["terms"]["wind"] is True
+
+    @pytest.mark.asyncio
+    async def test_set_terms_load_switch_persists_and_restores(self):
+        store = FakeStore()
+        coordinator = make_coordinator(store=store)
+
+        await coordinator.async_set_terms(load=False)
+
+        assert coordinator.terms["load"] is False
+        assert store.saved["terms"]["load"] is False
+
+        restored = make_coordinator(store=FakeStore(store.saved))
+        await restored.async_restore()
+
+        assert restored.terms["load"] is False
 
     @pytest.mark.asyncio
     async def test_restore_terms_and_reference(self):
