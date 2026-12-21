@@ -49,7 +49,6 @@ from .const import (
     CONF_MODBUS_SCAN_INTERVAL,
     CONF_MODBUS_TCP,
     CONF_ROOM_SENSOR_OFFSETS,
-    CONF_ROOM_SENSORS,
     CONF_TRANSPORT,
     DEFAULT_DISABLED_HTTP_METRICS,
     DEFAULT_DISABLED_MODBUS_METRICS,
@@ -84,7 +83,8 @@ from .efficiency import (
     heating_ratio_below_floor,
 )
 from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
-from .house_room import select_house_room
+from .heating_curve import room_reading_is_plausible
+from .house_room import normalized_offset, select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 
 _LOGGER = logging.getLogger(__name__)
@@ -1272,30 +1272,27 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         return None
 
     @property
-    def external_room_temp_entity_id(self) -> str | None:
-        """Return the configured external room temperature source sensor.
+    def external_room_temp_entities(self) -> list[str]:
+        """Configured room sensors, in order, cleaned.
 
-        None when the feed is disabled (option unset or cleared).
+        The one multi-select option ``external_room_temp_entity`` may hold a
+        single entity id (the original released shape) or a list.
         """
-        option = self._config_entry.options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
-        if not isinstance(option, str):
-            return None
-        entity_id = option.strip()
-        return entity_id or None
-
-    @property
-    def room_sensor_entities(self) -> list[str]:
-        """Configured multi-room sensors, in configured order, cleaned."""
-        option = self._config_entry.options.get(CONF_ROOM_SENSORS)
-        if not isinstance(option, list):
-            return []
+        raw = self._config_entry.options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
+        items = raw if isinstance(raw, list) else [raw]
         seen: list[str] = []
-        for item in option:
+        for item in items:
             if isinstance(item, str):
                 entity_id = item.strip()
                 if entity_id and entity_id not in seen:
                     seen.append(entity_id)
         return seen
+
+    @property
+    def external_room_temp_entity_id(self) -> str | None:
+        """The first configured room sensor, or None when the feed is disabled."""
+        entities = self.external_room_temp_entities
+        return entities[0] if entities else None
 
     @property
     def room_sensor_offsets(self) -> dict[str, float]:
@@ -1322,10 +1319,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         """
         if not self.modbus_enabled:
             return None
-        if (
-            self.external_room_temp_entity_id is None
-            and not self.room_sensor_entities
-        ):
+        if not self.external_room_temp_entities:
             return None
         if not bool(getattr(self.client, "writable", False)):
             return None
@@ -1387,16 +1381,35 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             return
         if not self.client.writable:
             return
-        room_sensors = self.room_sensor_entities
-        if room_sensors:
-            sensor_value = self._select_house_room(room_sensors)
+        entities = self.external_room_temp_entities
+        if not entities:
+            return
+        if len(entities) == 1:
+            # One sensor is the original single-source behaviour (including
+            # the self-reference flag); an offset, when set, is applied here so
+            # one sensor with a calibration works the same as several.
+            entity_id = entities[0]
+            sensor_value = self._legacy_room_reading(entity_id)
             if sensor_value is None:
                 return
-        else:
-            entity_id = self.external_room_temp_entity_id
-            if not entity_id:
+            # Same gate select_house_room applies per sensor: a placeholder or
+            # pump-absent reading must never reach holding 14.
+            if not room_reading_is_plausible(sensor_value):
                 return
-            sensor_value = self._legacy_room_reading(entity_id)
+            offset = self.room_sensor_offsets.get(entity_id)
+            if offset is not None:
+                adjustment = normalized_offset(offset)
+                adjusted = sensor_value - adjustment
+                self._house_room_selection = {
+                    "entity_id": entity_id,
+                    "raw_c": sensor_value,
+                    "offset_k": adjustment,
+                    "adjusted_c": adjusted,
+                    "sensors": {entity_id: sensor_value},
+                }
+                sensor_value = adjusted
+        else:
+            sensor_value = self._select_house_room(entities)
             if sensor_value is None:
                 return
         await self._async_write_room_temperature(device_id, sensor_value)

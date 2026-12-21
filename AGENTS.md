@@ -950,9 +950,12 @@ The rules that must not drift:
   cycle wrote nothing — distinct from the readiness `blocker`; `dead_band` and
   `outside_reach` must stay apart. Applied writes are journaled in a bounded
   log (`write_journal`, 30 entries / 7 days) that never reaches the summary.
-  With `room_sensors` set, holding 14 receives the coldest adjusted room
-  (`raw − offset`, offset ±3 K in 0.5 K steps, positive = sensor over-reads);
-  an implausible or self-referencing sensor is skipped per sensor.
+  The external-room feed option (`external_room_temp_entity`) is a
+  multi-select: one sensor keeps the single-source behaviour but the
+  plausibility gate applies there too (an implausible reading stops the feed for
+  that tick), several feed the coldest adjusted room (`raw − offset`, offset
+  ±3 K in 0.5 K steps, positive = sensor over-reads); an implausible or
+  self-referencing sensor is skipped per sensor.
 - The learned baseline correction keeps its fitted **offset** on every knot and
   damps the fitted **slope** to zero `TRIM_MAX_DISTANCE_C` outside the observed
   span, the same rule the trims use: a rotation measured over the 10–15 K a

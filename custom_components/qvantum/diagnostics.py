@@ -509,7 +509,7 @@ def _coordinator_diagnostics(coordinator: Any) -> dict[str, Any]:
             # room was selected for holding 14 on the last tick (raw values
             # included so a surprising pick is checkable).
             "room_sensors": list(
-                getattr(coordinator, "room_sensor_entities", []) or []
+                getattr(coordinator, "external_room_temp_entities", []) or []
             ),
             "room_sensor_offsets": dict(
                 getattr(coordinator, "room_sensor_offsets", {}) or {}
