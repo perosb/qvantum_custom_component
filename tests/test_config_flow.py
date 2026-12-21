@@ -1075,13 +1075,18 @@ class TestQvantumOptionsFlow:
             room_sensor_offsets={"sensor.a": 0.5},
         )
         flow = QvantumOptionsFlowHandler(entry)
-        # A number entity writes a new offset after the dialog opened.
-        hass.config_entries.async_update_entry(
-            entry,
+        # A number entity writes a new offset after the dialog opened: the
+        # flow's snapshot (self.options) stays at 0.5 while the live entry has 1.5.
+        from types import SimpleNamespace
+
+        flow._config_entry = SimpleNamespace(
             options={
                 **entry.options,
                 "room_sensor_offsets": {"sensor.a": 1.5},
             },
+            data=entry.data,
+            entry_id=entry.entry_id,
+            title=entry.title,
         )
         with patch.object(flow, "async_create_entry") as mock_create_entry:
             mock_create_entry.return_value = {"type": "create_entry"}
