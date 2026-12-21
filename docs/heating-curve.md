@@ -913,8 +913,10 @@ Entities:
   `hours_total`, `share_under` (%), `target_c`, `source`, and the local
   `[22, 06)` split `night_degree_hours_c_h` / `day_degree_hours_c_h`.
   `unknown` until `READY_MIN_HOURS` (24) usable hours exist inside the regime,
-  never 0 in place of no data. Diagnostic entity, enabled by default; not in
-  the summary export.
+  never 0 in place of no data. Diagnostic entity, enabled by default. The
+  comparable figure (`band_c`, `share_under`, `hours_under`, `hours_total`) is
+  exported as `curve.comfort` in summary schema 32; raw K·h and the night/day
+  split stay local.
 - `sensor.qvantum_adaptive_curve_advice` — the same measurement as a **verdict**:
   `reduce` / `ok` / `increase`, from the signed `median_c` with a
   `CURVE_ADVICE_DEAD_BAND_C` (0.3 K) dead band, and `unknown` until
