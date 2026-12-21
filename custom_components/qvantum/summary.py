@@ -450,7 +450,12 @@ _ENTITY_PREFIXES = (
 #: statistics), while `enabled` is always a boolean and `room_gain_c` keeps the
 #: configured factor even without a profile; the block list is `null` when no
 #: profile was fitted.
-SUMMARY_SCHEMA_VERSION = 31
+#: v32 adds `curve.comfort`: the share of hours the indoor reading sat below
+#: the target's ±0.5 K comfort band (`band_c`, `share_under` in %, `hours_under`,
+#: `hours_total`). Regime-relative raw K·h and the night/day split stay local;
+#: the share with its band is the comparable figure. The whole block is null
+#: when the window holds fewer than 24 usable hours or the target is missing.
+SUMMARY_SCHEMA_VERSION = 32
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -952,6 +957,28 @@ def _baseline_source(baseline: object, snapshot: Any) -> str | None:
     return "frozen"
 
 
+def _comfort_summary(snapshot: Any) -> dict[str, Any] | None:
+    """Comparable comfort figure: hours below the target ±0.5 K band.
+
+    Null when the comfort window holds fewer than 24 usable hours or the target
+    is missing; raw degree-hours and the night/day split stay local because the
+    window is cut at every setpoint change.
+    """
+    if snapshot is None:
+        return None
+    share = _number(getattr(snapshot, "comfort_share_under", None))
+    hours_under = _number(getattr(snapshot, "comfort_hours_under", None))
+    hours_total = _number(getattr(snapshot, "comfort_hours_total", None))
+    if share is None or hours_under is None or hours_total is None:
+        return None
+    return {
+        "band_c": _number(getattr(snapshot, "comfort_band_c", None)),
+        "share_under": share,
+        "hours_under": hours_under,
+        "hours_total": hours_total,
+    }
+
+
 def internal_gain_summary(coordinator: Any) -> dict[str, Any]:
     """The internal-gain profile's validation outcome and applied maximum.
 
@@ -1036,6 +1063,7 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
         "active": bool(getattr(coordinator, "active", False)),
         "room_gain": room_gain_summary(coordinator),
         "internal_gain": internal_gain_summary(coordinator),
+        "comfort": _comfort_summary(snapshot),
         "median_abs_c": _number(getattr(snapshot, "median_abs_c", None)),
         # The signed median beside the absolute one: a constant offset (the room
         # term left in, a baseline shift) and noise around zero look the same in

@@ -100,6 +100,13 @@ def curve_coordinator(**overrides):
         # The room-error integral, one-sided and 0 in shadow. On the snapshot,
         # which is where the export reads it.
         room_integral_c=-0.42,
+        # Comfort (schema 32): share of hours below the target ±0.5 K band.
+        comfort_band_c=0.5,
+        comfort_share_under=12.5,
+        comfort_hours_under=9,
+        comfort_hours_total=72,
+        comfort_target_c=20.4,
+        comfort_source="room_temp_external",
     )
     values = {
         "active": True,
@@ -1400,3 +1407,28 @@ def test_internal_gain_summary_reports_validation_and_nulls_without_a_profile():
     assert empty["applied_max_c"] is None
     assert empty["stale"] is None
     assert empty["enabled"] is False
+
+
+def test_comfort_summary_exports_the_band_share_and_nulls_without_a_window():
+    curve = curve_coordinator()
+    block = curve_summary(curve)["comfort"]
+    assert block == {
+        "band_c": 0.5,
+        "share_under": 12.5,
+        "hours_under": 9,
+        "hours_total": 72,
+    }
+    # Fewer than 24 usable hours / missing target -> the whole block is null.
+    empty = curve_summary(
+        curve_coordinator(
+            data=SimpleNamespace(
+                **{
+                    **vars(curve.data),
+                    "comfort_share_under": None,
+                    "comfort_hours_under": None,
+                    "comfort_hours_total": None,
+                }
+            )
+        )
+    )["comfort"]
+    assert empty is None

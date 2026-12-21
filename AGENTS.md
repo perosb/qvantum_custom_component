@@ -950,6 +950,9 @@ The rules that must not drift:
   48 h profile age limit; cleared on setpoint change/reversion, skipped during
   away; exported as `curve.internal_gain` in summary schema 31 even while the
   term is off.
+- The comfort sensor's comparable fields (`band_c`, `share_under`,
+  `hours_under`, `hours_total`) are exported as `curve.comfort` in summary
+  schema 32; raw K·h and the night/day split stay local (regime-relative).
 - The **away hold** (`adaptive_curve_away_mode` + `adaptive_curve_away_lowering`,
   local curve state created on both transports and offered only while the curve
   can write and is active, never writes the pump's setpoint) is one
