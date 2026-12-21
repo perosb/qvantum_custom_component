@@ -442,7 +442,15 @@ _ENTITY_PREFIXES = (
 #: counter is seeing one of them and the total is about twice it. `null` when
 #: the optional block was not answered (single-unit QG, other families,
 #: cloud) or no hour fell in the window; `0.0` hours is a measured idle window.
-SUMMARY_SCHEMA_VERSION = 30
+#: v31 adds `curve.internal_gain`: the opt-in internal-gain profile's
+#: self-validation outcome (valid, sample days, best t, eight 3-hour block
+#: anomalies in room K, applied maximum in supply K, the room gain it converts
+#: through, staleness and the sunny-hour count). Every result field is nullable
+#: before a profile exists (a calibration must read the last 30 days of
+#: statistics), while `enabled` is always a boolean and `room_gain_c` keeps the
+#: configured factor even without a profile; the block list is `null` when no
+#: profile was fitted.
+SUMMARY_SCHEMA_VERSION = 31
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -944,6 +952,64 @@ def _baseline_source(baseline: object, snapshot: Any) -> str | None:
     return "frozen"
 
 
+def internal_gain_summary(coordinator: Any) -> dict[str, Any]:
+    """The internal-gain profile's validation outcome and applied maximum.
+
+    The profile is learned even while the opt-in term is off, so a pool row can
+    answer whether a diurnal internal-gain pattern is identifiable across
+    installations before anyone switches the term on. Blocks are the eight
+    3-hour blocks in local order (00-03 … 21-24), room kelvin or null where a
+    block failed its gates.
+    """
+    profile = getattr(coordinator, "_internal_gain", None)
+    room_gain = _number(getattr(coordinator, "_room_gain", None))
+    terms = getattr(coordinator, "terms", None)
+    enabled = (
+        bool(terms.get("internal_gain", False))
+        if isinstance(terms, Mapping)
+        else False
+    )
+    if profile is None:
+        return {
+            "valid": None,
+            "sample_days": None,
+            "t_max": None,
+            "buckets_c": None,
+            "applied_max_c": None,
+            "room_gain_c": room_gain,
+            "stale": None,
+            "ghi_excluded_hours": None,
+            "enabled": enabled,
+        }
+    bucket_map = getattr(profile, "buckets_c", None) or {}
+    buckets = [
+        _number(bucket_map.get(block)) for block in range(0, 24, 3)
+    ]
+    valid_values = [value for value in buckets if isinstance(value, (int, float))]
+    applied_max = None
+    if valid_values and room_gain is not None and room_gain > 0.0:
+        applied_max = min(1.5, max(0.0, max(valid_values) * room_gain))
+    fitted_at = finite(getattr(profile, "fitted_at", None))
+    age_hours = (
+        None
+        if fitted_at is None
+        else max(0.0, (dt_util.utcnow().timestamp() - fitted_at) / 3600.0)
+    )
+    return {
+        "valid": bool(getattr(profile, "valid", False)),
+        "sample_days": _number(getattr(profile, "sample_days", None)),
+        "t_max": _number(getattr(profile, "t_max", None)),
+        "buckets_c": buckets,
+        "applied_max_c": _number(applied_max),
+        "room_gain_c": room_gain,
+        "stale": None if age_hours is None else age_hours > 48.0,
+        "ghi_excluded_hours": _number(
+            getattr(profile, "ghi_excluded_hours", None)
+        ),
+        "enabled": enabled,
+    }
+
+
 def curve_summary(coordinator: Any) -> dict[str, Any] | None:
     """The identified pump room gain, configured against fitted, plus evidence.
 
@@ -969,6 +1035,7 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
     return {
         "active": bool(getattr(coordinator, "active", False)),
         "room_gain": room_gain_summary(coordinator),
+        "internal_gain": internal_gain_summary(coordinator),
         "median_abs_c": _number(getattr(snapshot, "median_abs_c", None)),
         # The signed median beside the absolute one: a constant offset (the room
         # term left in, a baseline shift) and noise around zero look the same in

@@ -948,7 +948,8 @@ The rules that must not drift:
   t ≥ 3.0, positive in both halves; one-sided downward
   `−clamp(room_gain_c · anomaly, 1.5 K, 0)` with a 0.25 K applied minimum and a
   48 h profile age limit; cleared on setpoint change/reversion, skipped during
-  away; no summary/schema field.
+  away; exported as `curve.internal_gain` in summary schema 31 even while the
+  term is off.
 - The **away hold** (`adaptive_curve_away_mode` + `adaptive_curve_away_lowering`,
   local curve state created on both transports and offered only while the curve
   can write and is active, never writes the pump's setpoint) is one

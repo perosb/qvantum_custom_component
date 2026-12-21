@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,7 +16,10 @@ from qvantum_client.modbus.maps import MODBUS_HOLDING_TO_SETTINGS_MAP
 from custom_components.qvantum.const import DOMAIN
 from custom_components.qvantum.curve_coordinator import CURVE_KEYS
 from custom_components.qvantum.efficiency import implied_compressor_cop_flag
-from custom_components.qvantum.heating_curve import ActiveRoomGain
+from custom_components.qvantum.heating_curve import (
+    ActiveRoomGain,
+    InternalGainProfile,
+)
 from custom_components.qvantum.summary import (
     FITTED_EFFICIENCY_KEYS,
     PLANT_KEYS,
@@ -105,6 +109,17 @@ def curve_coordinator(**overrides):
         "_room_gain_source": "room_temp_external",
         "_room_gain_fitted": 5.08,
         "_room_gain_fitted_source": "room_temp_external",
+        # The internal-gain profile (schema 31): fitted even while the opt-in
+        # term is off, so the pool can measure validity across installations.
+        "_internal_gain": InternalGainProfile(
+            valid=True,
+            buckets_c={18: 0.15, 21: 0.05},
+            sample_days=29,
+            t_max=5.2,
+            fitted_at=time.time(),
+            ghi_excluded_hours=41,
+        ),
+        "terms": {"internal_gain": False},
         # The Auto fit's evidence (v28): stored beside the slope it grades.
         "_room_gain_fitted_t_stat": 8.4,
         "_room_gain_fitted_r2": 0.87,
@@ -1352,3 +1367,36 @@ def test_the_row_says_whether_the_counter_stalled() -> None:
         "cycling_counter_stalled"
     ] is False
     assert fitted_summary(None)["cycling_counter_stalled"] is None
+
+
+def test_internal_gain_summary_reports_validation_and_nulls_without_a_profile():
+    curve = curve_coordinator(
+        _internal_gain=InternalGainProfile(
+            valid=True,
+            buckets_c={18: 0.2, 21: 0.1},
+            sample_days=30,
+            t_max=6.5,
+            fitted_at=time.time(),
+            ghi_excluded_hours=12,
+        ),
+        terms={"internal_gain": True},
+    )
+    block = curve_summary(curve)["internal_gain"]
+    assert block["valid"] is True
+    assert block["sample_days"] == 30
+    assert block["t_max"] == pytest.approx(6.5)
+    assert block["buckets_c"] == [None, None, None, None, None, None, 0.2, 0.1]
+    # room_gain 5.0 × max bucket 0.2 = 1.0 K; clamps at 1.5 only above that.
+    assert block["applied_max_c"] == pytest.approx(1.0)
+    assert block["stale"] is False
+    assert block["ghi_excluded_hours"] == 12
+    assert block["enabled"] is True
+
+    # Without a profile every result field is null — not zero.
+    empty = curve_summary(curve_coordinator(_internal_gain=None))["internal_gain"]
+    assert empty["valid"] is None
+    assert empty["sample_days"] is None
+    assert empty["buckets_c"] is None
+    assert empty["applied_max_c"] is None
+    assert empty["stale"] is None
+    assert empty["enabled"] is False
