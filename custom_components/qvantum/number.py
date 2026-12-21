@@ -4,7 +4,7 @@ import logging
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity
 from homeassistant.const import UnitOfTemperature, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -26,6 +26,7 @@ from .coordinator import (
     handle_setting_update_response,
     is_full_payload,
 )
+from .curve_coordinator import QvantumCurveCoordinator
 from .entity import QvantumEntity, cleanup_disabled_entities
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,6 +144,13 @@ async def async_setup_entry(
                 )
             )
 
+    allowed_number_metrics = {f"number_{metric}" for metric in NUMBER_CONFIG}
+    curve_coordinator = getattr(config_entry.runtime_data, "curve_coordinator", None)
+    if isinstance(curve_coordinator, QvantumCurveCoordinator):
+        sensors.append(
+            QvantumCurveAwayLoweringNumber(curve_coordinator, device)
+        )
+        allowed_number_metrics.add("number_adaptive_curve_away_lowering")
     async_add_entities(sensors)
     # Number unique ids carry an extra ``number_`` prefix, so the shared cleanup
     # expects the metric keys with it. Without this a metric dropped from
@@ -150,7 +158,7 @@ async def async_setup_entry(
     cleanup_disabled_entities(
         hass,
         coordinator,
-        {f"number_{metric}" for metric in NUMBER_CONFIG},
+        allowed_number_metrics,
         "number",
     )
 
@@ -403,3 +411,73 @@ class QvantumNumberEntity(QvantumEntity, NumberEntity):
         )
 
 
+
+
+class QvantumCurveAwayLoweringNumber(QvantumEntity, NumberEntity):
+    """How many kelvin the curve's room target is lowered while away."""
+
+    _attr_icon = "mdi:home-minus-outline"
+    _attr_native_min_value = 1.0
+    _attr_native_max_value = 6.0
+    _attr_native_step = 0.5
+    _attr_native_unit_of_measurement = "K"
+
+    def __init__(
+        self,
+        curve_coordinator: QvantumCurveCoordinator,
+        device: DeviceInfo,
+    ) -> None:
+        super().__init__(curve_coordinator, "adaptive_curve_away_lowering", device)
+        self._curve = curve_coordinator
+        self._attr_unique_id = (
+            f"qvantum_number_adaptive_curve_away_lowering_{self._hpid}"
+        )
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Stable English slug."""
+        return "adaptive_curve_away_lowering"
+
+    async def async_added_to_hass(self) -> None:
+        """Follow away-state changes from the curve coordinator."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._curve.async_add_listener(self._handle_curve_update)
+        )
+
+    @callback
+    def _handle_curve_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> float:
+        """Return the configured lowering in kelvin."""
+        return self._curve.away_lowering_c
+
+    @property
+    def available(self) -> bool:
+        """Only offer the number when the curve could actually act on it."""
+        if not super().available:
+            return False
+        return bool(getattr(self._curve, "writable", False))
+
+    @property
+    def native_min_value(self) -> float:
+        """Return the minimum lowering."""
+        return self._attr_native_min_value
+
+    @property
+    def native_max_value(self) -> float:
+        """Return the maximum lowering."""
+        return self._attr_native_max_value
+
+    @property
+    def native_step(self) -> float:
+        """Return the 0.5 K step."""
+        return self._attr_native_step
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Persist a new lowering; the curve applies it on the next cycle."""
+        if not getattr(self._curve, "writable", False):
+            raise HomeAssistantError("Write access is not enabled for this entity")
+        await self._curve.async_set_away_lowering(value)

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.qvantum.heating_curve import (
+    AWAY_TARGET_FLOOR_C,
     BASELINE_MAX_CORRECTION_C,
     BASELINE_MIN_CORRECTION_C,
     CAP_EPSILON_C,
@@ -40,11 +41,13 @@ from custom_components.qvantum.heating_curve import (
     PumpRoomReading,
     apply_indoor_cap,
     bt2_fallback_c,
+    clamp_away_lowering,
     comfort_degree_hours,
     compute_curve,
     cop_feedback_adjustment_c,
     corrected_baseline,
     curve_slope,
+    effective_away_target,
     effective_supply_bounds,
     interpolate_supply,
     lift_baseline_floor,
@@ -2730,3 +2733,26 @@ def test_comfort_splits_night_and_day_in_local_hours() -> None:
     assert track.night_degree_hours_c_h == pytest.approx(0.5)
     assert track.day_degree_hours_c_h == pytest.approx(0.5)
     assert track.degree_hours_c_h == pytest.approx(1.0)
+
+
+def test_away_target_lowers_but_never_below_the_floor_or_above_target() -> None:
+    # Normal lowering: target 20, lowering 2 -> 18.
+    assert effective_away_target(20.0, 2.0, enabled=True) == pytest.approx(18.0)
+    # 16 C floor: target 18, lowering 6 -> 16, not 12.
+    assert effective_away_target(18.0, 6.0, enabled=True) == pytest.approx(
+        AWAY_TARGET_FLOOR_C
+    )
+    # A target already below the floor is never lifted by away.
+    assert effective_away_target(15.5, 2.0, enabled=True) == pytest.approx(15.5)
+    # Off, suspended by the pump's vacation mode, or no target: real target.
+    assert effective_away_target(20.0, 2.0, enabled=False) is None
+    assert effective_away_target(20.0, 2.0, enabled=True, vacation_on=True) is None
+    assert effective_away_target(None, 2.0, enabled=True) is None
+
+
+def test_away_lowering_is_clamped_and_snapped() -> None:
+    assert clamp_away_lowering(2.7) == pytest.approx(2.5)
+    assert clamp_away_lowering(9.0) == pytest.approx(6.0)
+    assert clamp_away_lowering(0.1) == pytest.approx(1.0)
+    assert clamp_away_lowering(None) == pytest.approx(2.0)
+    assert clamp_away_lowering(float("nan")) == pytest.approx(2.0)

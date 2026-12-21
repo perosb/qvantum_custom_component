@@ -1237,6 +1237,34 @@ journal never reaches the summary export: its counters rule is "counts, never
 a log of when". The card's footer shows the newest entry; a write the transport
 refused or reverted is not journaled (the revert counters own that).
 
+### Away hold
+
+The curve can hold the house a little lower while it is empty **without
+touching the pump's setpoint or vacation mode**. Two local entities carry it:
+the switch `adaptive_curve_away_mode` and the number
+`adaptive_curve_away_lowering` (1–6 K in 0.5 K steps, default 2 K). Both are
+persisted in the curve store and available on either transport — they write
+nothing to the pump.
+
+The mechanism is one substitution: while away is on (and the pump's own
+`vacation_mode` is off), the curve uses an **effective target**
+`min(target, max(target − lowering, 16 °C))` for the load term, the indoor cap,
+`room_error`, the room-error series and the comfort window — never lifting a
+target already at or below the 16 °C floor. Because the target changes through the same path as a
+user setpoint change, the cap window clears and the room integral resets on the
+transition, in both directions. The pump's own room term still sees the real
+target, and `pump_room_error` is untouched. The pump's `vacation_mode` (cloud
+switch or Modbus input 170) suspends the hold: the pump's own vacation then
+owns the deviation.
+
+Trims are not learned while the hold is effective (the house is deliberately
+below its target, which would read as under-heating), and the seven-day trim
+observation window is cut at `away.ended_ts`, so the away hours leave the window
+once the hold ends.
+The diagnostics' curve block carries `away` (`enabled`, `lowering_c`,
+`effective_target_c`, `suspended_by`, `ended_ts`). No summary field and no
+schema change: this is local regulation state.
+
 ### Optional terms
 
 Control-loop terms beyond the three forecast terms only act while the curve is

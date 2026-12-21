@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Curva de calefacción adaptativa: control"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Curva de calefacción adaptativa: ausencia"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Temperatura de inicio ACS extra"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Curva de calefacción adaptativa: reducción ausencia"
       }
     },
     "climate": {

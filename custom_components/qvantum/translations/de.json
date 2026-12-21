@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptive Heizkurve: Steuerung"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptive Heizkurve: Abwesenheit"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Extra Brauchwasser Starttemperatur"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptive Heizkurve: Absenkung Abwesenheit"
       }
     },
     "climate": {

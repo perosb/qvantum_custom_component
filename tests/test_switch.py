@@ -51,6 +51,7 @@ with patch(
                         from homeassistant.helpers.device_registry import DeviceInfo
 
                         from custom_components.qvantum.switch import (
+                            QvantumCurveAwaySwitch,
                             QvantumCurveControlSwitch,
                             QvantumDataUpdateCoordinator,
                             QvantumSwitchEntity,
@@ -701,3 +702,31 @@ class TestQvantumCurveControlSwitch:
         entity.async_write_ha_state = MagicMock()
         entity._handle_curve_update()
         entity.async_write_ha_state.assert_called_once()
+
+
+class TestQvantumCurveAwaySwitch:
+    """Test the curve's away hold switch."""
+
+    def _make(self, mock_coordinator, mock_device, *, away=False):
+        curve = MagicMock()
+        curve.away_enabled = away
+        curve.last_update_success = True
+        curve.async_set_away = AsyncMock()
+        return QvantumCurveAwaySwitch(mock_coordinator, curve, mock_device), curve
+
+    def test_init(self, mock_coordinator, mock_device):
+        entity, _curve = self._make(mock_coordinator, mock_device)
+        assert entity._metric_key == "adaptive_curve_away_mode"
+        assert entity._attr_translation_key == "adaptive_curve_away_mode"
+        assert entity.suggested_object_id == "adaptive_curve_away_mode"
+
+    @pytest.mark.asyncio
+    async def test_toggles_the_local_away_state(self, mock_coordinator, mock_device):
+        entity, curve = self._make(mock_coordinator, mock_device, away=False)
+        entity._require_write_access = MagicMock()
+        assert entity.is_on is False
+        await entity.async_turn_on()
+        curve.async_set_away.assert_awaited_once_with(True)
+        await entity.async_turn_off()
+        curve.async_set_away.assert_awaited_with(False)
+        entity._require_write_access.assert_called()

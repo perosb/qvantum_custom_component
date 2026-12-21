@@ -7717,3 +7717,86 @@ async def test_hourly_maps_carry_the_compressor_energy_series() -> None:
 
     assert maps["compressor_energy"] == {1_760_000_000: 2.5, 1_760_003_600: 3.5}
     assert maps["outdoor"] == {}
+
+
+async def test_away_hold_substitutes_the_target_and_resets_the_window() -> None:
+    values = {**VALUES, "bt2": 18.2, "indoor_temperature_target": 20.0}
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    now = time.time()
+    coordinator._indoor_margins_target = 20.0
+    coordinator._indoor_margins.append((now - 60.0, -0.5))
+    coordinator._away = {"enabled": True, "lowering_c": 2.0, "ended_ts": None}
+
+    snapshot = await coordinator._async_compute_snapshot()
+
+    # 20.0 - 2.0 = 18.0; room 18.2 is 0.2 K above the away target, not 1.8 K below.
+    assert coordinator._indoor_margins_target == pytest.approx(18.0)
+    assert snapshot.indoor_margin_now_c == pytest.approx(0.2)
+    assert coordinator._away_effective_target_c == pytest.approx(18.0)
+    # The regime change cleared the old window before appending this sample.
+    assert len(coordinator._indoor_margins) == 1
+
+
+async def test_vacation_mode_suspends_the_away_hold() -> None:
+    values = {
+        **VALUES,
+        "bt2": 18.2,
+        "indoor_temperature_target": 20.0,
+        "vacation_mode": True,
+    }
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator._away = {"enabled": True, "lowering_c": 2.0, "ended_ts": None}
+
+    snapshot = await coordinator._async_compute_snapshot()
+
+    assert coordinator._away_effective_target_c is None
+    assert coordinator._away_suspended_by == "vacation_mode"
+    assert coordinator._indoor_margins_target == pytest.approx(20.0)
+    assert snapshot.indoor_margin_now_c == pytest.approx(-1.8)
+
+
+async def test_trims_are_not_learned_while_away_holds() -> None:
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._last_trim_ts = None
+    coordinator._away_effective_target_c = 18.0
+    coordinator._async_trim_observations = AsyncMock(return_value=_trim_hours(-1.0))
+
+    await coordinator._async_update_trims(make_result(), 1_000_000.0)
+
+    coordinator._async_trim_observations.assert_not_awaited()
+    assert coordinator._last_trim_ts is None
+
+
+async def test_away_state_persists_and_ends_with_a_stamp(monkeypatch) -> None:
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator.async_update_listeners = MagicMock()
+
+    await coordinator.async_set_away_lowering(2.7)
+    assert coordinator.away_lowering_c == pytest.approx(2.5)
+    await coordinator.async_set_away(True)
+    assert coordinator.away_enabled is True
+    payload = coordinator._state_payload()
+    assert payload["away"]["enabled"] is True
+    assert payload["away"]["lowering_c"] == pytest.approx(2.5)
+
+    restored = make_coordinator(store=FakeStore(payload))
+    await restored.async_restore()
+    assert restored.away_enabled is True
+    assert restored.away_lowering_c == pytest.approx(2.5)
+
+    restored.async_update_listeners = MagicMock()
+    await restored.async_set_away(False)
+    assert restored.away_enabled is False
+    assert isinstance(restored._state_payload()["away"]["ended_ts"], float)

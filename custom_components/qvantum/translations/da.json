@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptiv varmekurve: styring"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptiv varmekurve: væk"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Starttemperatur for ekstra varmt vand"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptiv varmekurve: sænkning væk"
       }
     },
     "climate": {

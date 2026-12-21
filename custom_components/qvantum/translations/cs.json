@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptivní topná křivka: ovládání"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptivní topná křivka: pryč"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Teplota spuštění extra teplé vody"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptivní topná křivka: snížení pryč"
       }
     },
     "climate": {

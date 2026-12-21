@@ -49,6 +49,7 @@ from .coordinator import (
     write_access,
 )
 from .heating_curve import (
+    AWAY_DEFAULT_LOWERING_C,
     COMFORT_BAND_C,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
@@ -63,10 +64,12 @@ from .heating_curve import (
     PumpRoomReading,
     _room_compensation_fit,
     bt2_fallback_c,
+    clamp_away_lowering,
     comfort_degree_hours,
     compute_curve,
     cop_feedback_adjustment_c,
     corrected_baseline,
+    effective_away_target,
     effective_supply_bounds,
     interpolate_supply,
     lift_baseline_floor,
@@ -525,6 +528,18 @@ def _restored_number(value: Any, low: float, high: float) -> float | None:
     if not math.isfinite(numeric):
         return None
     return max(low, min(high, numeric))
+
+
+def _vacation_mode_on(values: Mapping[str, Any]) -> bool:
+    """True when the pump's own vacation mode is on (either transport)."""
+    value = values.get("vacation_mode")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in {"on", "true", "1"}
+    return False
 
 
 def _write_journal_entry(value: Any) -> dict[str, Any] | None:
@@ -1297,6 +1312,16 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: at the first poll and the figure stays unknown for a day.
         self._comfort_target: float | None = None
         self._comfort_target_since_ts: float | None = None
+        #: Away hold: a local target lowering the curve regulates to. Never
+        #: written to the pump's setpoint; vacation_mode suspends it.
+        self._away: dict[str, Any] = {
+            "enabled": False,
+            "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+            "ended_ts": None,
+        }
+        #: Last computed effective away target and why it was suspended (dump).
+        self._away_effective_target_c: float | None = None
+        self._away_suspended_by: str | None = None
         self._mode = "shadow"
         self._revert_pending = False
         self._control_lock = asyncio.Lock()
@@ -1690,6 +1715,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 str(bucket): count for bucket, count in self._cop_samples.items()
             },
             "terms": dict(self._terms),
+            "away": {
+                "enabled": bool(getattr(self, "_away", {}).get("enabled", False)),
+                "lowering_c": clamp_away_lowering(
+                    getattr(self, "_away", {}).get("lowering_c")
+                ),
+                "ended_ts": getattr(self, "_away", {}).get("ended_ts"),
+            },
             "write_journal": [dict(entry) for entry in self._write_journal]
             if getattr(self, "_write_journal", None)
             else [],
@@ -2128,6 +2160,19 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 count = finite(value)
                 if count is not None:
                     self._cop_samples[bucket] = max(0, int(count))
+        away_state = data.get("away")
+        if isinstance(away_state, dict):
+            if not isinstance(getattr(self, "_away", None), dict):
+                self._away = {
+                    "enabled": False,
+                    "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                    "ended_ts": None,
+                }
+            self._away["enabled"] = bool(away_state.get("enabled", False))
+            self._away["lowering_c"] = clamp_away_lowering(
+                away_state.get("lowering_c")
+            )
+            self._away["ended_ts"] = finite(away_state.get("ended_ts"))
         terms = data.get("terms")
         if isinstance(terms, dict):
             for key in ("solar", "cop_feedback", "precharge", "wind", "room_integral"):
@@ -2207,6 +2252,66 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "wind_hours": None if daily is None else daily.wind_hours,
             "wind_notes": None if daily is None else daily.wind_notes,
         }
+
+    @property
+    def away_enabled(self) -> bool:
+        """True while the away hold is switched on (local curve state)."""
+        return bool(getattr(self, "_away", {}).get("enabled", False))
+
+    @property
+    def away_lowering_c(self) -> float:
+        """Configured away lowering in kelvin (1-6, 0.5 steps)."""
+        return clamp_away_lowering(getattr(self, "_away", {}).get("lowering_c"))
+
+    async def async_set_away(self, enabled: bool) -> None:
+        """Turn the away hold on or off and persist it.
+
+        Only the curve's own regulation changes; the pump's setpoint and
+        vacation mode are never written. The regime handling in the next cycle
+        clears the margin window and resets the integral on the target change.
+        """
+        away = getattr(self, "_away", None)
+        if not isinstance(away, dict):
+            away = {
+                "enabled": False,
+                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                "ended_ts": None,
+            }
+            self._away = away
+        wanted = bool(enabled)
+        if wanted == bool(away.get("enabled", False)):
+            return
+        away["enabled"] = wanted
+        if not wanted:
+            away["ended_ts"] = dt_util.utcnow().timestamp()
+        await self._async_persist()
+        self.async_update_listeners()
+        refresh = getattr(self, "async_request_refresh", None)
+        if callable(refresh):
+            try:
+                await refresh()
+            except Exception:
+                _LOGGER.debug("Curve refresh after away change failed", exc_info=True)
+
+    async def async_set_away_lowering(self, value: float) -> None:
+        """Set the away lowering in kelvin, clamped and snapped, and persist."""
+        away = getattr(self, "_away", None)
+        if not isinstance(away, dict):
+            away = {
+                "enabled": False,
+                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                "ended_ts": None,
+            }
+            self._away = away
+        away["lowering_c"] = clamp_away_lowering(value)
+        await self._async_persist()
+        self.async_update_listeners()
+        refresh = getattr(self, "async_request_refresh", None)
+        if callable(refresh):
+            try:
+                await refresh()
+            except Exception:
+                _LOGGER.debug("Curve refresh after away change failed", exc_info=True)
 
     async def async_set_control_mode(self, mode: str) -> None:
         """Switch between shadow (no writes) and active curve control."""
@@ -3316,20 +3421,28 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             series[ts] = value
         return series, set(outdoor)
 
-    async def _async_room_error_hours(self) -> tuple[dict[int, float], str | None]:
+    async def _async_room_error_hours(
+        self, target_override: float | None = None
+    ) -> tuple[dict[int, float], str | None]:
         """Hourly ``indoor − target`` over the readiness window, and its source.
 
         The outcome figure for the curve: readiness compares our baseline with
         the pump and turns self-referential once the curve is active, while
         this measures whether the rooms actually follow the target. Uses the
         same indoor resolver and fallback as the trims, so it follows whichever
-        sensor the pump is being controlled by.
+        sensor the pump is being controlled by. ``target_override`` is the away
+        hold's effective target (the whole window is compared to it, the same
+        approximation a setpoint change already makes).
         """
         resolved = self._resolve_statistic_ids()
         indoor_ids = indoor_metric_entity_ids(resolved)
         if not indoor_ids:
             return {}, None
-        target = self._main_values().get("indoor_temperature_target")
+        target = (
+            target_override
+            if target_override is not None
+            else self._main_values().get("indoor_temperature_target")
+        )
         if not isinstance(target, (int, float)) or isinstance(target, bool):
             return {}, None
         rows = await self._async_statistics(
@@ -3883,10 +3996,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         statistic_ids = {outdoor_id, *indoor_ids.values()}
         if power_id:
             statistic_ids.add(power_id)
-        rows = await self._async_statistics(
-            statistic_ids,
-            dt_util.utcnow() - timedelta(days=TRIM_WINDOW_DAYS),
-        )
+        start = dt_util.utcnow() - timedelta(days=TRIM_WINDOW_DAYS)
+        away_ended = getattr(self, "_away", {}).get("ended_ts")
+        if isinstance(away_ended, (int, float)) and not isinstance(away_ended, bool):
+            start = max(start, datetime.fromtimestamp(float(away_ended), tz=UTC))
+        rows = await self._async_statistics(statistic_ids, start)
 
         outdoor = _hourly_series(rows, outdoor_id)
         _, indoor = self._indoor_series(resolved, rows)
@@ -4090,6 +4204,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         are respected rather than fought.
         """
         if self._baseline is None or not self.active or result is None:
+            return
+        if getattr(self, "_away_effective_target_c", None) is not None:
+            # The house is deliberately held below its target; observed room
+            # errors would read as under-heating and push the trims the wrong way.
             return
         if result.capped_by_indoor or abs(result.adjustment_c) >= TOTAL_MAX_C - 1e-9:
             return
@@ -4593,14 +4711,29 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._forecast.temperature_by_hour() if self._forecast else {}
         )
         ghi_by_hour = self._forecast.ghi_by_hour() if self._forecast else {}
-        indoor_margin = self._push_indoor_margin(values, now_ts)
+        base_target = values.get("indoor_temperature_target")
+        vacation_on = _vacation_mode_on(values)
+        away_target = effective_away_target(
+            base_target,
+            getattr(self, "_away", {}).get("lowering_c"),
+            enabled=bool(getattr(self, "_away", {}).get("enabled", False)),
+            vacation_on=vacation_on,
+        )
+        self._away_effective_target_c = away_target
+        self._away_suspended_by = "vacation_mode" if vacation_on else None
+        room_values = (
+            values
+            if away_target is None
+            else {**values, "indoor_temperature_target": away_target}
+        )
+        indoor_margin = self._push_indoor_margin(room_values, now_ts)
         if indoor_margin is not None and self._store is not None:
             try:
                 self._store.async_delay_save(self._state_payload, 600)
             except Exception:
                 _LOGGER.debug("Failed to schedule curve state save", exc_info=True)
         q_actual = self._push_power(values)
-        target = values.get("indoor_temperature_target")
+        target = room_values.get("indoor_temperature_target")
         # ``finite`` rejects bools and turns a NaN/inf target into None: a
         # non-finite target is not a target, and it would otherwise reach the
         # load term and the indoor cap as a number (_clamp maps NaN to its
@@ -4738,9 +4871,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             active=self.active,
             user_defined=pump_user_defined,
         )
-        room_errors, room_source = await self._async_room_error_hours()
+        room_errors, room_source = await self._async_room_error_hours(away_target)
         room = room_error_summary(room_errors, int(now_ts), time_zone)
-        comfort_target = self._push_comfort_regime(values, now_ts)
+        comfort_target = self._push_comfort_regime(room_values, now_ts)
         comfort = None
         if comfort_target is not None:
             window_start, _ = readiness_window(int(now_ts), time_zone)

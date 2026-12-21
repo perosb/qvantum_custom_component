@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptieve stooklijn: regeling"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptieve stooklijn: afwezig"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Extra warmwater starttemperatuur"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptieve stooklijn: afwezigheidsverlaging"
       }
     },
     "climate": {

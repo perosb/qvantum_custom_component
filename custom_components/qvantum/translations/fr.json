@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Courbe de chauffage adaptative : contrôle"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Courbe de chauffage adaptative : absent"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Température de démarrage extra eau chaude"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Courbe de chauffage adaptative : abaissement absent"
       }
     },
     "climate": {

@@ -1,5 +1,6 @@
 """Tests for Qvantum number entities."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -1573,3 +1574,38 @@ async def test_a_measured_cloud_patch_applies_optimistically(
     # The pair moved with it: the level is derived from the pair.
     assert values["tap_water_start"] != 52
     assert values["tap_water_stop"] != 62
+
+
+class TestQvantumCurveAwayLoweringNumber:
+    """The away lowering number is local curve state."""
+
+    def test_reads_and_sets_the_curve_away_lowering(self, mock_device):
+        from custom_components.qvantum.number import (
+            QvantumCurveAwayLoweringNumber,
+        )
+
+        curve = MagicMock()
+        curve.away_lowering_c = 2.0
+        curve.writable = True
+        curve.last_update_success = True
+        curve.async_add_listener = MagicMock(return_value=lambda: None)
+        curve.async_set_away_lowering = AsyncMock()
+
+        entity = QvantumCurveAwayLoweringNumber(curve, mock_device)
+        assert entity.native_value == pytest.approx(2.0)
+        assert entity.native_min_value == pytest.approx(1.0)
+        assert entity.native_max_value == pytest.approx(6.0)
+        assert entity.native_step == pytest.approx(0.5)
+        assert entity._attr_unique_id == (
+            "qvantum_number_adaptive_curve_away_lowering_test_device_123"
+        )
+        assert entity.available is True
+        asyncio.run(entity.async_set_native_value(4.5))
+        curve.async_set_away_lowering.assert_awaited_once_with(4.5)
+
+        from homeassistant.exceptions import HomeAssistantError
+
+        curve.writable = False
+        assert entity.available is False
+        with pytest.raises(HomeAssistantError):
+            asyncio.run(entity.async_set_native_value(5.0))
