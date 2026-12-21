@@ -447,7 +447,6 @@ class QvantumRoomSensorOffsetNumber(QvantumEntity, NumberEntity):
         super().__init__(coordinator, f"room_sensor_offset_{slug}", device)
         self._room_sensor = entity_id
         self._attr_translation_key = "room_sensor_offset"
-        self._attr_translation_placeholders = {"sensor": entity_id}
         self._attr_unique_id = (
             f"qvantum_number_room_sensor_offset_{slug}_{self._hpid}"
         )
@@ -456,6 +455,18 @@ class QvantumRoomSensorOffsetNumber(QvantumEntity, NumberEntity):
     def suggested_object_id(self) -> str | None:
         """Stable English slug."""
         return f"room_sensor_offset_{self._room_sensor.replace('.', '_')}"
+
+    @property
+    def translation_placeholders(self) -> dict[str, str]:
+        """Show the sensor's friendly name, falling back to its entity id."""
+        hass = getattr(self, "hass", None)
+        if hass is not None:
+            state = hass.states.get(self._room_sensor)
+            if state is not None:
+                friendly = (state.attributes or {}).get("friendly_name")
+                if isinstance(friendly, str) and friendly.strip():
+                    return {"sensor": friendly}
+        return {"sensor": self._room_sensor}
 
     @property
     def native_value(self) -> float:
