@@ -1,15 +1,11 @@
 """Pure heating-curve computation for the custom curve module.
 
 Baseline + **one** shared adjustment in °C, the same on all seven points.
-The adjustment is the sum of four forecast-driven terms:
+The adjustment is the sum of three forecast-driven terms:
 
 - ``outdoor``   — anticipation: move a fraction of the baseline's supply
   change over the next hours, driven by the forecast temperature trend
   rather than the instantaneous BT1.
-- ``night_day`` — a daylight-rhythm offset whose amplitude is a fraction of
-  the forecast's diurnal supply swing (local curve slope × outdoor range),
-  so a flat day adds nothing and a volatile one gets a larger (bounded)
-  offset.
 - ``solar``     — the uncertainty-weighted solar gain from
   :mod:`~custom_components.qvantum.solar_gain`, converted to supply degrees
   through the local baseline slope.
@@ -82,15 +78,6 @@ OUTDOOR_MAX_C = 1.0
 #: margin on the warm side: overshooting upwards only moves the pump onto a
 #: flatter, lower part of the curve that the supply floor already covers.
 REACH_MARGIN_KNOTS = 1
-
-#: Daylight rhythm amplitude as a fraction of the forecast diurnal supply
-#: swing (|local curve slope| × forecast outdoor range). A flat day has no
-#: rhythm offset; a volatile day gets a larger (bounded) one.
-NIGHT_DAY_SWING_FRACTION = 0.1
-#: Cap on the daylight rhythm amplitude.
-NIGHT_DAY_MAX_C = 1.0
-#: Hours over which the diurnal swing is measured.
-NIGHT_DAY_HORIZON_H = 24
 
 #: Solar term clamp (only ever reduces the curve).
 SOLAR_MAX_C = 2.0
@@ -263,23 +250,12 @@ CAP_EPSILON_C = 1e-9
 
 
 @dataclass(frozen=True)
-class DayPhase:
-    """Sunrise/sunset timestamps around ``now`` for the user's location."""
-
-    sunrise_ts: int
-    sunset_ts: int
-    previous_sunset_ts: int
-    next_sunrise_ts: int
-
-
-@dataclass(frozen=True)
 class CurveResult:
     """The seven supply points plus the shared adjustment breakdown."""
 
     points: tuple[tuple[str, float], ...]
     adjustment_c: float
     outdoor_c: float
-    night_day_c: float
     solar_c: float
     #: The solar correction the model asked for **before** ``SOLAR_MAX_C``. The
     #: clamp is the last step before the table, so without this field a bound
@@ -567,66 +543,6 @@ def outdoor_adjustment_c(
     slope = curve_slope(points, temperature_now)
     raw = OUTDOOR_DAMP * slope * (temperature_ahead - temperature_now)
     return _clamp(raw, -OUTDOOR_MAX_C, OUTDOOR_MAX_C)
-
-
-def diurnal_swing_c(
-    forecast_temperature: Mapping[int, float],
-    now_ts: int,
-    *,
-    horizon_hours: int = NIGHT_DAY_HORIZON_H,
-) -> float | None:
-    """Forecast outdoor max−min over the next ``horizon_hours``.
-
-    ``None`` when fewer than two usable hours exist, which turns the
-    daylight-rhythm term off rather than inventing a swing.
-    """
-    now_hour = now_ts - (now_ts % 3600)
-    values: list[float] = []
-    for step in range(max(1, horizon_hours) + 1):
-        value = forecast_temperature.get(now_hour + step * 3600)
-        # ``finite`` rejects bools and non-numeric strings as missing hours
-        # instead of counting ``True`` as 1.0 or raising into compute_curve.
-        numeric = finite(value)
-        if numeric is not None:
-            values.append(numeric)
-    if len(values) < 2:
-        return None
-    return max(values) - min(values)
-
-
-def night_day_adjustment_c(
-    now_ts: int,
-    daylight: DayPhase | None,
-    *,
-    amplitude_c: float,
-) -> float:
-    """Bounded daylight-rhythm offset: boost around noon, setback at night.
-
-    ``amplitude_c`` comes from :func:`compute_curve` (a fraction of the
-    forecast's diurnal supply swing); zero disables the term when there is
-    no usable forecast.
-    """
-    if daylight is None or amplitude_c <= 0.0:
-        return 0.0
-    sunrise = daylight.sunrise_ts
-    sunset = daylight.sunset_ts
-    if sunrise <= now_ts <= sunset:
-        span = sunset - sunrise
-        if span <= 0:
-            return 0.0
-        phase = (now_ts - sunrise) / span
-        return amplitude_c * math.sin(math.pi * _clamp(phase, 0.0, 1.0))
-    if now_ts < sunrise:
-        span = sunrise - daylight.previous_sunset_ts
-        if span <= 0:
-            return 0.0
-        phase = (now_ts - daylight.previous_sunset_ts) / span
-    else:
-        span = daylight.next_sunrise_ts - sunset
-        if span <= 0:
-            return 0.0
-        phase = (now_ts - sunset) / span
-    return -amplitude_c * math.sin(math.pi * _clamp(phase, 0.0, 1.0))
 
 
 def solar_gain_w_now(
@@ -2162,7 +2078,6 @@ def compute_curve(
     ghi_by_hour: Mapping[int, float],
     model: SolarModel | None = None,
     daily_model: SolarDailyModel | None = None,
-    daylight: DayPhase | None = None,
     indoor_margin_c: float | None = None,
     indoor_target_c: float | None = None,
     q_actual_w: float | None = None,
@@ -2180,7 +2095,7 @@ def compute_curve(
     supply_temperature_c: float | None = None,
     room_temperature_c: float | None = None,
 ) -> CurveResult:
-    """Baseline + outdoor + night/day + solar + load → seven supply points.
+    """Baseline + outdoor + solar + load → seven supply points.
 
     ``point_trims`` adds a per-point correction on top of the shared
     adjustment (active-mode indoor-error trims); ``min_supply_c`` /
@@ -2204,17 +2119,6 @@ def compute_curve(
         forecast_temperature,
         now_ts,
         horizon_hours=outdoor_horizon_hours,
-    )
-    night_amplitude_c = 0.0
-    swing_c = diurnal_swing_c(forecast_temperature, now_ts)
-    if swing_c is not None and forecast_now is not None:
-        night_amplitude_c = _clamp(
-            NIGHT_DAY_SWING_FRACTION * abs(curve_slope(points, forecast_now)) * swing_c,
-            0.0,
-            NIGHT_DAY_MAX_C,
-        )
-    night_day_c = night_day_adjustment_c(
-        now_ts, daylight, amplitude_c=night_amplitude_c
     )
     # The raw request is published beside the clamped one: the clamp is the only
     # thing between the model and the table, so a reader has to be able to see
@@ -2265,7 +2169,6 @@ def compute_curve(
 
     total = _clamp(
         outdoor_c
-        + night_day_c
         + solar_c
         + load_c
         + cop_c
@@ -2339,7 +2242,6 @@ def compute_curve(
         points=tuple(supplies),
         adjustment_c=total,
         outdoor_c=outdoor_c,
-        night_day_c=night_day_c,
         solar_c=solar_c,
         load_c=load_c,
         solar_raw_c=solar_raw_c,

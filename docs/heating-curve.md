@@ -218,7 +218,6 @@ points:
 | Term | Source |
 |---|---|
 | outdoor | Open-Meteo hourly temperature trend over the next hours (never instantaneous BT1), damped |
-| night/day | local sunrise/sunset (Home Assistant location); amplitude is a fraction of the forecast's diurnal supply swing (curve slope × outdoor range), bounded |
 | solar | self-calibrating `a`/`b`/`trust` model from recorder statistics (`heatingpower`, indoor, outdoor) plus Open-Meteo GHI history, identified on **day blocks** (see [Solar model](#solar-model)); gain in W → °C through the **emitter's local derivative** when the live readings exist, else through the local baseline slope over the fitted loss coefficient |
 | load | one-sided reduction when the measured heating power (a 2 h mean over whole compressor cycles, idle time included) is below the model demand at the target indoor temperature |
 | optional | COP feedback, cold-snap pre-charge and/or wind, **off by default**; the solar term can be switched off — see [Optional terms](#optional-terms) |
@@ -797,7 +796,7 @@ Entities:
   write dead band holds just above the floor and `floor_pinned_points` the warm
   end the supply floor itself holds down.
 - `sensor.qvantum_adaptive_curve_adjustment` — the shared adjustment, with
-  `outdoor_c`, `night_day_c`, `solar_c` (with `solar_raw_c` — the request before
+  `outdoor_c`, `solar_c` (with `solar_raw_c` — the request before
   `SOLAR_MAX_C` — and `solar_raw_source`: `emitter`, `curve`, or `null` when
   no conversion produced the value), `outdoor_temp_c`
   (the measured air temperature; `outdoor_c` is the *term*, in kelvin and
@@ -978,7 +977,7 @@ baseline** — not the adjusted shadow — reproduces the pump over at least thr
 full local days: a median absolute deviation ≤ 1.5 °C and a 95th percentile
 ≤ 3.0 °C, over heating hours only (`heatingpower` above the same floor the
 baseline fit uses). Idle hours sit at the min-supply clamp and no longer
-describe the curve, and the module's own outdoor / night-day / solar / load
+describe the curve, and the module's own outdoor / solar / load
 terms are deliberate — judging them against Auto would block activation
 forever. The room-compensation term the firmware adds is removed first, on the
 hours the pump followed our table, using the pump's own `room_comp_factor`.
@@ -1171,7 +1170,7 @@ the registers hold whole degrees:
 
 ### Optional terms
 
-Control-loop terms beyond the four forecast terms only act while the curve is
+Control-loop terms beyond the three forecast terms only act while the curve is
 active, and are switched with `qvantum.set_curve_terms` (persisted in the curve
 Store). The three caller-supplied terms (COP feedback, pre-charge, room
 integral) are sanitised at the `compute_curve` boundary: a non-finite value
@@ -1657,12 +1656,11 @@ with the season is the shared adjustment and the trims:
 
 - **Autumn activation:** the cold end of the baseline is partly extrapolated
   from mild weather. The trims converge as soon as cold weather is observed.
-- **Winter:** the solar term shrinks with the low sun, the night/day amplitude
-  grows with the larger diurnal swing, the outdoor term catches cold snaps,
-  and the trims correct any remaining end-of-curve error from the indoor
-  response.
-- **Spring and summer:** the solar term grows again, night/day shrinks, and
-  the load term holds the curve back when the house is already warm.
+- **Winter:** the solar term shrinks with the low sun, the outdoor term
+  catches cold snaps, and the trims correct any remaining end-of-curve error
+  from the indoor response.
+- **Spring and summer:** the solar term grows again, and the load term holds
+  the curve back when the house is already warm.
 
 Once the switch is on, no user action is needed; the module adapts by itself.
 `baseline_learned_hours` and the observed outdoor span on the deviation sensor
@@ -1749,7 +1747,7 @@ default; this is the `MIN_WRITE_DELTA_C` write dead band visualized, not a
 - **Status chips** — Active/Shadow (switch), the **advice** verdict, Ready/blocker,
   Pump User-defined/Auto, clamped to supply limits, **extrapolated knots**,
   indoor cap, solar-model trust. The term row carries every term that is on:
-  outdoor, night/day, solar, load, trims, the **room-error integral** (on by
+  outdoor, solar, load, trims, the **room-error integral** (on by
   default, with the 24 h mean it is waiting on while it is still zero) and the
   opt-in COP-feedback, pre-charge and wind chips. The advice chip is the only one that says what
   to *do* (`reduce` / `ok` / `increase`, from the signed room error over the last
@@ -1771,7 +1769,7 @@ default; this is the `MIN_WRITE_DELTA_C` write dead band visualized, not a
   is *our baseline minus their table*, not a readiness verdict. The Pump chip
   turns `warn` instead of green in that state; `active` (our table) stays green
   and the shadow-on-Auto case stays neutral.
-- **Term chips** — outdoor, night/day, solar, load, trims and total, all in K
+- **Term chips** — outdoor, solar, load, trims and total, all in K
   (they are temperature *differences*, not absolute temperatures). The trims
   chip shows the trim **in force** at the current outdoor temperature, not the
   sum over the knots: each knot applies at its own outdoor temperature, so a sum

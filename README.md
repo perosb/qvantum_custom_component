@@ -149,7 +149,7 @@ type: custom:qvantum-curve-card
 
 It draws the frozen baseline, the computed shadow curve, the seven points
 written to the pump, the ±1 °C write band, the optional operating point and
-the adjustment term breakdown (outdoor, night/day, solar, load, trims).
+the adjustment term breakdown (outdoor, solar, load, trims).
 
 <img width="600" alt="Adaptive heating curve" src="https://github.com/user-attachments/assets/03bed4aa-1816-4597-9c3c-fe3faf06ecd6" />
 

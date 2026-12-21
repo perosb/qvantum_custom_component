@@ -734,7 +734,6 @@ def _curve_snapshot(**overrides) -> CurveSnapshot:
         baseline=dict(CURVE_BASELINE),
         adjustment_c=1.0,
         outdoor_c=0.3,
-        night_day_c=0.2,
         solar_c=-0.4,
         # Before the clamp, and which conversion produced it: the two differ
         # ~3x on a bright hour, so the pair is what makes the bound readable.
@@ -1073,7 +1072,6 @@ class TestQvantumCurveSensors:
             "outdoor_c": 0.3,
             # No main coordinator on this stub, so no measured outdoor.
             "outdoor_temp_c": None,
-            "night_day_c": 0.2,
             "solar_c": -0.4,
             "solar_raw_c": -4.9,
             "solar_raw_source": "curve",

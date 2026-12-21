@@ -1512,7 +1512,6 @@ async def test_snapshot_lifts_a_stored_baseline_to_the_supply_floor() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2400,7 +2399,6 @@ async def test_snapshot_reports_room_tracking() -> None:
     coordinator._async_room_error_hours = AsyncMock(
         return_value=({ts: -0.25 for ts in window}, "bt2")
     )
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2438,7 +2436,6 @@ async def test_snapshot_lists_extrapolated_points() -> None:
             for hour in range(16)
         ]
     )
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2463,7 +2460,6 @@ async def test_snapshot_without_trim_evidence_claims_no_extrapolation() -> None:
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2600,7 +2596,6 @@ async def test_snapshot_shadow_freezes_baseline_and_reports_blocker() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2625,7 +2620,6 @@ async def test_snapshot_ready_with_model_and_window() -> None:
     coordinator._calibrated_at = "2026-03-01T00:00:00+00:00"
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
-    coordinator._daylight = MagicMock(return_value=None)
     now = time.time()
     midnight = datetime.fromtimestamp(now, UTC).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -2651,7 +2645,6 @@ async def test_snapshot_ready_without_a_solar_model() -> None:
     coordinator._calibrated_at = "2026-03-01T00:00:00+00:00"
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
-    coordinator._daylight = MagicMock(return_value=None)
     now = time.time()
     midnight = datetime.fromtimestamp(now, UTC).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -2690,7 +2683,6 @@ async def test_snapshot_withholds_readiness_on_a_user_defined_pump() -> None:
     coordinator._calibrated_at = "2026-03-01T00:00:00+00:00"
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
-    coordinator._daylight = MagicMock(return_value=None)
     now = time.time()
     midnight = datetime.fromtimestamp(now, UTC).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -2716,7 +2708,6 @@ async def test_snapshot_deviates_when_user_defined() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2728,7 +2719,6 @@ async def test_snapshot_without_baseline_does_not_fetch_forecast() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2746,7 +2736,6 @@ async def test_snapshot_learns_baseline_while_auto() -> None:
         return_value=_curve_observations(-3.0)
     )
     coordinator._last_baseline_learn_ts = None
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2761,7 +2750,6 @@ async def test_snapshot_clamps_to_pump_supply_limits() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2794,7 +2782,6 @@ async def test_snapshot_reports_a_floor_pinned_warm_end_apart() -> None:
         )
     )
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -2814,7 +2801,6 @@ async def test_snapshot_active_records_clamp() -> None:
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
         snapshot = await coordinator._async_compute_snapshot()
@@ -2842,7 +2828,6 @@ async def test_snapshot_trim_update_serializes_with_deactivation() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
         snapshot_task = asyncio.create_task(coordinator._async_compute_snapshot())
@@ -3418,7 +3403,6 @@ def _active_with_integral(integral_c: float, *, term: bool = True):
     coordinator._async_trim_observations = AsyncMock(return_value=[])
     coordinator._async_trim_observations = AsyncMock(return_value=[])
     coordinator._async_refresh_room_gain = AsyncMock()
-    coordinator._daylight = MagicMock(return_value=None)
     now = time.time()
     for quarter in range(96):
         coordinator._indoor_margins.append((now - quarter * 900.0, 0.8))
@@ -4160,33 +4144,6 @@ async def test_readiness_hours_skips_idle_and_missing_inputs() -> None:
     assert await coordinator._async_readiness_hours() == ({}, set())
 
 
-def test_daylight_builds_phase_and_degrades() -> None:
-    coordinator = make_coordinator()
-    now = datetime(2026, 3, 10, 12, 0, tzinfo=UTC)
-
-    def astral_date(hass, event, day):
-        from homeassistant.helpers.sun import SUN_EVENT_SUNRISE
-
-        hour = 6 if event == SUN_EVENT_SUNRISE else 18
-        base = datetime(2026, 3, 10, hour, 0, tzinfo=UTC)
-        return base + timedelta(days=(day - now.date()).days)
-
-    with patch("homeassistant.helpers.sun.get_astral_event_date", side_effect=astral_date):
-        phase = coordinator._daylight(now)
-
-    assert phase is not None
-    assert phase.sunrise_ts < phase.sunset_ts
-
-    with patch("homeassistant.helpers.sun.get_astral_event_date", return_value=None):
-        assert coordinator._daylight(now) is None
-
-    with patch(
-        "homeassistant.helpers.sun.get_astral_event_date",
-        side_effect=RuntimeError("no location"),
-    ):
-        assert coordinator._daylight(now) is None
-
-
 def test_the_shared_median_matches_the_deleted_sorted_helper() -> None:
     """``numeric.median`` replaces the local sorted-input copy, same values."""
     from custom_components.qvantum.numeric import median
@@ -4209,7 +4166,6 @@ async def test_snapshot_forecast_failure_blocks_and_falls_back() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(side_effect=OpenMeteoError("down"))
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4232,7 +4188,6 @@ async def test_snapshot_keeps_readiness_when_forecast_refetch_fails() -> None:
         return_value=({ts: 0.5 for ts in window}, set(window))
     )
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
-    coordinator._daylight = MagicMock(return_value=None)
     coordinator._async_fetch_forecast = AsyncMock(
         side_effect=[make_forecast(), OpenMeteoError("503")]
     )
@@ -4271,7 +4226,6 @@ async def test_snapshot_deviation_removes_room_term() -> None:
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
         snapshot = await coordinator._async_compute_snapshot()
@@ -4306,7 +4260,6 @@ async def test_snapshot_deviation_falls_back_to_one_sensor() -> None:
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
         snapshot = await coordinator._async_compute_snapshot()
@@ -4344,7 +4297,6 @@ async def test_snapshot_ignores_a_bt2_the_pump_reports_as_missing() -> None:
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
         snapshot = await coordinator._async_compute_snapshot()
@@ -4384,7 +4336,6 @@ async def test_snapshot_reports_the_configured_source() -> None:
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
         snapshot = await coordinator._async_compute_snapshot()
@@ -4467,7 +4418,6 @@ async def test_snapshot_applies_the_solar_term_only_when_enabled() -> None:
         )
         coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
         coordinator._async_trim_observations = AsyncMock(return_value=[])
-        coordinator._daylight = MagicMock(return_value=None)
         return coordinator
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
@@ -4506,7 +4456,6 @@ async def test_the_emitter_conversion_reaches_the_snapshot() -> None:
     )
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
     values = coordinator._main.data["values"]
     values.update(
         {
@@ -4551,7 +4500,6 @@ async def test_snapshot_applies_the_wind_term_only_when_enabled() -> None:
         )
         coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
         coordinator._async_trim_observations = AsyncMock(return_value=[])
-        coordinator._daylight = MagicMock(return_value=None)
         return coordinator
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
@@ -4569,7 +4517,6 @@ async def test_snapshot_arms_the_indoor_cap_with_a_room_reading() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4586,7 +4533,6 @@ async def test_snapshot_leaves_the_indoor_cap_inert_without_a_reading() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4612,7 +4558,6 @@ async def test_snapshot_deviation_keeps_the_room_term_while_on_auto() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4634,7 +4579,6 @@ async def test_snapshot_deviation_skips_a_gain_from_another_sensor() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4656,7 +4600,6 @@ async def test_snapshot_deviation_uncorrected_without_gain() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4672,7 +4615,6 @@ async def test_snapshot_deviation_falls_back_to_forecast_outdoor() -> None:
         return_value=make_forecast(temperature=10.0)
     )
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4686,7 +4628,6 @@ async def test_snapshot_deviation_falls_back_to_forecast_outdoor() -> None:
         return_value=make_forecast(temperature=10.0)
     )
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -4700,7 +4641,6 @@ def make_result(points=None) -> CurveResult:
         points=tuple(chosen.items()),
         adjustment_c=0.0,
         outdoor_c=0.0,
-        night_day_c=0.0,
         solar_c=0.0,
         solar_raw_c=0.0,
         solar_raw_source=None,
@@ -4715,7 +4655,6 @@ def make_snapshot(points=None, **overrides) -> CurveSnapshot:
         baseline=dict(BASELINE),
         adjustment_c=0.0,
         outdoor_c=0.0,
-        night_day_c=0.0,
         solar_c=0.0,
         solar_raw_c=0.0,
         solar_raw_source=None,
@@ -5540,7 +5479,6 @@ async def test_update_data_retries_pending_revert_on_cycle() -> None:
     coordinator._async_calibrate = AsyncMock()
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
-    coordinator._daylight = MagicMock(return_value=None)
 
     await coordinator._async_compute_snapshot()
 
@@ -6027,7 +5965,6 @@ async def test_snapshot_applies_the_day_block_solar_term() -> None:
     )
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
-    coordinator._daylight = MagicMock(return_value=None)
     coordinator._model = make_model(b_m2=0.0, trust=0.0)
     coordinator._daily_model = make_daily_model()
 
@@ -6254,7 +6191,6 @@ async def test_pump_leaving_user_defined_raises_an_issue_and_pauses() -> None:
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
     coordinator._main.data["values"]["curve_type_heating"] = 0
 
     with (
@@ -6295,7 +6231,6 @@ async def test_active_cycle_clears_a_stale_left_issue() -> None:
     coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_trim_observations = AsyncMock(return_value=[])
-    coordinator._daylight = MagicMock(return_value=None)
 
     with (
         patch.object(cc.ir, "async_create_issue") as create_issue,
@@ -6844,7 +6779,6 @@ class TestCurveCounters:
         )
         coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
         coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
-        coordinator._daylight = MagicMock(return_value=None)
 
         coordinator._baseline_stats = {
             "hours": 148,
@@ -7033,7 +6967,6 @@ async def test_a_clamped_knot_outside_reach_marks_no_day() -> None:
         )
         coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
         coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
-        coordinator._daylight = MagicMock(return_value=None)
 
         snapshot = await coordinator._async_compute_snapshot()
 

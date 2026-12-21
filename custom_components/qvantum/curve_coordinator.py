@@ -59,7 +59,6 @@ from .heating_curve import (
     TRIM_MAX_C,
     WRITE_DEAD_BAND_C,
     ActiveRoomGain,
-    DayPhase,
     PumpRoomReading,
     _room_compensation_fit,
     bt2_fallback_c,
@@ -326,7 +325,6 @@ class CurveSnapshot:
     baseline: Mapping[str, float]
     adjustment_c: float
     outdoor_c: float
-    night_day_c: float
     solar_c: float
     #: The solar correction the model asked for before ``SOLAR_MAX_C``, and which
     #: conversion produced it (``emitter`` or ``curve``). The clamp is the only
@@ -2619,7 +2617,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             baseline=dict(self._baseline) if self._baseline else {},
             adjustment_c=0.0,
             outdoor_c=0.0,
-            night_day_c=0.0,
             solar_c=0.0,
             solar_raw_c=0.0,
             solar_raw_source=None,
@@ -3065,7 +3062,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
 
         Readiness asks whether the *learned baseline* reproduces the pump, not
         whether the shadow (baseline plus the module's deliberate outdoor /
-        night-day / solar / load terms) does — those terms are the point of
+        solar / load terms) does — those terms are the point of
         activation, and judging them against Auto can never settle. Only
         heating hours enter, like the baseline fit itself: when the circuit is
         idle ``cal_heat_temp`` sits at the min-supply clamp and no longer
@@ -4354,35 +4351,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return 0.0
         return precharge_adjustment_c(forecast_temperature, int(now_ts))
 
-    def _daylight(self, now: datetime) -> DayPhase | None:
-        try:
-            from homeassistant.helpers.sun import (
-                SUN_EVENT_SUNRISE,
-                SUN_EVENT_SUNSET,
-                get_astral_event_date,
-            )
-
-            today = dt_util.as_local(now).date()
-            sunrise = get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, today)
-            sunset = get_astral_event_date(self.hass, SUN_EVENT_SUNSET, today)
-            previous_sunset = get_astral_event_date(
-                self.hass, SUN_EVENT_SUNSET, today - timedelta(days=1)
-            )
-            next_sunrise = get_astral_event_date(
-                self.hass, SUN_EVENT_SUNRISE, today + timedelta(days=1)
-            )
-        except Exception:
-            return None
-        dates = (sunrise, sunset, previous_sunset, next_sunrise)
-        if any(value is None for value in dates):
-            return None
-        return DayPhase(
-            sunrise_ts=int(sunrise.timestamp()),
-            sunset_ts=int(sunset.timestamp()),
-            previous_sunset_ts=int(previous_sunset.timestamp()),
-            next_sunrise_ts=int(next_sunrise.timestamp()),
-        )
-
     async def _async_compute_snapshot(self) -> CurveSnapshot:
         values = self._main_values()
         now = dt_util.utcnow()
@@ -4449,7 +4417,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 ghi_by_hour=ghi_by_hour,
                 model=self._model,
                 daily_model=self._daily_model,
-                daylight=self._daylight(now),
                 indoor_margin_c=indoor_margin,
                 indoor_target_c=indoor_target,
                 q_actual_w=q_actual,
@@ -4611,7 +4578,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             baseline=baseline,
             adjustment_c=0.0 if result is None else result.adjustment_c,
             outdoor_c=0.0 if result is None else result.outdoor_c,
-            night_day_c=0.0 if result is None else result.night_day_c,
             solar_c=0.0 if result is None else result.solar_c,
             solar_raw_c=0.0 if result is None else result.solar_raw_c,
             solar_raw_source=None if result is None else result.solar_raw_source,

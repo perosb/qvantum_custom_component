@@ -17,7 +17,6 @@ from custom_components.qvantum.heating_curve import (
     LOAD_MAX_C,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
-    NIGHT_DAY_MAX_C,
     OUTDOOR_MAX_C,
     PRECHARGE_MAX_C,
     REACH_MARGIN_KNOTS,
@@ -35,7 +34,6 @@ from custom_components.qvantum.heating_curve import (
     WIND_RELATIVE_PRIOR_PER_MS,
     ActiveRoomGain,
     CurveResult,
-    DayPhase,
     PumpRoomReading,
     apply_indoor_cap,
     bt2_fallback_c,
@@ -43,13 +41,11 @@ from custom_components.qvantum.heating_curve import (
     cop_feedback_adjustment_c,
     corrected_baseline,
     curve_slope,
-    diurnal_swing_c,
     effective_supply_bounds,
     interpolate_supply,
     lift_baseline_floor,
     load_adjustment_c,
     measured_age_hours,
-    night_day_adjustment_c,
     normalize_baseline,
     outdoor_adjustment_c,
     points_in_reach,
@@ -84,14 +80,6 @@ BASELINE = {
     "curve_minus_20": 54.0,
     "curve_minus_30": 60.0,
 }
-
-DAYLIGHT = DayPhase(
-    sunrise_ts=DAY0 + 6 * 3600,
-    sunset_ts=DAY0 + 18 * 3600,
-    previous_sunset_ts=DAY0 - 6 * 3600,
-    next_sunrise_ts=DAY0 + 30 * 3600,
-)
-
 
 def make_model(
     *,
@@ -199,52 +187,6 @@ def test_outdoor_adjustment_anticipates_forecast_trend() -> None:
     assert outdoor_adjustment_c(points, forecast_map(None), BASE_HOUR) == 0.0
     assert outdoor_adjustment_c(points, forecast_map(10.0), BASE_HOUR) == 0.0
     assert outdoor_adjustment_c(points, {}, BASE_HOUR) == 0.0
-
-
-def test_diurnal_swing_c_measures_range() -> None:
-    assert diurnal_swing_c(forecast_map(10.0, (5.0, 15.0)), BASE_HOUR) == 10.0
-    assert diurnal_swing_c(forecast_map(10.0, (10.0,)), BASE_HOUR) == 0.0
-    assert diurnal_swing_c(forecast_map(10.0), BASE_HOUR) is None
-    assert diurnal_swing_c({}, BASE_HOUR) is None
-    assert diurnal_swing_c(forecast_map(None), BASE_HOUR) is None
-    assert diurnal_swing_c({BASE_HOUR: float("nan"), BASE_HOUR + 3600: 5.0}, BASE_HOUR) is None
-    assert diurnal_swing_c({BASE_HOUR: True, BASE_HOUR + 3600: 5.0}, BASE_HOUR) is None
-    assert diurnal_swing_c({BASE_HOUR: "x", BASE_HOUR + 3600: 5.0}, BASE_HOUR) is None
-
-
-def test_night_day_adjustment_follows_sun() -> None:
-    amplitude = 0.75
-
-    assert night_day_adjustment_c(
-        DAY0 + 12 * 3600, DAYLIGHT, amplitude_c=amplitude
-    ) == pytest.approx(amplitude)
-    assert night_day_adjustment_c(
-        DAY0, DAYLIGHT, amplitude_c=amplitude
-    ) == pytest.approx(-amplitude)
-    assert night_day_adjustment_c(
-        DAY0 + 6 * 3600, DAYLIGHT, amplitude_c=amplitude
-    ) == 0.0
-    assert night_day_adjustment_c(
-        DAY0 + 18 * 3600, DAYLIGHT, amplitude_c=amplitude
-    ) == pytest.approx(0.0, abs=1e-12)
-    assert night_day_adjustment_c(
-        DAY0 + 21 * 3600, DAYLIGHT, amplitude_c=amplitude
-    ) == pytest.approx(-amplitude * 0.7071, abs=1e-4)
-    assert night_day_adjustment_c(DAY0 + 12 * 3600, None, amplitude_c=amplitude) == 0.0
-    assert night_day_adjustment_c(DAY0 + 12 * 3600, DAYLIGHT, amplitude_c=0.0) == 0.0
-
-
-def test_night_day_adjustment_degenerate_spans() -> None:
-    flat = DayPhase(
-        sunrise_ts=DAY0,
-        sunset_ts=DAY0,
-        previous_sunset_ts=DAY0,
-        next_sunrise_ts=DAY0,
-    )
-
-    assert night_day_adjustment_c(DAY0, flat, amplitude_c=0.5) == 0.0
-    assert night_day_adjustment_c(DAY0 + 3600, flat, amplitude_c=0.5) == 0.0
-    assert night_day_adjustment_c(DAY0 - 3600, flat, amplitude_c=0.5) == 0.0
 
 
 def test_the_emitter_conversion_per_irradiance() -> None:
@@ -1581,7 +1523,6 @@ def test_compute_curve_cold_trend_raises_all_points() -> None:
     assert result.adjustment_c == pytest.approx(OUTDOOR_MAX_C)
     assert result.outdoor_c == pytest.approx(OUTDOOR_MAX_C)
     assert result.solar_c == 0.0
-    assert result.night_day_c == 0.0
     assert result.load_c == 0.0
     assert not result.capped_by_indoor
     assert result.as_dict() == {
@@ -1689,34 +1630,6 @@ def test_solar_raw_source_is_none_when_no_model_produced_the_raw_value() -> None
     assert night_curve.solar_raw_source is None
 
 
-def test_compute_curve_night_setback() -> None:
-    result = compute_curve(
-        baseline=BASELINE,
-        now_ts=DAY0,
-        forecast_temperature=forecast_map(0.0, (20.0,) * 6, now_ts=DAY0),
-        ghi_by_hour={},
-        daylight=DAYLIGHT,
-    )
-
-    assert result.night_day_c == pytest.approx(-NIGHT_DAY_MAX_C)
-    assert result.adjustment_c == pytest.approx(
-        result.outdoor_c - NIGHT_DAY_MAX_C
-    )
-
-
-def test_compute_curve_night_setback_needs_a_swing() -> None:
-    # A usable daylight phase but a flat forecast: no invented rhythm offset.
-    result = compute_curve(
-        baseline=BASELINE,
-        now_ts=DAY0,
-        forecast_temperature=forecast_map(10.0, (10.0,) * 6, now_ts=DAY0),
-        ghi_by_hour={},
-        daylight=DAYLIGHT,
-    )
-
-    assert result.night_day_c == 0.0
-
-
 def test_compute_curve_combines_terms_and_clamps_total() -> None:
     result = compute_curve(
         baseline=BASELINE,
@@ -1724,13 +1637,11 @@ def test_compute_curve_combines_terms_and_clamps_total() -> None:
         forecast_temperature=forecast_map(5.0, (25.0,) * 6, now_ts=DAY0),
         ghi_by_hour=ghi_flat(now_ts=DAY0),
         model=make_model(),
-        daylight=DAYLIGHT,
         indoor_target_c=21.0,
         q_actual_w=0.0,
     )
 
     assert result.outdoor_c == pytest.approx(-OUTDOOR_MAX_C)
-    assert result.night_day_c == pytest.approx(-NIGHT_DAY_MAX_C)
     assert result.solar_c == pytest.approx(-SOLAR_MAX_C)
     assert result.load_c == pytest.approx(-LOAD_MAX_C)
     assert result.adjustment_c == pytest.approx(-TOTAL_MAX_C)
@@ -1825,7 +1736,6 @@ def test_compute_curve_indoor_margin_caps_adjustment() -> None:
         forecast_temperature=forecast_map(5.0, (15.0,) * 6, now_ts=DAY0),
         ghi_by_hour=ghi_flat(now_ts=DAY0),
         model=make_model(),
-        daylight=DAYLIGHT,
         indoor_target_c=21.0,
         q_actual_w=0.0,
         indoor_margin_c=-1.5,
@@ -1839,7 +1749,6 @@ def test_compute_curve_indoor_margin_caps_adjustment() -> None:
         forecast_temperature=forecast_map(5.0, (15.0,) * 6, now_ts=DAY0),
         ghi_by_hour=ghi_flat(now_ts=DAY0),
         model=make_model(),
-        daylight=DAYLIGHT,
         indoor_target_c=21.0,
         q_actual_w=0.0,
         indoor_margin_c=-0.75,
@@ -1882,7 +1791,6 @@ def test_integer_points_round_half_up() -> None:
         points=(("curve_30", 42.5), ("curve_20", 42.4)),
         adjustment_c=0.0,
         outdoor_c=0.0,
-        night_day_c=0.0,
         solar_c=0.0,
         solar_raw_c=0.0,
         solar_raw_source=None,
