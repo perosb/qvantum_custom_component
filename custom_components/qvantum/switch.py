@@ -5,6 +5,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -52,6 +53,10 @@ async def async_setup_entry(
             QvantumCurveControlSwitch(coordinator, curve_coordinator, device)
         )
         switch_metrics.add("adaptive_curve_control")
+        sensors.append(
+            QvantumCurveAwaySwitch(coordinator, curve_coordinator, device)
+        )
+        switch_metrics.add("adaptive_curve_away_mode")
 
     finalize_platform_setup(
         hass,
@@ -221,3 +226,66 @@ class QvantumCurveControlSwitch(QvantumEntity, SwitchEntity):
         self._require_write_access()
         await self._curve.async_set_control_mode("shadow")
 
+
+
+class QvantumCurveAwaySwitch(QvantumEntity, SwitchEntity):
+    """Hold the curve's room target lowered while the house is empty.
+
+    Local curve state only: it changes the target the curve regulates to (never
+    the pump's setpoint), and the pump's own vacation mode suspends it. It is
+    created on any transport and offered only while the curve can write.
+    """
+
+    _attr_icon = "mdi:home-export-outline"
+
+    def __init__(
+        self,
+        coordinator: QvantumDataUpdateCoordinator,
+        curve_coordinator: QvantumCurveCoordinator,
+        device: DeviceInfo,
+    ) -> None:
+        super().__init__(coordinator, "adaptive_curve_away_mode", device)
+        self._curve = curve_coordinator
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Stable English slug."""
+        return "adaptive_curve_away_mode"
+
+    async def async_added_to_hass(self) -> None:
+        """Follow away-state changes from the curve coordinator."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._curve.async_add_listener(self._handle_curve_update)
+        )
+
+    @callback
+    def _handle_curve_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def is_on(self) -> bool:
+        return self._curve.away_enabled
+
+    @property
+    def available(self) -> bool:
+        """Only offer the switch when the curve could actually act on it."""
+        if not super().available:
+            return False
+        if not getattr(self._curve, "last_update_success", True):
+            return False
+        return self._has_write_access and bool(getattr(self._curve, "active", False))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Lower the curve's room target."""
+        self._require_write_access()
+        if not getattr(self._curve, "active", False):
+            raise HomeAssistantError("Adaptive curve control is off")
+        await self._curve.async_set_away(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Return to the real room target."""
+        self._require_write_access()
+        if not getattr(self._curve, "active", False):
+            raise HomeAssistantError("Adaptive curve control is off")
+        await self._curve.async_set_away(False)

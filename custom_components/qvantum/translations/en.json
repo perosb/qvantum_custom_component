@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptive heating curve: control"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptive heating curve: away"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "curve_30": {
         "name": "Heating curve 1: 30°C"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptive heating curve: away lowering"
       }
     },
     "climate": {

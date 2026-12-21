@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptacyjna krzywa grzewcza: sterowanie"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptacyjna krzywa grzewcza: nieobecność"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Extra temperatura startu ciepłej wody"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptacyjna krzywa grzewcza: obniżenie nieobecność"
       }
     },
     "climate": {

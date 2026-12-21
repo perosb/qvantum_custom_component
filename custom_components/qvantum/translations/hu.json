@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptív fűtési görbe: vezérlés"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptív fűtési görbe: távol"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Extra melegvíz indítási hőmérséklet"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptív fűtési görbe: távolléti csökkentés"
       }
     },
     "climate": {

@@ -2275,6 +2275,47 @@ COMFORT_BAND_C = 0.5
 COMFORT_NIGHT_START_HOUR = 22
 COMFORT_NIGHT_END_HOUR = 6
 
+#: Away hold: lower the room target by this many kelvin (1-6 in 0.5 steps,
+#: default 2) but never below 16 C. The curve keeps regulating to the
+#: substituted target; the pump's own setpoint is never written.
+AWAY_TARGET_FLOOR_C = 16.0
+AWAY_LOWERING_MIN_C = 1.0
+AWAY_LOWERING_MAX_C = 6.0
+AWAY_LOWERING_STEP_C = 0.5
+AWAY_DEFAULT_LOWERING_C = 2.0
+
+
+def clamp_away_lowering(value: object) -> float:
+    """Clamp the away lowering to 1-6 K and snap it to the 0.5 K step."""
+    numeric = finite(value)
+    if numeric is None:
+        return AWAY_DEFAULT_LOWERING_C
+    clamped = max(AWAY_LOWERING_MIN_C, min(AWAY_LOWERING_MAX_C, numeric))
+    snapped = round(clamped / AWAY_LOWERING_STEP_C) * AWAY_LOWERING_STEP_C
+    return round(snapped, 3) + 0.0
+
+
+def effective_away_target(
+    target_c: object,
+    lowering_c: object,
+    *,
+    enabled: bool,
+    vacation_on: bool = False,
+) -> float | None:
+    """The room target the curve regulates to while away is on.
+
+    ``None`` when away is off, paused by the pump's own vacation mode, or the
+    target is missing — the caller then uses the real target. Lowering never
+    lifts a target already at or below the 16 C floor: ``min(target, ...)``.
+    """
+    if not enabled or vacation_on:
+        return None
+    target = finite(target_c)
+    if target is None:
+        return None
+    lowering = clamp_away_lowering(lowering_c)
+    return min(target, max(target - lowering, AWAY_TARGET_FLOOR_C))
+
 
 @dataclass(frozen=True)
 class ComfortTracking:

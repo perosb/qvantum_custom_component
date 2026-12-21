@@ -58,6 +58,9 @@
       },
       "adaptive_curve_control": {
         "name": "Adaptiivinen lämmityskäyrä: ohjaus"
+      },
+      "adaptive_curve_away_mode": {
+        "name": "Adaptiivinen lämmityskäyrä: poissa"
       }
     },
     "select": {
@@ -852,6 +855,9 @@
       },
       "dhw_start_extra": {
         "name": "Lisälämpimän käyttöveden käynnistyslämpötila"
+      },
+      "adaptive_curve_away_lowering": {
+        "name": "Adaptiivinen lämmityskäyrä: poissaolon alennus"
       }
     },
     "climate": {
