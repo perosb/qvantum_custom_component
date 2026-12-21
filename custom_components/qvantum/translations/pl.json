@@ -1000,22 +1000,20 @@
           "curve_precharge_term": "Wstępne ładowanie",
           "curve_wind_term": "Człon wiatrowy",
           "curve_room_integral_term": "Całka błędu pomieszczenia",
-          "room_sensors": "Czujniki pomieszczeń (decyduje najchłodniejsze)",
           "room_sensor_offsets": "Przesunięcia czujników (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Jak często odpytywać pompę ciepła przez Modbus TCP. Niższe wartości dają prawie rzeczywistą dokładność przepływu i objętości. Minimum to 5 sekund. Domyślnie 15 sekund.",
           "modbus_write": "Aktywując zapis przez Modbus, bierzesz pełną odpowiedzialność za wszelkie wartości zapisane przez interfejs. Producent nie ponosi odpowiedzialności za problemy spowodowane przez nieprawidłowe lub wykraczające poza zakres wartości, a takie działania mogą unieważnić gwarancję i/lub wpłynąć na żywotność i wydajność produktu.",
           "scan_interval": "Jak często odpytywane jest API chmury Qvantum. Domyślnie 120 sekund.",
-          "external_room_temp_entity": "Czujnik, którego wartość jest przesyłana do pompy ciepła jako zewnętrzna temperatura pokojowa przy każdym odpytywaniu, gdy zapis przez Modbus jest włączony. Wymagany przez tryb czujnika zewnętrznego w aplikacji; pozostaw puste, aby wyłączyć.",
+          "external_room_temp_entity": "Czujnik lub czujniki, których wartości przy każdym odpytaniu są wysyłane do pompy ciepła jako zewnętrzna temperatura pomieszczenia, gdy zapis Modbus jest włączony. Jeden czujnik działa jak dawniej; przy kilku wysyłane jest najchłodniejsze skorygowane pomieszczenie. Puste pole wyłącza funkcję.",
           "telemetry": "Podsumowanie bez identyfikatorów co pięć dni (model, firmware, ustawienia instalacji, zidentyfikowane wielkości i kilka liczników). Nigdy nie wysyła nazw, identyfikatorów encji, współrzędnych, sum energii ani serii.",
           "curve_solar_term": "Obniża zasilanie o zidentyfikowany zysk słoneczny; zidentyfikowany i zmierzony, dlatego domyślnie włączony.",
           "curve_cop_feedback_term": "Obniża zasilanie, gdy zmierzony COP jest poniżej wyuczonego odniesienia",
           "curve_precharge_term": "Podnosi zasilanie przed prognozowanym spadkiem temperatury",
           "curve_wind_term": "Podnosi zasilanie, gdy zidentyfikowana wrażliwość na wiatr wskazuje dodatkowe straty",
           "curve_room_integral_term": "Obniża temperaturę zasilania, dopóki 24-godzinny błąd pomieszczenia pozostaje powyżej martwej strefy; domyślnie włączona i może tylko obniżać krzywą.",
-          "room_sensors": "Jeden lub więcej czujników temperatury wewnętrznej. Po ustawieniu do pompy ciepła trafia najchłodniejsze skorygowane pomieszczenie; pozostaw puste, aby użyć pojedynczego źródła powyżej.",
-          "room_sensor_offsets": "Mapa identyfikatora encji czujnika na kalibrację w kelwinach, ±3 w krokach co 0,5; wartość dodatnia oznacza, że czujnik czyta zbyt ciepło (używana wartość = odczyt − offset)."
+          "room_sensor_offsets": "Mapa identyfikatora encji czujnika na kalibrację w kelwinach, ±3 w krokach co 0,5; wartość dodatnia oznacza, że czujnik czyta zbyt ciepło (używana wartość = odczyt − offset). Zachowywane są tylko przesunięcia wybranych czujników."
         },
         "description": "Ustawienia bieżącego trybu połączenia. Użyj rekonfiguracji, aby przełączyć między chmurą a Modbusem.",
         "title": "Opcje"

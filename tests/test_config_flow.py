@@ -668,10 +668,9 @@ class TestQvantumConfigFlow:
                     "modbus_scan_interval": 5,
                 }
             )
-        assert (
-            mock_update.call_args.kwargs["options"]["external_room_temp_entity"]
-            == "sensor.mean"
-        )
+        assert mock_update.call_args.kwargs["options"][
+            "external_room_temp_entity"
+        ] == ["sensor.mean"]
 
     def _prepare_reconfigure(self, hass, config_flow, data=None, options=None):
         config_entry = MagicMock()
@@ -992,6 +991,10 @@ class TestQvantumOptionsFlow:
             for key in result["data_schema"].schema
         }
         assert "external_room_temp_entity" in names
+        assert "room_sensor_offsets" in names
+        # The retired separate multi-room field is gone: one picker for one or
+        # more sensors.
+        assert "room_sensors" not in names
         assert "external_room_temp_entity" not in _schema_suggested(result)
 
     @pytest.mark.asyncio
@@ -1003,7 +1006,7 @@ class TestQvantumOptionsFlow:
         )
         result = await flow.async_step_init()
         suggested = _schema_suggested(result)
-        assert suggested["external_room_temp_entity"] == "sensor.mean"
+        assert suggested["external_room_temp_entity"] == ["sensor.mean"]
 
     @pytest.mark.asyncio
     async def test_modbus_options_saves_external_room_temp_entity(self, hass):
@@ -1023,20 +1026,7 @@ class TestQvantumOptionsFlow:
             )
         assert result == {"type": "create_entry"}
         data = mock_create_entry.call_args.kwargs["data"]
-        assert data["external_room_temp_entity"] == "sensor.mean"
-
-    @pytest.mark.asyncio
-    async def test_modbus_options_form_lists_room_sensors_and_offsets(self, hass):
-        from custom_components.qvantum.config_flow import QvantumOptionsFlowHandler
-
-        flow = QvantumOptionsFlowHandler(self._entry(modbus_tcp=True))
-        result = await flow.async_step_init()
-        names = {
-            key.schema if hasattr(key, "schema") else key
-            for key in result["data_schema"].schema
-        }
-        assert "room_sensors" in names
-        assert "room_sensor_offsets" in names
+        assert data["external_room_temp_entity"] == ["sensor.mean"]
 
     @pytest.mark.asyncio
     async def test_modbus_options_saves_room_sensors_and_cleans_offsets(self, hass):
@@ -1051,7 +1041,11 @@ class TestQvantumOptionsFlow:
                     "modbus_port": 502,
                     "modbus_unit_id": 1,
                     "modbus_scan_interval": 15,
-                    "room_sensors": ["sensor.a", " sensor.b ", "sensor.a"],
+                    "external_room_temp_entity": [
+                        "sensor.a",
+                        " sensor.b ",
+                        "sensor.a",
+                    ],
                     "room_sensor_offsets": {
                         "sensor.a": 0.7,
                         "sensor.b": 9.0,
@@ -1060,9 +1054,43 @@ class TestQvantumOptionsFlow:
                 }
             )
         data = mock_create_entry.call_args.kwargs["data"]
-        assert data["room_sensors"] == ["sensor.a", "sensor.b"]
+        assert data["external_room_temp_entity"] == ["sensor.a", "sensor.b"]
+        assert "room_sensors" not in data
         # 0.7 snaps to 0.5, 9.0 clamps to 3.0, an offset without a sensor is dropped.
         assert data["room_sensor_offsets"] == {"sensor.a": 0.5, "sensor.b": 3.0}
+
+    @pytest.mark.asyncio
+    async def test_modbus_options_folds_legacy_room_sensors_into_the_one_field(
+        self, hass
+    ):
+        from custom_components.qvantum.config_flow import QvantumOptionsFlowHandler
+
+        flow = QvantumOptionsFlowHandler(
+            self._entry(
+                modbus_tcp=True,
+                room_sensors=["sensor.a", "sensor.b"],
+                room_sensor_offsets={"sensor.a": 0.5},
+            )
+        )
+        result = await flow.async_step_init()
+        suggested = _schema_suggested(result)
+        assert suggested["external_room_temp_entity"] == ["sensor.a", "sensor.b"]
+
+        with patch.object(flow, "async_create_entry") as mock_create_entry:
+            mock_create_entry.return_value = {"type": "create_entry"}
+            await flow.async_step_init(
+                {
+                    "modbus_host": "hp.local",
+                    "modbus_port": 502,
+                    "modbus_unit_id": 1,
+                    "modbus_scan_interval": 15,
+                    "external_room_temp_entity": ["sensor.a", "sensor.b"],
+                    "room_sensor_offsets": {"sensor.a": 0.5},
+                }
+            )
+        data = mock_create_entry.call_args.kwargs["data"]
+        assert data["external_room_temp_entity"] == ["sensor.a", "sensor.b"]
+        assert "room_sensors" not in data
 
     @pytest.mark.asyncio
     async def test_modbus_options_clears_room_sensors_and_offsets(self, hass):
@@ -1086,8 +1114,9 @@ class TestQvantumOptionsFlow:
                 }
             )
         data = mock_create_entry.call_args.kwargs["data"]
-        assert "room_sensors" not in data
+        assert "external_room_temp_entity" not in data
         assert "room_sensor_offsets" not in data
+        assert "room_sensors" not in data
 
     def test_reconfigure_carries_room_sensor_options(self):
         from custom_components.qvantum.config_flow import (
@@ -1104,7 +1133,7 @@ class TestQvantumOptionsFlow:
         )
         assert carried == {
             "modbus_host": "hp.local",
-            "room_sensors": ["sensor.a"],
+            "external_room_temp_entity": ["sensor.a"],
             "room_sensor_offsets": {"sensor.a": 0.5},
         }
 

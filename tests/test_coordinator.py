@@ -6184,6 +6184,71 @@ class TestExternalRoomTempFeed:
         return coordinator
 
     @pytest.mark.asyncio
+    async def test_single_sensor_implausible_reading_is_not_fed(self):
+        coordinator = self._make_coordinator(
+            options={CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.room"]},
+            sensor_state="-30",
+        )
+
+        await coordinator._async_feed_external_room_temp()
+
+        coordinator.client.write_metric.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_one_selected_sensor_in_the_multi_field_keeps_single_behaviour(self):
+        coordinator = self._make_coordinator(
+            options={CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.room"]},
+            sensor_state="20.5",
+        )
+
+        await coordinator._async_feed_external_room_temp()
+
+        assert coordinator.client.write_metric.await_args.args == (
+            "dev1",
+            "room_temp_external",
+            20.5,
+        )
+
+    @pytest.mark.asyncio
+    async def test_consolidated_multi_select_writes_the_coldest_adjusted_room(self):
+        coordinator = self._make_coordinator(
+            options={
+                CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.a", "sensor.b"],
+                CONF_ROOM_SENSOR_OFFSETS: {"sensor.b": 0.5},
+            }
+        )
+        coordinator.hass.states.get.side_effect = lambda entity_id: MagicMock(
+            state={"sensor.a": "21.0", "sensor.b": "19.5"}[entity_id]
+        )
+
+        await coordinator._async_feed_external_room_temp()
+
+        assert coordinator.client.write_metric.await_args.args == (
+            "dev1",
+            "room_temp_external",
+            19.0,
+        )
+        assert coordinator._house_room_selection["entity_id"] == "sensor.b"
+
+    @pytest.mark.asyncio
+    async def test_single_field_value_with_an_offset_is_applied(self):
+        coordinator = self._make_coordinator(
+            options={
+                CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.room"],
+                CONF_ROOM_SENSOR_OFFSETS: {"sensor.room": 0.5},
+            },
+            sensor_state="20.5",
+        )
+
+        await coordinator._async_feed_external_room_temp()
+
+        assert coordinator.client.write_metric.await_args.args == (
+            "dev1",
+            "room_temp_external",
+            20.0,
+        )
+
+    @pytest.mark.asyncio
     async def test_multi_room_feed_writes_the_coldest_adjusted_room(self):
         coordinator = self._make_coordinator(
             options={
@@ -6339,7 +6404,7 @@ class TestExternalRoomTempFeed:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("sensor_state", "expected"),
-        [("99.9", 40.0), ("-12.0", -5.0)],
+        [("41.0", 40.0), ("-7.0", -5.0)],
     )
     async def test_clamps_to_datasheet_range(self, sensor_state, expected):
         """Values outside holding 14's documented range are clamped."""
@@ -6941,3 +7006,4 @@ class TestAirDeltaMean:
             )
 
         assert values["air_delta_mean_k"] == pytest.approx(34.0, rel=0.05)
+

@@ -1000,22 +1000,20 @@
           "curve_precharge_term": "Esilämmitys",
           "curve_wind_term": "Tuulitermi",
           "curve_room_integral_term": "Huonevirheen integraali",
-          "room_sensors": "Huoneanturit (kylmin huone ratkaisee)",
           "room_sensor_offsets": "Huoneanturien offsetit (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Kuinka usein lämpöpumppua kysytään Modbus TCP:n kautta. Pienemmät arvot tarjoavat lähes reaaliaikaisen virta- ja tilavuustarkkuuden. Minimi on 5 sekuntia. Oletus on 15 sekuntia.",
           "modbus_write": "Aktivoimalla Modbus-kirjoituksen hyväksyt täyden vastuun kaikista rajapinnan kautta kirjoitetuista arvoista. Valmistaja ei ole vastuussa virheellisten tai sallitun alueen ulkopuolella olevien arvojen aiheuttamista ongelmista, ja tällaiset toimenpiteet voivat mitätöidä takuun ja/tai vaikuttaa tuotteen käyttöikään ja suorituskykyyn.",
           "scan_interval": "Kuinka usein Qvantum-pilvi-API:a kysellään. Oletus on 120 sekuntia.",
-          "external_room_temp_entity": "Anturi, jonka arvo lähetetään lämpöpumpulle ulkoisena huonelämpötilana jokaisella kyselyllä, kun Modbus-kirjoitus on käytössä. Sovelluksen ulkoisen huoneanturin tila edellyttää tätä; jätä tyhjäksi poistaaksesi käytöstä.",
+          "external_room_temp_entity": "Anturi tai anturit, joiden arvot lähetetään lämpöpumpulle ulkolämpötilana joka kyselyssä Modbus-kirjoituksen ollessa päällä. Yksi anturi toimii kuten ennenkin; useista lähetetään kylmin korjattu huone. Jätä tyhjäksi poistaaksesi käytöstä.",
           "telemetry": "Viiden päivän välein toimitettava tunnisteeton yhteenveto (malli, firmware, asennuksen asetukset, tunnistetut suureet ja muutama laskuri). Ei koskaan lähetä nimiä, entity-id:itä, koordinaatteja, energiasummia tai sarjoja.",
           "curve_solar_term": "Laskee menolämpöä tunnistetulla aurinkotuotolla; tunnistettu ja mitattu, siksi oletuksena päällä.",
           "curve_cop_feedback_term": "Laskee menolämpöä, kun mitattu COP on opitun viitearvon alapuolella",
           "curve_precharge_term": "Nostaa menolämpöä ennustetun kylmäjakson edellä",
           "curve_wind_term": "Nostaa menolämpöä, kun tunnistettu tuuliherkkyys osoittaa lisähäviötä",
           "curve_room_integral_term": "Laskee menoveden lämpötilaa, kun 24 h huonevirhe on kuolleen alueen yläpuolella; oletuksena päällä ja voi vain laskea käyrää.",
-          "room_sensors": "Yksi tai useampi sisälämpötila-anturi. Kun asetettu, kylmin korjattu huone lähetetään lämpöpumpulle; jätä tyhjäksi käyttääksesi yllä olevaa yhtä lähdettä.",
-          "room_sensor_offsets": "Anturientiteetin tunnuksen ja kelvin-kalibroinnin kartta, ±3 0,5 askelein; positiivinen tarkoittaa, että anturi lukee liian lämmintä (käytetty arvo = lukema − offset)."
+          "room_sensor_offsets": "Anturientiteetin tunnuksen ja kelvin-kalibroinnin kartta, ±3 0,5 askelin; positiivinen tarkoittaa, että anturi lukee liian lämmintä (käytetty arvo = lukema − offset). Vain valittujen anturien offsetit säilytetään."
         },
         "description": "Nykyisen yhteystilan asetukset. Käytä uudelleenmääritystä vaihtaaksesi pilven ja Modbusin välillä.",
         "title": "Asetukset"
