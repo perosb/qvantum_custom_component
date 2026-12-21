@@ -1648,6 +1648,13 @@ class TestQvantumRoomSensorOffsetNumber:
             "qvantum_number_room_sensor_offset_sensor_room_test_device_123"
         )
         assert entity.suggested_object_id == "room_sensor_offset_sensor_room"
+        # The translation placeholder uses the sensor's friendly name when it
+        # exists, otherwise the entity id.
+        assert entity.translation_placeholders == {"sensor": "sensor.room"}
+        hass.states.get.return_value = MagicMock(
+            attributes={"friendly_name": "Tvättstugan"}
+        )
+        assert entity.translation_placeholders == {"sensor": "Tvättstugan"}
 
         asyncio.run(entity.async_set_native_value(0.7))
         entity._require_write_access.assert_called()
