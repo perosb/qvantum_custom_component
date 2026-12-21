@@ -1014,7 +1014,8 @@
           "curve_precharge_term": "Förladdningsterm",
           "curve_wind_term": "Vindterm",
           "curve_room_integral_term": "Rumsfelets integral",
-          "curve_load_term": "Lastterm"
+          "curve_load_term": "Lastterm",
+          "curve_internal_gain_term": "Interna laster"
         },
         "data_description": {
           "modbus_scan_interval": "Hur ofta värmepumpen pollas via Modbus TCP. Lägre värden ger nästan realtidsnoggrannhet för flöde och volym. Minimum är 5 sekunder. Standard är 15 sekunder.",
@@ -1027,7 +1028,8 @@
           "curve_precharge_term": "Höjer framledningen inför ett prognosticerat köldryck",
           "curve_wind_term": "Höjer framledningen när en identifierad vindkänslighet visar extra förlust",
           "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan.",
-          "curve_load_term": "Sänker framledningen när den uppmätta värmeeffekten understiger modellens behov vid börvärdet; uppmätt och på som standard, och sänker bara kurvan."
+          "curve_load_term": "Sänker framledningen när den uppmätta värmeeffekten understiger modellens behov vid börvärdet; uppmätt och på som standard, och sänker bara kurvan.",
+          "curve_internal_gain_term": "Opt-in: sänker framledningen under de timmar huset pålitligt får värme (matlagning, TV, folk), lärt från de senaste 30 dygnen av recorderstatistik och lokalt validerat per 3-timmarsblock."
         },
         "description": "Inställningar för aktuellt anslutningsläge. Använd omkonfiguration för att växla mellan moln och Modbus.",
         "title": "Alternativ"
@@ -1086,6 +1088,10 @@
         "load": {
           "name": "Lastterm",
           "description": "Sänker framledningen när den uppmätta värmeeffekten understiger modellens behov; på som standard och sänker bara kurvan"
+        },
+        "internal_gain": {
+          "name": "Interna laster",
+          "description": "Opt-in: sänker framledningen under de timmar huset pålitligt får värme (matlagning, TV, folk), lärt från de senaste 30 dygnen av recorderstatistik och lokalt validerat per 3-timmarsblock."
         }
       }
     },

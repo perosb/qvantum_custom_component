@@ -19,6 +19,9 @@ from custom_components.qvantum.heating_curve import (
     COMFORT_BAND_C,
     COP_FEEDBACK_MAX_C,
     INDOOR_CAP_C,
+    INTERNAL_GAIN_MAX_C,
+    INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS,
+    INTERNAL_GAIN_WINDOW_DAYS,
     LOAD_MAX_C,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
@@ -39,6 +42,7 @@ from custom_components.qvantum.heating_curve import (
     WIND_RELATIVE_PRIOR_PER_MS,
     ActiveRoomGain,
     CurveResult,
+    InternalGainProfile,
     PumpRoomReading,
     apply_indoor_cap,
     away_is_holding,
@@ -53,6 +57,10 @@ from custom_components.qvantum.heating_curve import (
     curve_slope,
     effective_away_target,
     effective_supply_bounds,
+    fit_internal_gain_profile,
+    internal_gain_adjustment_c,
+    internal_gain_profile_from_state,
+    internal_gain_profile_to_state,
     interpolate_supply,
     lift_baseline_floor,
     load_adjustment_c,
@@ -2854,3 +2862,178 @@ def test_away_is_holding_uses_the_given_warmup_window() -> None:
     assert away_is_holding(True, 100000.0, 81999.0, warmup_hours=5.0) is True
     assert away_is_holding(True, 100000.0, 82000.0, warmup_hours=5.0) is False
     assert away_is_holding(False, 10000.0, 1000.0) is False
+
+
+def _gain_window(*, now_ts, block_bias, half_divergence=False, sunny_bias=0.0):
+    """Synthetic 30-day hourly map with a diurnal anomaly in block 18-20."""
+
+    errors = {}
+    power = {}
+    ghi = {}
+    start = now_ts - INTERNAL_GAIN_WINDOW_DAYS * 86400
+    for day in range(INTERNAL_GAIN_WINDOW_DAYS):
+        day_start = start + day * 86400
+        for hour in range(24):
+            ts = day_start + hour * 3600
+            if ts >= now_ts:
+                continue
+            power[ts] = 1000.0 if hour <= 21 else 10.0
+            ghi[ts] = 0.0
+            errors[ts] = 0.0
+        for hour in (18, 19, 20):
+            ts = day_start + hour * 3600
+            if ts >= now_ts:
+                continue
+            day_mean_bias = block_bias if not (
+                half_divergence and day >= INTERNAL_GAIN_WINDOW_DAYS // 2
+            ) else -0.8
+            errors[ts] = day_mean_bias * (
+                1.0 + 0.15 * ((day % 5) - 2)
+            )
+        if sunny_bias:
+            ts = day_start + 12 * 3600
+            ghi[ts] = 200.0
+            errors[ts] = sunny_bias
+    return errors, power, ghi, start
+
+
+def test_internal_gain_fit_blocks_sunny_hours_and_requires_persistent_days() -> None:
+    from zoneinfo import ZoneInfo
+
+    utc = ZoneInfo("UTC")
+    now = int(datetime(2026, 12, 21, tzinfo=ZoneInfo("UTC")).timestamp())
+    errors, power, ghi, _ = _gain_window(
+        now_ts=now, block_bias=0.8, sunny_bias=2.0
+    )
+    profile = fit_internal_gain_profile(
+        errors, power, ghi, now, utc, window_days=30, min_days=21
+    )
+    assert profile.valid is True
+    assert profile.sample_days == 30
+    assert 18 in profile.buckets_c and profile.buckets_c[18] > 0.5
+    assert 12 not in profile.buckets_c  # sunny hours excluded from the fit
+    assert profile.ghi_excluded_hours == 30
+    assert profile.t_max >= 3.0
+
+    # A block that is positive only in the older half of the window fails the
+    # half-consistency gate even with a large t-statistic.
+    errors2, power2, ghi2, _ = _gain_window(
+        now_ts=now, block_bias=2.0, half_divergence=True
+    )
+    divergent = fit_internal_gain_profile(
+        errors2, power2, ghi2, now, utc, window_days=30, min_days=21
+    )
+    assert 18 not in divergent.buckets_c
+    assert divergent.valid is False
+
+    # Too few qualifying days (only 20 of 30) -> no acting block.
+    errors3 = {ts: value for ts, value in errors.items() if ts >= now - 10 * 86400}
+    power3 = {ts: value for ts, value in power.items() if ts >= now - 10 * 86400}
+    ghi3 = {ts: value for ts, value in ghi.items() if ts >= now - 10 * 86400}
+    short = fit_internal_gain_profile(
+        errors3, power3, ghi3, now, utc, window_days=30, min_days=21
+    )
+    assert short.valid is False
+
+
+def test_internal_gain_adjustment_is_one_sided_gated_and_bounded() -> None:
+    from zoneinfo import ZoneInfo
+
+    utc = ZoneInfo("UTC")
+    now = int(datetime(2026, 12, 21, 19, 30, tzinfo=ZoneInfo("UTC")).timestamp())
+    profile = InternalGainProfile(
+        valid=True, buckets_c={18: 0.4}, fitted_at=now - 3600.0
+    )
+    # room gain 2 × 0.4 K = 0.8 K supply reduction at 19:30 local.
+    assert internal_gain_adjustment_c(
+        profile, room_gain_c=2.0, ghi_now_w_m2=0.0, now_ts=now, tz=utc
+    ) == pytest.approx(-0.8)
+    # Bound: gain 10 × 0.4 = 4 K clamps to the term maximum.
+    assert internal_gain_adjustment_c(
+        profile, room_gain_c=10.0, ghi_now_w_m2=0.0, now_ts=now, tz=utc
+    ) == pytest.approx(-INTERNAL_GAIN_MAX_C)
+    # Amplitude gate on the applied control: 0.05 × 2 = 0.1 < 0.25 K.
+    small = InternalGainProfile(valid=True, buckets_c={18: 0.05}, fitted_at=now)
+    assert internal_gain_adjustment_c(
+        small, room_gain_c=2.0, ghi_now_w_m2=0.0, now_ts=now, tz=utc
+    ) == 0.0
+    # Sunny hour, missing GHI, missing gain, stale profile and absent block.
+    assert internal_gain_adjustment_c(
+        profile, room_gain_c=2.0, ghi_now_w_m2=25.0, now_ts=now, tz=utc
+    ) == 0.0
+    assert internal_gain_adjustment_c(
+        profile, room_gain_c=2.0, ghi_now_w_m2=None, now_ts=now, tz=utc
+    ) == 0.0
+    assert internal_gain_adjustment_c(
+        profile, room_gain_c=None, ghi_now_w_m2=0.0, now_ts=now, tz=utc
+    ) == 0.0
+    stale = InternalGainProfile(
+        valid=True,
+        buckets_c={18: 0.4},
+        fitted_at=now - (INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS + 1) * 3600,
+    )
+    assert internal_gain_adjustment_c(
+        stale, room_gain_c=2.0, ghi_now_w_m2=0.0, now_ts=now, tz=utc
+    ) == 0.0
+    daytime = int(datetime(2026, 12, 21, 9, 0, tzinfo=ZoneInfo("UTC")).timestamp())
+    assert internal_gain_adjustment_c(
+        profile, room_gain_c=2.0, ghi_now_w_m2=0.0, now_ts=daytime, tz=utc
+    ) == 0.0
+    # Invalid profile never acts.
+    assert internal_gain_adjustment_c(
+        InternalGainProfile(valid=False, fitted_at=now),
+        room_gain_c=2.0,
+        ghi_now_w_m2=0.0,
+        now_ts=now,
+        tz=utc,
+    ) == 0.0
+
+
+def test_compute_curve_applies_internal_gain_before_caps() -> None:
+    base = compute_curve(
+        baseline=BASELINE,
+        now_ts=1_000_000,
+        forecast_temperature={},
+        ghi_by_hour={},
+    )
+    with_gain = compute_curve(
+        baseline=BASELINE,
+        now_ts=1_000_000,
+        forecast_temperature={},
+        ghi_by_hour={},
+        internal_gain_c=-1.0,
+    )
+    assert with_gain.internal_gain_c == pytest.approx(-1.0)
+    assert with_gain.adjustment_c == pytest.approx(base.adjustment_c - 1.0)
+    for (_key, value), (_, original) in zip(
+        with_gain.points, base.points, strict=True
+    ):
+        assert value == pytest.approx(original - 1.0)
+    # A non-finite caller value is not measured: reads as 0, not clamped max.
+    nan = compute_curve(
+        baseline=BASELINE,
+        now_ts=1_000_000,
+        forecast_temperature={},
+        ghi_by_hour={},
+        internal_gain_c=float("nan"),
+    )
+    assert nan.internal_gain_c == 0.0
+
+
+def test_internal_gain_profile_round_trips_through_state() -> None:
+    profile = InternalGainProfile(
+        valid=True,
+        buckets_c={18: 0.42},
+        block_t={18: 4.2},
+        block_days={18: 28},
+        sample_days=30,
+        t_max=4.2,
+        fitted_at=1_900_000_000.0,
+        ghi_excluded_hours=12,
+        notes="b18:n=28,t=4.2",
+    )
+    restored = internal_gain_profile_from_state(
+        internal_gain_profile_to_state(profile)
+    )
+    assert restored == profile
+    assert internal_gain_profile_from_state({"bad": "state"}) is None

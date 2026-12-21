@@ -316,6 +316,10 @@ class CurveResult:
     #: whether the proportional loop is leaving an offset the integral has to
     #: carry — and whether it is converging or pinned at the bound.
     room_integral_c: float = 0.0
+    #: The internal-gain term's contribution in supply degrees, one-sided
+    #: (``−INTERNAL_GAIN_MAX_C … 0``): a measured diurnal internal-gain profile
+    #: lowers the supply ahead of the hours the house reliably gains heat.
+    internal_gain_c: float = 0.0
     #: Wind's extra envelope loss as supply degrees, one-sided (0…WIND_MAX_C),
     #: computed only while the optional term is enabled and the model's wind
     #: column passed its gates.
@@ -2091,6 +2095,7 @@ def compute_curve(
     cop_c: float = 0.0,
     precharge_c: float = 0.0,
     room_integral_c: float = 0.0,
+    internal_gain_c: float = 0.0,
     wind_by_hour: Mapping[int, float] | None = None,
     wind_enabled: bool = False,
     solar_enabled: bool = True,
@@ -2110,8 +2115,9 @@ def compute_curve(
     # not measured: it reads as 0.0, like every other term's guard. (Hardening:
     # the coordinator passes finite values today, but the boundary must not
     # depend on every caller remembering.)
-    cop_c, precharge_c, room_integral_c = (
-        finite(value) or 0.0 for value in (cop_c, precharge_c, room_integral_c)
+    cop_c, precharge_c, room_integral_c, internal_gain_c = (
+        finite(value) or 0.0
+        for value in (cop_c, precharge_c, room_integral_c, internal_gain_c)
     )
     points = normalize_baseline(baseline)
     now_hour = now_ts - (now_ts % 3600)
@@ -2181,7 +2187,8 @@ def compute_curve(
         + cop_c
         + precharge_c
         + wind_c
-        + room_integral_c,
+        + room_integral_c
+        + internal_gain_c,
         -TOTAL_MAX_C,
         TOTAL_MAX_C,
     )
@@ -2266,6 +2273,7 @@ def compute_curve(
         cop_c=cop_c,
         precharge_c=precharge_c,
         room_integral_c=room_integral_c,
+        internal_gain_c=internal_gain_c,
         wind_c=wind_c,
         wind_relative_per_ms=wind_applied_relative_per_ms(daily_model),
         wind_evidence=wind_evidence(daily_model),
@@ -2501,4 +2509,282 @@ def comfort_degree_hours(
         share_under=round(100.0 * hours_under / len(samples), 1),
         night_degree_hours_c_h=round(night, 2),
         day_degree_hours_c_h=round(day, 2),
+    )
+
+
+#: Internal heat gains (cooking, TV, people): a diurnal profile learned from
+#: the installation's own recorder statistics over a rolling 30-day window,
+#: tested in 3-hour blocks with a day-clustered one-sided t-test.
+INTERNAL_GAIN_WINDOW_DAYS = 30
+INTERNAL_GAIN_MIN_DAYS = 21
+INTERNAL_GAIN_MIN_T = 3.0
+#: Minimum applied supply reduction (room_gain_c * block anomaly) before the
+#: term acts — an amplitude gate on the control, not on room kelvin.
+INTERNAL_GAIN_MIN_APPLIED_C = 0.25
+INTERNAL_GAIN_MAX_C = 1.5
+INTERNAL_GAIN_SOLAR_MAX_GHI_W_M2 = 20.0
+INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS = 48.0
+INTERNAL_GAIN_BLOCK_HOURS = 3
+INTERNAL_GAIN_BLOCKS = 24 // INTERNAL_GAIN_BLOCK_HOURS
+#: A day needs this many qualifying heating hours before its own mean can be
+#: subtracted; fewer hours would make the day-centred anomaly noise.
+INTERNAL_GAIN_MIN_DAY_HOURS = 4
+
+
+@dataclass(frozen=True)
+class InternalGainProfile:
+    """Diurnal internal-gain profile, in room kelvin per 3-hour block."""
+
+    valid: bool
+    buckets_c: Mapping[int, float] = field(default_factory=dict)
+    block_t: Mapping[int, float] = field(default_factory=dict)
+    block_days: Mapping[int, int] = field(default_factory=dict)
+    sample_days: int = 0
+    t_max: float = 0.0
+    fitted_at: float = 0.0
+    ghi_excluded_hours: int = 0
+    notes: str = ""
+
+
+def _day_centred_blocks(
+    hourly_errors: Mapping[int, float],
+    hourly_power: Mapping[int, float],
+    ghi_by_hour: Mapping[int, float],
+    tz: ZoneInfo,
+) -> tuple[dict[int, list[tuple[int, float]]], int, int]:
+    """Per-block, per-day anomalies from day-centred hourly residuals.
+
+    Returns ``(block_samples, qualifying_days, excluded_sunny)`` where each
+    sample is ``(timestamp, anomaly)`` — one anomaly per day per block.
+    """
+    by_day: dict[str, list[tuple[int, int, float]]] = {}
+    excluded_sunny = 0
+    for ts in sorted(set(hourly_errors) & set(hourly_power)):
+        power = finite(hourly_power.get(ts))
+        if power is None or power < 50.0:
+            continue
+        error = finite(hourly_errors.get(ts))
+        if error is None:
+            continue
+        ghi = finite(ghi_by_hour.get(ts))
+        if ghi is None:
+            continue
+        if ghi > INTERNAL_GAIN_SOLAR_MAX_GHI_W_M2:
+            excluded_sunny += 1
+            continue
+        local = datetime.fromtimestamp(ts, tz)
+        day = local.date().isoformat()
+        by_day.setdefault(day, []).append((ts, local.hour, error))
+    block_samples: dict[int, list[tuple[int, float]]] = {}
+    qualifying_days = 0
+    for day in sorted(by_day):
+        rows = by_day[day]
+        if len(rows) < INTERNAL_GAIN_MIN_DAY_HOURS:
+            continue
+        qualifying_days += 1
+        mean = sum(error for _, _, error in rows) / len(rows)
+        per_block: dict[int, list[float]] = {}
+        for _ts, hour, error in rows:
+            block = (hour // INTERNAL_GAIN_BLOCK_HOURS) * INTERNAL_GAIN_BLOCK_HOURS
+            per_block.setdefault(block, []).append(error - mean)
+        day_ts = rows[0][0]
+        for block, values in per_block.items():
+            # One anomaly per day per block: the sample unit is the day, so the
+            # day-count gate and the day-clustered SE count independent days.
+            block_samples.setdefault(block, []).append(
+                (day_ts, sum(values) / len(values))
+            )
+    return block_samples, qualifying_days, excluded_sunny
+
+
+def fit_internal_gain_profile(
+    hourly_errors: Mapping[int, float],
+    hourly_power: Mapping[int, float],
+    ghi_by_hour: Mapping[int, float],
+    now_ts: int,
+    tz: ZoneInfo,
+    *,
+    window_days: int = INTERNAL_GAIN_WINDOW_DAYS,
+    min_days: int = INTERNAL_GAIN_MIN_DAYS,
+    fitted_at: float | None = None,
+) -> InternalGainProfile:
+    """Fit the diurnal internal-gain profile over the rolling window.
+
+    Hours qualify when the pump is heating (``heatingpower >= 50 W``) and the
+    archived GHI is at or below 20 W/m² (sunny hours are the solar term's job).
+    Each day's own mean residual is subtracted so only within-day structure
+    remains; days with fewer than four qualifying hours are skipped. Hours are
+    grouped into eight 3-hour blocks, one anomaly per day per block, and a block
+    acts only when it has at least ``min_days`` days, a day-clustered one-sided
+    t-statistic of at least 3.0, a positive mean in **both** halves of the
+    window. An invalid fit still publishes its numbers and replaces the profile
+    so nothing stale can act.
+    """
+    start = now_ts - window_days * 86400
+    window_errors = {
+        ts: value for ts, value in hourly_errors.items() if start <= ts < now_ts
+    }
+    window_power = {
+        ts: value for ts, value in hourly_power.items() if start <= ts < now_ts
+    }
+    window_ghi = {ts: value for ts, value in ghi_by_hour.items() if start <= ts < now_ts}
+    block_samples, qualifying_days, excluded_sunny = _day_centred_blocks(
+        window_errors, window_power, window_ghi, tz
+    )
+    half = start + window_days * 86400 / 2.0
+    buckets: dict[int, float] = {}
+    block_t: dict[int, float] = {}
+    block_days: dict[int, int] = {}
+    notes_parts: list[str] = []
+    for block in range(0, 24, INTERNAL_GAIN_BLOCK_HOURS):
+        samples = block_samples.get(block, [])
+        if not samples:
+            continue
+        anomalies = [value for _, value in samples]
+        mean = sum(anomalies) / len(anomalies)
+        if len(anomalies) >= 2:
+            variance = sum((value - mean) ** 2 for value in anomalies) / (
+                len(anomalies) - 1
+            )
+            se = math.sqrt(variance / len(anomalies))
+        else:
+            se = 0.0
+        t_stat = mean / se if se > 0.0 else 0.0
+        block_t[block] = round(t_stat, 2)
+        block_days[block] = len(anomalies)
+        older_values = [value for ts, value in samples if ts < half]
+        recent_values = [value for ts, value in samples if ts >= half]
+        older = (
+            sum(older_values) / len(older_values) if older_values else None
+        )
+        recent = (
+            sum(recent_values) / len(recent_values) if recent_values else None
+        )
+        if (
+            len(anomalies) >= min_days
+            and mean > 0.0
+            and t_stat >= INTERNAL_GAIN_MIN_T
+            and older is not None
+            and recent is not None
+            and older > 0.0
+            and recent > 0.0
+        ):
+            buckets[block] = round(mean, 4)
+            notes_parts.append(f"b{block}:n={len(anomalies)},t={t_stat:.1f}")
+    valid = bool(buckets)
+    return InternalGainProfile(
+        valid=valid,
+        buckets_c=buckets,
+        block_t=block_t,
+        block_days=block_days,
+        sample_days=qualifying_days,
+        t_max=max((abs(value) for value in block_t.values()), default=0.0),
+        fitted_at=float(now_ts if fitted_at is None else fitted_at),
+        ghi_excluded_hours=excluded_sunny,
+        notes="; ".join(notes_parts) if notes_parts else f"days={qualifying_days}",
+    )
+
+
+def internal_gain_adjustment_c(
+    profile: InternalGainProfile | None,
+    *,
+    room_gain_c: object,
+    ghi_now_w_m2: object,
+    now_ts: int,
+    tz: ZoneInfo,
+) -> float:
+    """Supply reduction for the current 3-hour block, or 0 when it must not act.
+
+    One-sided downward, clamped to ``INTERNAL_GAIN_MAX_C``. Refuses: no valid
+    profile, a profile older than 48 h, a sunny hour (GHI > 20 W/m²; missing GHI
+    is not evidence of shade), a missing room gain, a negative block, or an
+    applied reduction below ``INTERNAL_GAIN_MIN_APPLIED_C``.
+    """
+    if profile is None or not profile.valid:
+        return 0.0
+    age_hours = (now_ts - float(profile.fitted_at)) / 3600.0
+    if age_hours > INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS:
+        return 0.0
+    ghi = finite(ghi_now_w_m2)
+    if ghi is None or ghi > INTERNAL_GAIN_SOLAR_MAX_GHI_W_M2:
+        return 0.0
+    gain = finite(room_gain_c)
+    if gain is None or gain <= 0.0 or gain > ROOM_GAIN_MAX_C:
+        return 0.0
+    local_hour = datetime.fromtimestamp(now_ts, tz).hour
+    block = (local_hour // INTERNAL_GAIN_BLOCK_HOURS) * INTERNAL_GAIN_BLOCK_HOURS
+    anomaly = finite(profile.buckets_c.get(block))
+    if anomaly is None or anomaly <= 0.0:
+        return 0.0
+    applied = gain * anomaly
+    if applied < INTERNAL_GAIN_MIN_APPLIED_C:
+        return 0.0
+    return -min(INTERNAL_GAIN_MAX_C, applied)
+
+
+def internal_gain_profile_to_state(profile: InternalGainProfile | None) -> dict | None:
+    """Serialize a profile for the curve store (rounded, finite only)."""
+    if profile is None:
+        return None
+    return {
+        "valid": bool(profile.valid),
+        "buckets_c": {str(k): v for k, v in profile.buckets_c.items()},
+        "block_t": {str(k): v for k, v in profile.block_t.items()},
+        "block_days": {str(k): int(v) for k, v in profile.block_days.items()},
+        "sample_days": int(profile.sample_days),
+        "t_max": float(profile.t_max),
+        "fitted_at": float(profile.fitted_at),
+        "ghi_excluded_hours": int(profile.ghi_excluded_hours),
+        "notes": str(profile.notes),
+    }
+
+
+def internal_gain_profile_from_state(data: object) -> InternalGainProfile | None:
+    """Parse a stored profile; malformed records are dropped, never guessed."""
+    if not isinstance(data, dict):
+        return None
+    fitted_at = finite(data.get("fitted_at"))
+    if fitted_at is None:
+        return None
+
+    def _float_map(raw: object) -> dict[int, float]:
+        result: dict[int, float] = {}
+        if isinstance(raw, dict):
+            for key, value in raw.items():
+                try:
+                    block = int(key)
+                except (TypeError, ValueError):
+                    continue
+                numeric = finite(value)
+                if block in range(0, 24, INTERNAL_GAIN_BLOCK_HOURS) and numeric is not None:
+                    result[block] = numeric
+        return result
+
+    buckets = _float_map(data.get("buckets_c"))
+    block_t = _float_map(data.get("block_t"))
+    block_days_raw = data.get("block_days")
+    block_days: dict[int, int] = {}
+    if isinstance(block_days_raw, dict):
+        for key, value in block_days_raw.items():
+            try:
+                block = int(key)
+            except (TypeError, ValueError):
+                continue
+            if block in range(0, 24, INTERNAL_GAIN_BLOCK_HOURS) and isinstance(
+                value, int
+            ) and not isinstance(value, bool):
+                block_days[block] = value
+    sample_days = data.get("sample_days")
+    t_max = finite(data.get("t_max"))
+    excluded = data.get("ghi_excluded_hours")
+    return InternalGainProfile(
+        valid=bool(data.get("valid", False)) and bool(buckets),
+        buckets_c={k: v for k, v in buckets.items() if v > 0.0},
+        block_t=block_t,
+        block_days=block_days,
+        sample_days=int(sample_days) if isinstance(sample_days, int) and not isinstance(sample_days, bool) else 0,
+        t_max=t_max if t_max is not None else 0.0,
+        fitted_at=fitted_at,
+        ghi_excluded_hours=int(excluded) if isinstance(excluded, int) and not isinstance(excluded, bool) else 0,
+        notes=str(data.get("notes") or ""),
     )

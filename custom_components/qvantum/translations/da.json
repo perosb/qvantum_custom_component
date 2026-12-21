@@ -1014,7 +1014,8 @@
           "curve_precharge_term": "Foropladning",
           "curve_wind_term": "Vindterm",
           "curve_room_integral_term": "Rumfejlsintegral",
-          "curve_load_term": "Lastled"
+          "curve_load_term": "Lastled",
+          "curve_internal_gain_term": "Interne gevinster"
         },
         "data_description": {
           "modbus_scan_interval": "Hvor ofte varmepumpen skal forespørges over Modbus TCP. Lavere værdier giver næsten realtidsnøjagtighed for flow og volumen. Minimum er 5 sekunder. Standard er 15 sekunder.",
@@ -1027,7 +1028,8 @@
           "curve_precharge_term": "Hæver fremløbet forud for et varslet kuldetryk",
           "curve_wind_term": "Hæver fremløbet, mens en identificeret vindfølsomhed viser ekstra tab",
           "curve_room_integral_term": "Sænker fremløbstemperaturen, mens 24-timers rumfejlen ligger over sit dødbånd; slået til som standard og sænker kun kurven.",
-          "curve_load_term": "Sænker fremløbet, når den målte varmeeffekt ligger under modellens behov ved måltemperaturen; målt og slået til som standard, og sænker kun kurven."
+          "curve_load_term": "Sænker fremløbet, når den målte varmeeffekt ligger under modellens behov ved måltemperaturen; målt og slået til som standard, og sænker kun kurven.",
+          "curve_internal_gain_term": "Opt-in: sænker fremløbet i de timer, hvor huset pålideligt får varme (madlavning, TV, folk), lært af de sidste 30 dages recorderstatistik og lokalt valideret pr. 3-timers blok."
         },
         "description": "Indstillinger for den aktuelle forbindelsestilstand. Brug genkonfiguration til at skifte mellem sky og Modbus.",
         "title": "Indstillinger"
@@ -1086,6 +1088,10 @@
         "load": {
           "name": "Lastled",
           "description": "Sænker fremløbet, når den målte varmeeffekt ligger under modellens behov; slået til som standard og sænker kun kurven"
+        },
+        "internal_gain": {
+          "name": "Interne gevinster",
+          "description": "Opt-in: sænker fremløbet i de timer, hvor huset pålideligt får varme (madlavning, TV, folk), lært af de sidste 30 dages recorderstatistik og lokalt valideret pr. 3-timers blok."
         }
       }
     },

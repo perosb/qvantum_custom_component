@@ -124,6 +124,7 @@ const STRINGS = {
     tWind: "Wind",
     off: "off",
     tLoad: "Load",
+    tInternalGain: "Internal gains",
     tTrims: "Trims",
     tTotal: "Total",
     outdoorAxis: "Outdoor temperature (°C)",
@@ -179,6 +180,7 @@ const STRINGS = {
     tWind: "Vind",
     off: "av",
     tLoad: "Last",
+    tInternalGain: "Interna laster",
     tTrims: "Trimmar",
     tTotal: "Totalt",
     outdoorAxis: "Utetemperatur (°C)",
@@ -658,6 +660,8 @@ class QvantumCurveCard extends HTMLElement {
         windDays: num(attr(adj, "wind_evidence_days")),
         windDaysRequired: num(attr(adj, "wind_required_days")),
         load: num(attr(adj, "load_c")),
+        internalGain: num(attr(adj, "internal_gain_c")),
+        internalGainValid: attr(adj, "internal_gain_valid") === true,
         trims: attr(adj, "trims"),
         clamped: attr(adj, "clamped") === true,
         capped: attr(adj, "capped_by_indoor") === true,
@@ -1102,6 +1106,16 @@ class QvantumCurveCard extends HTMLElement {
               : "",
           )
         : term(`${t.tLoad} (${t.off})`, null, "idle"),
+      a.terms.internal_gain
+        ? term(
+            t.tInternalGain,
+            a.internalGain,
+            "",
+            a.internalGainValid
+              ? ""
+              : `${t.tInternalGain} ${t.off}`,
+          )
+        : term(`${t.tInternalGain} (${t.off})`, null, "idle"),
       term(t.tTrims, trimNow),
       term(t.tTotal, a.total, "total"),
     ];

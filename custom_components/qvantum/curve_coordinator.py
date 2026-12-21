@@ -54,6 +54,7 @@ from .heating_curve import (
     AWAY_WARMUP_MAX_HOURS,
     AWAY_WARMUP_MIN_EPISODES,
     COMFORT_BAND_C,
+    INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
     ROOM_GAIN_MAX_C,
@@ -64,6 +65,7 @@ from .heating_curve import (
     TRIM_MAX_C,
     WRITE_DEAD_BAND_C,
     ActiveRoomGain,
+    InternalGainProfile,
     PumpRoomReading,
     _room_compensation_fit,
     away_is_holding,
@@ -77,6 +79,10 @@ from .heating_curve import (
     corrected_baseline,
     effective_away_target,
     effective_supply_bounds,
+    fit_internal_gain_profile,
+    internal_gain_adjustment_c,
+    internal_gain_profile_from_state,
+    internal_gain_profile_to_state,
     interpolate_supply,
     lift_baseline_floor,
     measured_age_hours,
@@ -474,6 +480,14 @@ class CurveSnapshot:
     precharge_c: float = 0.0
     #: The room-error integral's contribution, ``≤ 0``; 0 in shadow.
     room_integral_c: float = 0.0
+    #: Internal-gain term: supplied reduction this cycle, whether a profile is
+    #: valid/fresh, the current block's anomaly in room kelvin, the window's
+    #: day count and its best t-statistic.
+    internal_gain_c: float = 0.0
+    internal_gain_valid: bool | None = None
+    internal_gain_bucket_c: float | None = None
+    internal_gain_sample_days: int | None = None
+    internal_gain_t_max: float | None = None
     #: Wind's contribution to the shared adjustment, 0 whenever the term is off
     #: or the model's wind column failed its gates.
     wind_c: float = 0.0
@@ -1176,6 +1190,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._baseline: dict[str, float] | None = None
         self._baseline_auto: bool | None = None
         self._curve_23: int | None = None
+        self._internal_gain: InternalGainProfile | None = None
         self._model: SolarModel | None = None
         self._daily_model: SolarDailyModel | None = None
         self._calibrated_at: str | None = None
@@ -1389,6 +1404,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             # the model's wind column must pass its own evidence gates before
             # this switch can do anything.
             "wind": False,
+            # Off by default like the other heuristic/local-profile terms: the
+            # diurnal internal-gain profile is learned from the house's own
+            # recorder history and self-validated, but still opt-in.
+            "internal_gain": False,
         }
         self._cop_reference: dict[int, float] = {}
         self._cop_samples: dict[int, int] = {}
@@ -1742,6 +1761,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "cop_samples": {
                 str(bucket): count for bucket, count in self._cop_samples.items()
             },
+            "internal_gain": internal_gain_profile_to_state(
+                getattr(self, "_internal_gain", None)
+            ),
             "terms": dict(self._terms),
             "away": {
                 "enabled": bool(getattr(self, "_away", {}).get("enabled", False)),
@@ -2199,6 +2221,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 count = finite(value)
                 if count is not None:
                     self._cop_samples[bucket] = max(0, int(count))
+        self._internal_gain = internal_gain_profile_from_state(
+            data.get("internal_gain")
+        )
         away_state = data.get("away")
         if isinstance(away_state, dict):
             if not isinstance(getattr(self, "_away", None), dict):
@@ -2223,6 +2248,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "wind",
                 "room_integral",
                 "load",
+                "internal_gain",
             ):
                 if key in terms:
                     self._terms[key] = bool(terms[key])
@@ -2282,6 +2308,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         wind: bool | None = None,
         room_integral: bool | None = None,
         load: bool | None = None,
+        internal_gain: bool | None = None,
     ) -> None:
         """Enable or disable the control-loop terms.
 
@@ -2302,6 +2329,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._terms["precharge"] = bool(precharge)
         if wind is not None:
             self._terms["wind"] = bool(wind)
+        if internal_gain is not None:
+            self._terms["internal_gain"] = bool(internal_gain)
         await self._async_persist()
         self.async_update_listeners()
 
@@ -2650,6 +2679,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._reset_trims()
             self._reset_room_integral()
             self._last_trim_ts = None
+            self._internal_gain = None
         device_id = getattr(self._main, "device_id", None)
         client = getattr(self._main, "client", None)
         if self.writable and device_id and client is not None:
@@ -2738,6 +2768,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._reset_trims()
             self._reset_room_integral()
             self._last_trim_ts = None
+            self._internal_gain = None
             await self._async_persist()
             self.async_update_listeners()
             return
@@ -3362,6 +3393,44 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     model.trust,
                     len(samples),
                 )
+        # Internal-gain profile: same recorder maps and weather archive, sliced
+        # to the rolling 30-day window. A successful fit always replaces the
+        # profile (an invalid window clears it); a fetch failure above returned
+        # early and preserves the persisted one until its 48 h age limit.
+        away_state = getattr(self, "_away", None) or {}
+        if away_state.get("enabled", False):
+            pass  # the hold skips the term; no learning over away hours
+        else:
+            target_value = self._main_values().get("indoor_temperature_target")
+            target = finite(target_value)
+            indoor = maps.get("indoor", {})
+            power = maps.get("heatingpower", {})
+            if target is not None and indoor and power:
+                away_ended = away_state.get("ended_ts")
+                min_ts = None
+                if isinstance(away_ended, (int, float)) and not isinstance(
+                    away_ended, bool
+                ):
+                    min_ts = int(away_ended)
+                errors = {
+                    ts: value - target
+                    for ts, value in indoor.items()
+                    if min_ts is None or ts >= min_ts
+                }
+                power_window = {
+                    ts: value
+                    for ts, value in power.items()
+                    if min_ts is None or ts >= min_ts
+                }
+                self._internal_gain = fit_internal_gain_profile(
+                    errors,
+                    power_window,
+                    ghi,
+                    int(now_ts),
+                    dt_util.get_default_time_zone(),
+                )
+            else:
+                self._internal_gain = None
         daily = self._daily_model
         if daily is not None:
             _LOGGER.info(
@@ -4646,6 +4715,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 # so a value learned against a *lower* target would keep pulling
                 # supply down right after the user asked for more heat.
                 self._reset_room_integral()
+                # The internal-gain profile is learned as indoor − target; a new
+                # target invalidates its anomalies.
+                self._internal_gain = None
         if target_c is not None:
             self._indoor_margins_target = target_c
 
@@ -5097,6 +5169,23 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         precharge_c = self._precharge_c(
             forecast_temperature, now_ts, self.data
         )
+        term_zone = dt_util.get_default_time_zone()
+        internal_gain_c = 0.0
+        internal_gain_profile = getattr(self, "_internal_gain", None)
+        if (
+            self.active
+            and self._terms.get("internal_gain", False)
+            and not bool((getattr(self, "_away", None) or {}).get("enabled", False))
+            and internal_gain_profile is not None
+        ):
+            now_hour = int(now_ts) - (int(now_ts) % 3600)
+            internal_gain_c = internal_gain_adjustment_c(
+                internal_gain_profile,
+                room_gain_c=self._room_gain,
+                ghi_now_w_m2=ghi_by_hour.get(now_hour),
+                now_ts=int(now_ts),
+                tz=term_zone,
+            )
         if self._baseline is not None:
             result = compute_curve(
                 baseline=self._baseline,
@@ -5127,6 +5216,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     if self.active and self._terms.get("room_integral", True)
                     else 0.0
                 ),
+                internal_gain_c=internal_gain_c,
                 wind_by_hour=(
                     self._forecast.wind_by_hour() if self._forecast is not None else {}
                 ),
@@ -5382,6 +5472,38 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             precharge_c=0.0 if result is None else result.precharge_c,
             room_integral_c=(
                 0.0 if result is None else getattr(result, "room_integral_c", 0.0)
+            ),
+            internal_gain_c=(
+                0.0 if result is None else getattr(result, "internal_gain_c", 0.0)
+            ),
+            internal_gain_valid=(
+                None
+                if internal_gain_profile is None
+                else bool(internal_gain_profile.valid)
+                and (
+                    now_ts - float(internal_gain_profile.fitted_at)
+                )
+                / 3600.0
+                <= INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS
+            ),
+            internal_gain_bucket_c=(
+                None
+                if internal_gain_profile is None
+                else internal_gain_profile.buckets_c.get(
+                    (
+                        datetime.fromtimestamp(now_ts, term_zone).hour
+                        // 3
+                    )
+                    * 3
+                )
+            ),
+            internal_gain_sample_days=(
+                None
+                if internal_gain_profile is None
+                else internal_gain_profile.sample_days
+            ),
+            internal_gain_t_max=(
+                None if internal_gain_profile is None else internal_gain_profile.t_max
             ),
             wind_c=0.0 if result is None else result.wind_c,
             wind_relative_per_ms=(
