@@ -9,3 +9,9 @@ voluptuous>=0.13.0
 modbus-connection>=4.10.0,<5.0.0
 diff-cover>=9.0.0
 qvantum-client[cloud,modbus]>=0.1.3,<0.2
+
+# pytest-homeassistant-custom-component 0.13.375's mock_bluetooth_adapters
+# patches habluetooth.util.recover_adapter, which habluetooth 10.0.0 removed
+# (renamed to recover_adapter_with_result). Keep resolving below 10 until the
+# plugin follows; without this every test errors in fixture setup.
+habluetooth<10
