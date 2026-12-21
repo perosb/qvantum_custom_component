@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from custom_components.qvantum.house_room import (
+    HOUSE_ROOM_TRANSIENT_RISE_K,
     ROOM_SENSOR_OFFSET_MAX_K,
+    HouseRoomHistory,
     adjusted_temperature,
     normalized_offset,
     select_house_room,
@@ -55,3 +57,40 @@ def test_ties_break_on_the_entity_id() -> None:
     second = select_house_room({"sensor.a": 20.0, "sensor.b": 20.0})
     assert first is not None and second is not None
     assert first.entity_id == second.entity_id == "sensor.a"
+
+
+def test_fast_rising_sensor_is_excluded_until_the_spike_ages_out() -> None:
+    history = HouseRoomHistory()
+    t0 = 1000.0
+    assert history.observe({"sensor.a": 20.0}, t0) == frozenset()
+    # +0.7 K in 10 minutes: above the 0.6 K rise threshold.
+    assert history.observe({"sensor.a": 20.7}, t0 + 600) == frozenset({"sensor.a"})
+    # Still excluded while the window holds the rise.
+    assert history.observe({"sensor.a": 20.8}, t0 + 1200) == frozenset({"sensor.a"})
+    # The spike ages out of the 30 min window; the last two points are flat.
+    assert history.observe({"sensor.a": 20.8}, t0 + 1801) == frozenset()
+    assert HOUSE_ROOM_TRANSIENT_RISE_K == 0.6
+
+
+def test_falling_sensor_is_never_excluded() -> None:
+    history = HouseRoomHistory()
+    history.observe({"sensor.a": 21.0}, 1000.0)
+    assert history.observe({"sensor.a": 18.0}, 1300.0) == frozenset()
+
+
+def test_a_single_sample_and_an_implausible_placeholder_exclude_nothing() -> None:
+    history = HouseRoomHistory()
+    assert history.observe({"sensor.a": 20.0}, 1000.0) == frozenset()
+    # -30 C is a disconnected probe, not a room: recorded nowhere, so its
+    # return can never read as a +50 K rise.
+    history.observe({"sensor.a": -30.0}, 1100.0)
+    assert history.observe({"sensor.a": 20.5}, 1200.0) == frozenset()
+
+
+def test_a_removed_sensor_starts_fresh_when_it_returns() -> None:
+    history = HouseRoomHistory()
+    history.observe({"sensor.a": 20.0, "sensor.b": 20.0}, 1000.0)
+    history.observe({"sensor.a": 21.0, "sensor.b": 20.0}, 1200.0)
+    # sensor.a disappears from a tick: its history is dropped.
+    history.observe({"sensor.b": 20.0}, 1300.0)
+    assert history.observe({"sensor.a": 21.5}, 1400.0) == frozenset()

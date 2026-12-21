@@ -6207,6 +6207,62 @@ class TestExternalRoomTempFeed:
         assert coordinator._house_room_selection["adjusted_c"] == 19.0
 
     @pytest.mark.asyncio
+    async def test_multi_room_holds_last_value_when_all_sensors_transient(self):
+        coordinator = self._make_coordinator(
+            options={CONF_ROOM_SENSORS: ["sensor.a"]}
+        )
+        coordinator.hass.states.get.side_effect = [
+            MagicMock(state="20.0"),
+            MagicMock(state="20.7"),
+        ]
+        with patch(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            side_effect=[100.0, 900.0],
+        ):
+            await coordinator._async_feed_external_room_temp()
+            await coordinator._async_feed_external_room_temp()
+
+        values = {
+            call.args[2] for call in coordinator.client.write_metric.await_args_list
+        }
+        # +0.7 K in the window excludes sensor.a; the held last value keeps
+        # the feed alive instead of letting the pump's alarm 8 fire.
+        assert len(coordinator.client.write_metric.await_args_list) == 2
+        assert values == {20.0}
+        assert coordinator._house_room_selection["held"] is True
+        assert coordinator._house_room_selection["transient_excluded"] == [
+            "sensor.a"
+        ]
+
+    @pytest.mark.asyncio
+    async def test_multi_room_skips_a_transient_sensor_when_another_is_calm(self):
+        coordinator = self._make_coordinator(
+            options={CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"]}
+        )
+        tick = {"n": 0}
+        readings = {
+            ("sensor.a", 0): "20.0",
+            ("sensor.b", 0): "20.5",
+            ("sensor.a", 1): "20.7",
+            ("sensor.b", 1): "20.5",
+        }
+        coordinator.hass.states.get.side_effect = lambda entity_id: MagicMock(
+            state=readings[(entity_id, tick["n"])]
+        )
+        with patch(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            side_effect=lambda: 100.0 if tick["n"] == 0 else 900.0,
+        ):
+            await coordinator._async_feed_external_room_temp()
+            tick["n"] = 1
+            await coordinator._async_feed_external_room_temp()
+
+        assert coordinator._house_room_selection["entity_id"] == "sensor.b"
+        assert coordinator._house_room_selection["transient_excluded"] == [
+            "sensor.a"
+        ]
+
+    @pytest.mark.asyncio
     async def test_multi_room_skips_an_implausible_sensor(self):
         coordinator = self._make_coordinator(
             options={CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"]}

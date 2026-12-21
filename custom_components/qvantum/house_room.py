@@ -13,6 +13,7 @@ skipped per sensor: it can never become the coldest room and drag the curve up.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -23,6 +24,14 @@ from .numeric import finite
 #: as a room-offset control elsewhere in the market (±3 K, 0.5 K).
 ROOM_SENSOR_OFFSET_MAX_K = 3.0
 ROOM_SENSOR_OFFSET_STEP_K = 0.5
+
+#: A sensor that rises more than this inside the window is a local source (a
+#: wood stove, sun through a window), not the house warming: it is excluded
+#: from the selection while the window still shows the rise. Rising only — a
+#: falling room is a real signal the curve must see.
+HOUSE_ROOM_TRANSIENT_RISE_K = 0.6
+HOUSE_ROOM_TRANSIENT_WINDOW_S = 1800.0
+HOUSE_ROOM_HISTORY_MAX_SAMPLES = 64
 
 
 @dataclass(frozen=True)
@@ -81,3 +90,57 @@ def select_house_room(
         ) < (best.adjusted_c, best.entity_id):
             best = selection
     return best
+
+
+class HouseRoomHistory:
+    """Per-sensor reading history behind the transient exclusion.
+
+    In memory only: an outage is not evidence, so a restart starts fresh and
+    no exclusion can be inherited across it.
+    """
+
+    def __init__(
+        self,
+        *,
+        rise_k: float = HOUSE_ROOM_TRANSIENT_RISE_K,
+        window_s: float = HOUSE_ROOM_TRANSIENT_WINDOW_S,
+        max_samples: int = HOUSE_ROOM_HISTORY_MAX_SAMPLES,
+    ) -> None:
+        self._rise_k = rise_k
+        self._window_s = window_s
+        self._max_samples = max_samples
+        self._samples: dict[str, deque[tuple[float, float]]] = {}
+
+    def observe(
+        self, readings: Mapping[str, object], now_s: float
+    ) -> frozenset[str]:
+        """Record plausible readings and return the sensors to exclude now.
+
+        Only plausible values enter the history: a probe that reports its
+        −30 °C placeholder and comes back must not read as a +50 K rise.
+        History for a sensor absent from this tick is dropped, and samples
+        older than the window are pruned; a gap therefore restarts the
+        measurement instead of inventing a slope across it.
+        """
+        seen: set[str] = set()
+        excluded: set[str] = set()
+        for entity_id, raw in readings.items():
+            if not isinstance(entity_id, str) or not entity_id:
+                continue
+            if not room_reading_is_plausible(raw):
+                continue
+            seen.add(entity_id)
+            history = self._samples.get(entity_id)
+            if history is None:
+                history = deque(maxlen=self._max_samples)
+                self._samples[entity_id] = history
+            history.append((float(now_s), float(raw)))
+            cutoff = float(now_s) - self._window_s
+            while history and history[0][0] < cutoff:
+                history.popleft()
+            if len(history) >= 2 and history[-1][1] - history[0][1] > self._rise_k:
+                excluded.add(entity_id)
+        for entity_id in list(self._samples):
+            if entity_id not in seen:
+                del self._samples[entity_id]
+        return frozenset(excluded)

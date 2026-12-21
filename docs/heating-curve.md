@@ -366,9 +366,14 @@ coldest room into holding 14, the pump's own room term, the curve's cap, trims,
 room error, room integral and `room_temp_external` statistics all follow it
 without a second path. The diagnostics' `external_room_feed` block carries
 `room_sensors`, `room_sensor_offsets` and the last `house_room` selection (raw,
-offset and adjusted value per sensor). A rising sensor is not filtered yet
-(a wood stove or sun through a window can temporarily be the warmest — but only
-the coldest room steers, so a fast-rising sensor only leaves the choice).
+offset and adjusted value per sensor, plus `transient_excluded` and `held`). A
+sensor that **rises more than 0.6 K within 30 minutes** is excluded from the
+choice for as long as the window still shows the rise (`HouseRoomHistory` in
+`house_room.py`, in memory only): a local source such as a wood stove or sun
+through a window is not the house warming. Only rising values are excluded — a
+falling room is a real signal. When every plausible sensor is excluded, the feed
+keeps writing the last selected value instead of stopping, because the pump
+raises alarm 8 when the fed value goes stale.
 
 **Modes without an indoor sensor.** In `sensor_mode` DISABLED / BT3 / AUX there
 is no mode-specific indoor metric, so the configured reading falls back to BT2 —

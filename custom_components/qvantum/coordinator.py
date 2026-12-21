@@ -84,7 +84,7 @@ from .efficiency import (
     heating_ratio_below_floor,
 )
 from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
-from .house_room import select_house_room
+from .house_room import HouseRoomHistory, select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 
 _LOGGER = logging.getLogger(__name__)
@@ -501,6 +501,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._room_sensor_self_reference: set[str] = set()
         #: Diagnostics snapshot of the last multi-room selection.
         self._house_room_selection: dict[str, object] | None = None
+        #: Per-sensor history for the transient exclusion (in memory only).
+        self._house_room_history = HouseRoomHistory()
+        self._house_room_last_selected: float | None = None
         self._external_room_feed_unsub: Callable[[], None] | None = None
 
         super().__init__(
@@ -1387,9 +1390,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             return
         if not self.client.writable:
             return
+        now = time.monotonic()
         room_sensors = self.room_sensor_entities
         if room_sensors:
-            sensor_value = self._select_house_room(room_sensors)
+            sensor_value = self._select_house_room(room_sensors, now)
             if sensor_value is None:
                 return
         else:
@@ -1399,7 +1403,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             sensor_value = self._legacy_room_reading(entity_id)
             if sensor_value is None:
                 return
-        await self._async_write_room_temperature(device_id, sensor_value)
+        await self._async_write_room_temperature(device_id, sensor_value, now)
 
     def _legacy_room_reading(self, entity_id: str) -> float | None:
         """The single legacy room sensor's reading, refusing self-references."""
@@ -1449,7 +1453,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             return None
         return sensor_value
 
-    def _select_house_room(self, entities: list[str]) -> float | None:
+    def _select_house_room(self, entities: list[str], now_s: float) -> float | None:
         """The coldest plausible adjusted room across the configured sensors."""
         readings: dict[str, float] = {}
         for entity_id in entities:
@@ -1466,24 +1470,54 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             value = self._read_room_sensor(entity_id)
             if value is not None:
                 readings[entity_id] = value
-        selection = select_house_room(readings, self.room_sensor_offsets)
+        history = getattr(self, "_house_room_history", None)
+        if history is None:
+            history = HouseRoomHistory()
+            self._house_room_history = history
+        excluded = history.observe(readings, now_s)
+        candidates = {
+            entity_id: value
+            for entity_id, value in readings.items()
+            if entity_id not in excluded
+        }
+        selection = select_house_room(candidates, self.room_sensor_offsets)
+        if selection is None and excluded and select_house_room(
+            readings, self.room_sensor_offsets
+        ) is not None:
+            # Every plausible sensor is excluded for a transient rise. A pump
+            # fed nothing raises alarm 8 when the value goes stale, so keep
+            # writing the last selected value instead of stopping.
+            last = getattr(self, "_house_room_last_selected", None)
+            if last is not None:
+                self._house_room_selection = {
+                    "entity_id": None,
+                    "raw_c": None,
+                    "offset_k": None,
+                    "adjusted_c": last,
+                    "sensors": dict(readings),
+                    "transient_excluded": sorted(excluded),
+                    "held": True,
+                }
+                return last
         if selection is None:
             self._house_room_selection = None
             return None
+        self._house_room_last_selected = selection.adjusted_c
         self._house_room_selection = {
             "entity_id": selection.entity_id,
             "raw_c": selection.raw_c,
             "offset_k": selection.offset_k,
             "adjusted_c": selection.adjusted_c,
             "sensors": dict(readings),
+            "transient_excluded": sorted(excluded),
+            "held": False,
         }
         return selection.adjusted_c
 
     async def _async_write_room_temperature(
-        self, device_id: str, sensor_value: float
+        self, device_id: str, sensor_value: float, now: float
     ) -> None:
         """EMA, range-clamp and write one fed room temperature."""
-        now = time.monotonic()
         if self._external_room_ema_value is None or self._external_room_ema_ts is None:
             ema = sensor_value
         else:
