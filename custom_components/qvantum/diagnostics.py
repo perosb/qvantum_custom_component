@@ -1057,6 +1057,10 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             for key in (getattr(coordinator, "_write_scope", ()) or ())
             if isinstance(key, str)
         ],
+        # Why the last active cycle wrote nothing (None when a write was made
+        # or the module is not controlling): an empty write plan has two
+        # causes and a dump has to tell them apart.
+        "write_blocked_by": getattr(snapshot, "write_blocked_by", None),
         # Which optional terms are on. A term that did nothing is either off,
         # switched on but gated by its own evidence, or on and contributing
         # nothing — three answers a report cannot separate from the figures.

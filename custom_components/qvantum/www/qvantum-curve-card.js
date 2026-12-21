@@ -92,6 +92,16 @@ const STRINGS = {
     notReady: "Not ready",
     noData: "No data",
     blocker: "blocker",
+    writeBlocked: "No write",
+    writeBlockedReason: {
+      not_writable: "writes disabled",
+      no_device_id: "no device",
+      pump_left_user_defined: "pump left User defined",
+      table_invalid: "table outside limits",
+      dead_band: "within write band",
+      outside_reach: "outside reach",
+      no_baseline: "no baseline",
+    },
     pumpUser: "Pump: User defined",
     pumpAuto: "Pump: Auto",
     userCurveNote:
@@ -136,6 +146,16 @@ const STRINGS = {
     notReady: "Inte redo",
     noData: "Ingen data",
     blocker: "blockerare",
+    writeBlocked: "Ingen skrivning",
+    writeBlockedReason: {
+      not_writable: "skrivning avstängd",
+      no_device_id: "enhet saknas",
+      pump_left_user_defined: "pumpen lämnade egen tabell",
+      table_invalid: "tabell utanför gränser",
+      dead_band: "inom skrivband",
+      outside_reach: "utanför räckvidd",
+      no_baseline: "ingen baslinje",
+    },
     pumpUser: "Pump: egen tabell",
     pumpAuto: "Pump: Auto",
     userCurveNote:
@@ -248,6 +268,21 @@ function trimInForce(knots, at) {
     }
   }
   return 0;
+}
+
+/**
+ * The write-decision chip text, or null when there is nothing to say.
+ *
+ * Not gated on `active`: the vetoes that also revert the curve (writes
+ * disabled, no device, pump left User defined, invalid table) are set on the
+ * snapshot that lands the module in shadow, so an `active` gate would hide the
+ * very reasons that stopped the writes.
+ */
+function writeBlockedChip(model, t) {
+  if (!model.writeBlockedBy) return null;
+  const reason =
+    (t.writeBlockedReason || {})[model.writeBlockedBy] || model.writeBlockedBy;
+  return `${t.writeBlocked}: ${reason}`;
 }
 
 class QvantumCurveCard extends HTMLElement {
@@ -623,6 +658,7 @@ class QvantumCurveCard extends HTMLElement {
       ready: attr(dev, "ready") === true,
       shadow: attr(dev, "shadow") === true,
       blocker: attr(dev, "blocker"),
+      writeBlockedBy: attr(dev, "write_blocked_by"),
       baselineAuto: attr(dev, "baseline_auto") === true,
       learnedHours: num(attr(dev, "baseline_learned_hours")),
       learnedMin: num(attr(dev, "baseline_outdoor_min_c")),
@@ -945,6 +981,10 @@ class QvantumCurveCard extends HTMLElement {
         }">${esc(model.shadow ? t.pumpAuto : t.pumpUser)}</span>`,
       );
     }
+    const blocked = writeBlockedChip(model, t);
+    if (blocked) {
+      chips.push(`<span class="chip warn">${esc(blocked)}</span>`);
+    }
     if (model.known.adjustment && model.adjustment.clamped)
       chips.push(`<span class="chip warn">${esc(t.clamped)}</span>`);
     // Shown above the clamped chip in importance: a clamped knot is refused by
@@ -1121,7 +1161,7 @@ if (typeof window !== "undefined") {
   }
 }
 
-export { niceTicks, trimInForce };
+export { niceTicks, trimInForce, writeBlockedChip };
 
 console.info(
   `%c QVANTUM-CURVE-CARD %c v${CARD_VERSION} `,

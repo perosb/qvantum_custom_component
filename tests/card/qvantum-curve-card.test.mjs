@@ -21,7 +21,7 @@ const source = readFileSync(
   path.join(here, "../../custom_components/qvantum/www/qvantum-curve-card.js"),
   "utf8",
 );
-const { niceTicks, trimInForce } = await import(
+const { niceTicks, trimInForce, writeBlockedChip } = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
 
@@ -52,6 +52,35 @@ test("the edges, an empty table and a missing reading keep their answers", () =>
   assert.equal(trimInForce([], 3), 0);
   // No outdoor reading: the largest correction, signed by the sum.
   assert.equal(trimInForce(KNOTS, null), 2);
+});
+
+test("a reverting veto still renders its write-blocked chip in shadow", () => {
+  const t = {
+    writeBlocked: "No write",
+    writeBlockedReason: {
+      not_writable: "writes disabled",
+      dead_band: "within write band",
+    },
+  };
+  // The four vetoes that revert the curve land on a snapshot whose active is
+  // false; an active gate would hide them. Neither the reason nor the shadow
+  // state is part of the chip's decision.
+  assert.equal(
+    writeBlockedChip(
+      { active: false, writeBlockedBy: "not_writable" },
+      t,
+    ),
+    "No write: writes disabled",
+  );
+  assert.equal(
+    writeBlockedChip({ active: true, writeBlockedBy: "dead_band" }, t),
+    "No write: within write band",
+  );
+  assert.equal(
+    writeBlockedChip({ active: true, writeBlockedBy: "other" }, t),
+    "No write: other",
+  );
+  assert.equal(writeBlockedChip({ active: true, writeBlockedBy: null }, t), null);
 });
 
 test("niceTicks stays inside the domain and degenerates safely", () => {

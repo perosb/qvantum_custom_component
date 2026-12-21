@@ -1168,6 +1168,21 @@ the registers hold whole degrees:
   shape *before* any of this; a write the firmware still rejects reverts the
   curve to Auto through the ordinary transport failure path.
 
+**Why a cycle wrote nothing** is a separate field from the readiness `blocker`:
+`write_blocked_by` on the deviation sensor (and in the card and diagnostics) is
+`None` when a write was made or the module is not controlling, and otherwise
+names the first veto of the cycle in code order: `not_writable`,
+`no_device_id`, `pump_left_user_defined`, `table_invalid` (the computed table
+failed the pump's limits or shape), `no_baseline` (no computed curve this
+cycle), `outside_reach` (no knot the forecast can reach) or `dead_band` (the
+reachable knots all sit within `MIN_WRITE_DELTA_C` of what the pump holds).
+`outside_reach` and `dead_band` are deliberately apart: the first means the
+weather cannot move the table, the second means the table is already where it
+would be written. A veto that reverts the curve (`not_writable`, `no_device_id`,
+`pump_left_user_defined`, `table_invalid`) is carried on the snapshot that lands
+the module in shadow, so the card's chip is not gated on `active`; the next
+shadow cycle clears it.
+
 ### Optional terms
 
 Control-loop terms beyond the three forecast terms only act while the curve is
