@@ -8180,11 +8180,23 @@ async def test_snapshot_applies_internal_gain_only_when_enabled_and_fresh() -> N
         coordinator._terms["internal_gain"] = enabled
         coordinator._room_gain = 2.0
         coordinator._internal_gain = profile
+        coordinator._mode = "active"
+        coordinator._async_apply_active = AsyncMock()
         return await coordinator._async_compute_snapshot()
 
     off = await build(enabled=False)
     on = await build(enabled=True)
     sunny = await build(enabled=True, ghi=200.0)
+    # Shadow never applies a control-loop term (profile diagnostics stay visible).
+    shadow = make_coordinator(values=VALUES, settings=SETTINGS)
+    shadow._baseline = dict(BASELINE)
+    shadow._async_calibrate = AsyncMock()
+    shadow._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    shadow._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    shadow._terms["internal_gain"] = True
+    shadow._room_gain = 2.0
+    shadow._internal_gain = profile
+    shadow_snapshot = await shadow._async_compute_snapshot()
 
     assert off.internal_gain_c == 0.0
     # 2.0 °C/°C × 0.5 K room anomaly = 1.0 K supply reduction.
@@ -8193,6 +8205,8 @@ async def test_snapshot_applies_internal_gain_only_when_enabled_and_fresh() -> N
     assert on.internal_gain_bucket_c == pytest.approx(0.5)
     assert on.internal_gain_sample_days == 0
     assert sunny.internal_gain_c == 0.0
+    assert shadow_snapshot.internal_gain_c == 0.0
+    assert shadow_snapshot.internal_gain_valid is True
 
 
 async def test_internal_gain_is_skipped_while_away_holds() -> None:
@@ -8215,6 +8229,8 @@ async def test_internal_gain_is_skipped_while_away_holds() -> None:
     coordinator._internal_gain = InternalGainProfile(
         valid=True, buckets_c={block: 0.5}, fitted_at=now
     )
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
     coordinator._away = {
         "enabled": True,
         "lowering_c": 2.0,

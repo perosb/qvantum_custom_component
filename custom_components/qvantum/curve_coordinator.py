@@ -5173,7 +5173,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         internal_gain_c = 0.0
         internal_gain_profile = getattr(self, "_internal_gain", None)
         if (
-            self._terms.get("internal_gain", False)
+            self.active
+            and self._terms.get("internal_gain", False)
             and not bool((getattr(self, "_away", None) or {}).get("enabled", False))
             and internal_gain_profile is not None
         ):
