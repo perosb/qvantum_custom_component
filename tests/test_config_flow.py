@@ -991,7 +991,8 @@ class TestQvantumOptionsFlow:
             for key in result["data_schema"].schema
         }
         assert "external_room_temp_entity" in names
-        assert "room_sensor_offsets" in names
+        # Offsets are edited on per-sensor number entities, not in the dialog.
+        assert "room_sensor_offsets" not in names
         assert "external_room_temp_entity" not in _schema_suggested(result)
 
     @pytest.mark.asyncio
@@ -1026,10 +1027,21 @@ class TestQvantumOptionsFlow:
         assert data["external_room_temp_entity"] == ["sensor.mean"]
 
     @pytest.mark.asyncio
-    async def test_modbus_options_saves_room_sensors_and_cleans_offsets(self, hass):
+    async def test_modbus_options_saves_room_sensors_and_keeps_their_offsets(
+        self, hass
+    ):
         from custom_components.qvantum.config_flow import QvantumOptionsFlowHandler
 
-        flow = QvantumOptionsFlowHandler(self._entry(modbus_tcp=True))
+        flow = QvantumOptionsFlowHandler(
+            self._entry(
+                modbus_tcp=True,
+                room_sensor_offsets={
+                    "sensor.a": 0.7,
+                    "sensor.b": 9.0,
+                    "sensor.removed": 0.5,
+                },
+            )
+        )
         with patch.object(flow, "async_create_entry") as mock_create_entry:
             mock_create_entry.return_value = {"type": "create_entry"}
             await flow.async_step_init(
@@ -1043,16 +1055,12 @@ class TestQvantumOptionsFlow:
                         " sensor.b ",
                         "sensor.a",
                     ],
-                    "room_sensor_offsets": {
-                        "sensor.a": 0.7,
-                        "sensor.b": 9.0,
-                        "sensor.removed": 0.5,
-                    },
                 }
             )
         data = mock_create_entry.call_args.kwargs["data"]
         assert data["external_room_temp_entity"] == ["sensor.a", "sensor.b"]
-        # 0.7 snaps to 0.5, 9.0 clamps to 3.0, an offset without a sensor is dropped.
+        # Existing offsets are kept for selected sensors only; the removed
+        # sensor's offset is dropped, 0.7 snaps to 0.5 and 9.0 clamps to 3.0.
         assert data["room_sensor_offsets"] == {"sensor.a": 0.5, "sensor.b": 3.0}
 
     @pytest.mark.asyncio

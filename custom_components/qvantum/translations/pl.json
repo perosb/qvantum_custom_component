@@ -858,6 +858,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Adaptacyjna krzywa grzewcza: obniżenie nieobecność"
+      },
+      "room_sensor_offset": {
+        "name": "Przesunięcie czujnika pomieszczenia: {sensor}"
       }
     },
     "climate": {
@@ -1004,27 +1007,25 @@
           "modbus_unit_id": "ID jednostki",
           "modbus_scan_interval": "Interwał skanowania Modbus (sekundy)",
           "modbus_write": "Włącz zapis przez Modbus",
-          "external_room_temp_entity": "Źródło zewnętrznej temperatury pokojowej",
+          "external_room_temp_entity": "Czujniki zewnętrznej temperatury pomieszczenia",
           "telemetry": "Udostępniaj anonimowe dane eksploatacyjne",
           "curve_solar_term": "Człon słoneczny",
           "curve_cop_feedback_term": "Sprzężenie COP",
           "curve_precharge_term": "Wstępne ładowanie",
           "curve_wind_term": "Człon wiatrowy",
-          "curve_room_integral_term": "Całka błędu pomieszczenia",
-          "room_sensor_offsets": "Przesunięcia czujników (K)"
+          "curve_room_integral_term": "Całka błędu pomieszczenia"
         },
         "data_description": {
           "modbus_scan_interval": "Jak często odpytywać pompę ciepła przez Modbus TCP. Niższe wartości dają prawie rzeczywistą dokładność przepływu i objętości. Minimum to 5 sekund. Domyślnie 15 sekund.",
           "modbus_write": "Aktywując zapis przez Modbus, bierzesz pełną odpowiedzialność za wszelkie wartości zapisane przez interfejs. Producent nie ponosi odpowiedzialności za problemy spowodowane przez nieprawidłowe lub wykraczające poza zakres wartości, a takie działania mogą unieważnić gwarancję i/lub wpłynąć na żywotność i wydajność produktu.",
           "scan_interval": "Jak często odpytywane jest API chmury Qvantum. Domyślnie 120 sekund.",
-          "external_room_temp_entity": "Czujnik lub czujniki, których wartości przy każdym odpytaniu są wysyłane do pompy ciepła jako zewnętrzna temperatura pomieszczenia, gdy zapis Modbus jest włączony. Jeden czujnik działa jak dawniej; przy kilku wysyłane jest najchłodniejsze skorygowane pomieszczenie. Puste pole wyłącza funkcję.",
+          "external_room_temp_entity": "Czujnik lub czujniki, których wartości przy każdym odpytaniu są wysyłane do pompy ciepła jako zewnętrzna temperatura pomieszczenia, gdy zapis Modbus jest włączony. Jeden czujnik działa jak dawniej; przy kilku wysyłane jest najchłodniejsze skorygowane pomieszczenie. Puste pole wyłącza funkcję. Przesunięcia ustawia się na encji liczbowej utworzonej dla każdego wybranego czujnika.",
           "telemetry": "Podsumowanie bez identyfikatorów co pięć dni (model, firmware, ustawienia instalacji, zidentyfikowane wielkości i kilka liczników). Nigdy nie wysyła nazw, identyfikatorów encji, współrzędnych, sum energii ani serii.",
           "curve_solar_term": "Obniża zasilanie o zidentyfikowany zysk słoneczny; zidentyfikowany i zmierzony, dlatego domyślnie włączony.",
           "curve_cop_feedback_term": "Obniża zasilanie, gdy zmierzony COP jest poniżej wyuczonego odniesienia",
           "curve_precharge_term": "Podnosi zasilanie przed prognozowanym spadkiem temperatury",
           "curve_wind_term": "Podnosi zasilanie, gdy zidentyfikowana wrażliwość na wiatr wskazuje dodatkowe straty",
-          "curve_room_integral_term": "Obniża temperaturę zasilania, dopóki 24-godzinny błąd pomieszczenia pozostaje powyżej martwej strefy; domyślnie włączona i może tylko obniżać krzywą.",
-          "room_sensor_offsets": "Mapa identyfikatora encji czujnika na kalibrację w kelwinach, ±3 w krokach co 0,5; wartość dodatnia oznacza, że czujnik czyta zbyt ciepło (używana wartość = odczyt − offset). Zachowywane są tylko przesunięcia wybranych czujników."
+          "curve_room_integral_term": "Obniża temperaturę zasilania, dopóki 24-godzinny błąd pomieszczenia pozostaje powyżej martwej strefy; domyślnie włączona i może tylko obniżać krzywą."
         },
         "description": "Ustawienia bieżącego trybu połączenia. Użyj rekonfiguracji, aby przełączyć między chmurą a Modbusem.",
         "title": "Opcje"

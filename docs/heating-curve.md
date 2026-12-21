@@ -358,10 +358,13 @@ tick instead of being clamped into holding 14's datasheet range; with
 **several** it writes the
 **coldest adjusted** room to
 holding 14 — a room that is cold rules, the way a thermostat in the coldest
-room does. Each sensor has an optional calibration (`room_sensor_offsets`,
-`{entity_id: offset}`), clamped to ±3 K and snapped to 0.5 K steps; a positive
+room does. Each selected sensor gets its own **number entity** for its
+calibration (`room_sensor_offset_<sensor>`, stored in the entry option
+`room_sensor_offsets`), clamped to ±3 K and snapped to 0.5 K steps; a positive
 offset means the sensor **over-reads**, so the adjusted value is `raw − offset`.
-An offset for a single selected sensor is applied too. The choice is made in the
+An offset for a single selected sensor is applied too; the options dialog only
+picks the sensors — no raw mapping to edit there. Saving the dialog keeps the
+offsets of still-selected sensors and drops the rest. The choice is made in the
 pure `house_room.py` (`select_house_room`): a reading outside the plausibility
 gate is skipped per sensor (a probe the pump reports as absent reads −30 °C and
 can never become the coldest room), an entity this integration provides is

@@ -1610,3 +1610,56 @@ class TestQvantumCurveAwayLoweringNumber:
         assert entity.available is False
         with pytest.raises(HomeAssistantError):
             asyncio.run(entity.async_set_native_value(5.0))
+
+
+class TestQvantumRoomSensorOffsetNumber:
+    """Per-sensor room offsets are number entities writing the entry options."""
+
+    def test_reads_and_writes_the_offset_option(self, mock_device):
+        from custom_components.qvantum.number import (
+            QvantumRoomSensorOffsetNumber,
+        )
+
+        coordinator = MagicMock()
+        coordinator.data = {"device": {"id": "test_device_123"}, "values": {}}
+        coordinator.room_sensor_offsets = {"sensor.room": 0.5}
+        coordinator.external_room_feed_interval = 15.0
+        coordinator.config_entry.options = {
+            "room_sensor_offsets": {"sensor.room": 0.5}
+        }
+        coordinator.config_entry.data = {}
+        coordinator.config_entry.entry_id = "entry1"
+        hass = MagicMock()
+        coordinator.config_entry.options = {
+            "room_sensor_offsets": {"sensor.room": 0.5}
+        }
+        entity = QvantumRoomSensorOffsetNumber(
+            coordinator, "sensor.room", mock_device
+        )
+        entity.hass = hass
+        entity.async_write_ha_state = MagicMock()
+        entity._require_write_access = MagicMock()
+
+        assert entity.native_value == pytest.approx(0.5)
+        assert entity.native_min_value == pytest.approx(-3.0)
+        assert entity.native_max_value == pytest.approx(3.0)
+        assert entity.native_step == pytest.approx(0.5)
+        assert entity._attr_unique_id == (
+            "qvantum_number_room_sensor_offset_sensor_room_test_device_123"
+        )
+        assert entity.suggested_object_id == "room_sensor_offset_sensor_room"
+
+        asyncio.run(entity.async_set_native_value(0.7))
+        entity._require_write_access.assert_called()
+        update = hass.config_entries.async_update_entry
+        assert update.call_args.kwargs["options"]["room_sensor_offsets"] == {
+            "sensor.room": 0.5
+        }
+        # Snaps to the 0.5 step: 0.7 becomes 0.5 (unchanged here).
+        asyncio.run(entity.async_set_native_value(1.25))
+        assert update.call_args.kwargs["options"]["room_sensor_offsets"] == {
+            "sensor.room": 1.0
+        }
+        # Zero removes the key from the offsets map.
+        asyncio.run(entity.async_set_native_value(0.0))
+        assert "room_sensor_offsets" not in update.call_args.kwargs["options"]
