@@ -270,6 +270,21 @@ function trimInForce(knots, at) {
   return 0;
 }
 
+/**
+ * The write-decision chip text, or null when there is nothing to say.
+ *
+ * Not gated on `active`: the vetoes that also revert the curve (writes
+ * disabled, no device, pump left User defined, invalid table) are set on the
+ * snapshot that lands the module in shadow, so an `active` gate would hide the
+ * very reasons that stopped the writes.
+ */
+function writeBlockedChip(model, t) {
+  if (!model.writeBlockedBy) return null;
+  const reason =
+    (t.writeBlockedReason || {})[model.writeBlockedBy] || model.writeBlockedBy;
+  return `${t.writeBlocked}: ${reason}`;
+}
+
 class QvantumCurveCard extends HTMLElement {
   constructor() {
     super();
@@ -966,13 +981,9 @@ class QvantumCurveCard extends HTMLElement {
         }">${esc(model.shadow ? t.pumpAuto : t.pumpUser)}</span>`,
       );
     }
-    if (model.active && model.writeBlockedBy) {
-      const reason =
-        (t.writeBlockedReason || {})[model.writeBlockedBy] ||
-        model.writeBlockedBy;
-      chips.push(
-        `<span class="chip warn">${esc(t.writeBlocked)}: ${esc(reason)}</span>`,
-      );
+    const blocked = writeBlockedChip(model, t);
+    if (blocked) {
+      chips.push(`<span class="chip warn">${esc(blocked)}</span>`);
     }
     if (model.known.adjustment && model.adjustment.clamped)
       chips.push(`<span class="chip warn">${esc(t.clamped)}</span>`);
@@ -1150,7 +1161,7 @@ if (typeof window !== "undefined") {
   }
 }
 
-export { niceTicks, trimInForce };
+export { niceTicks, trimInForce, writeBlockedChip };
 
 console.info(
   `%c QVANTUM-CURVE-CARD %c v${CARD_VERSION} `,

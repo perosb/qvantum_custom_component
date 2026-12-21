@@ -1178,7 +1178,10 @@ cycle), `outside_reach` (no knot the forecast can reach) or `dead_band` (the
 reachable knots all sit within `MIN_WRITE_DELTA_C` of what the pump holds).
 `outside_reach` and `dead_band` are deliberately apart: the first means the
 weather cannot move the table, the second means the table is already where it
-would be written.
+would be written. A veto that reverts the curve (`not_writable`, `no_device_id`,
+`pump_left_user_defined`, `table_invalid`) is carried on the snapshot that lands
+the module in shadow, so the card's chip is not gated on `active`; the next
+shadow cycle clears it.
 
 ### Optional terms
 
