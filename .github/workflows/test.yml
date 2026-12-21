@@ -90,7 +90,7 @@ jobs:
         run: ruff check --output-format=github
 
   types:
-    # Static types on the seven Home-Assistant-free modules (see mypy.ini). They
+    # Static types on the eight Home-Assistant-free modules (see mypy.ini). They
     # carry the curve's and the solar term's arithmetic, where a type error is a
     # wrong number in the pump rather than a missing field in a report.
     needs: changes

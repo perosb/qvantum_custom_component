@@ -350,6 +350,26 @@ which reading the room term is actually built from. The feed refuses such a
 source as well and reports `external_room_feed.self_reference` in the
 diagnostics, so an option set earlier, or through a service, cannot loop either.
 
+**Several room sensors** (`room_sensors` in the options, Modbus only): when one
+or more sensors are selected, the feed writes the **coldest adjusted** room to
+holding 14 — a room that is cold rules, the way a thermostat in the coldest room
+does — and the single source above takes over again only when the list is
+empty. Each sensor has an optional calibration (`room_sensor_offsets`,
+`{entity_id: offset}`), clamped to ±3 K and snapped to 0.5 K steps; a positive
+offset means the sensor **over-reads**, so the adjusted value is `raw − offset`.
+The choice is made in the pure `house_room.py` (`select_house_room`): a reading
+outside the plausibility gate is skipped per sensor (a probe the pump reports as
+absent reads −30 °C and can never become the coldest room), an entity this
+integration provides is refused per sensor (same loop as above), and ties break
+on the entity id so the written value does not flap. Because the feed writes the
+coldest room into holding 14, the pump's own room term, the curve's cap, trims,
+room error, room integral and `room_temp_external` statistics all follow it
+without a second path. The diagnostics' `external_room_feed` block carries
+`room_sensors`, `room_sensor_offsets` and the last `house_room` selection (raw,
+offset and adjusted value per sensor). A rising sensor is not filtered yet
+(a wood stove or sun through a window can temporarily be the warmest — but only
+the coldest room steers, so a fast-rising sensor only leaves the choice).
+
 **Modes without an indoor sensor.** In `sensor_mode` DISABLED / BT3 / AUX there
 is no mode-specific indoor metric, so the configured reading falls back to BT2 —
 it is a probe the pump can read, and the correction is skipped only when BT2 is

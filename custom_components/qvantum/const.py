@@ -135,6 +135,13 @@ TRANSPORT_MODBUS = "modbus"
 # mode: the pump drops the mode and raises alarm 8 when the fed value is older
 # than ~5 minutes.
 CONF_EXTERNAL_ROOM_TEMP_ENTITY = "external_room_temp_entity"
+#: Multi-room option: a list of sensor entity ids; when non-empty it takes
+#: precedence over the single legacy CONF_EXTERNAL_ROOM_TEMP_ENTITY. The feed
+#: writes the coldest adjusted room to holding 14.
+CONF_ROOM_SENSORS = "room_sensors"
+#: Per-sensor user calibration in kelvin, ``{entity_id: offset}``; positive
+#: means the sensor over-reads and its value is used as ``raw − offset``.
+CONF_ROOM_SENSOR_OFFSETS = "room_sensor_offsets"
 CONF_TELEMETRY = "telemetry"
 # Options-dialog field names for the optional curve terms. They are *not*
 # persisted in the options payload: the curve coordinator owns the flags in its

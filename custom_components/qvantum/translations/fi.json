@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-palaute",
           "curve_precharge_term": "Esilämmitys",
           "curve_wind_term": "Tuulitermi",
-          "curve_room_integral_term": "Huonevirheen integraali"
+          "curve_room_integral_term": "Huonevirheen integraali",
+          "room_sensors": "Huoneanturit (kylmin huone ratkaisee)",
+          "room_sensor_offsets": "Huoneanturien offsetit (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Kuinka usein lämpöpumppua kysytään Modbus TCP:n kautta. Pienemmät arvot tarjoavat lähes reaaliaikaisen virta- ja tilavuustarkkuuden. Minimi on 5 sekuntia. Oletus on 15 sekuntia.",
@@ -1011,7 +1013,9 @@
           "curve_cop_feedback_term": "Laskee menolämpöä, kun mitattu COP on opitun viitearvon alapuolella",
           "curve_precharge_term": "Nostaa menolämpöä ennustetun kylmäjakson edellä",
           "curve_wind_term": "Nostaa menolämpöä, kun tunnistettu tuuliherkkyys osoittaa lisähäviötä",
-          "curve_room_integral_term": "Laskee menoveden lämpötilaa, kun 24 h huonevirhe on kuolleen alueen yläpuolella; oletuksena päällä ja voi vain laskea käyrää."
+          "curve_room_integral_term": "Laskee menoveden lämpötilaa, kun 24 h huonevirhe on kuolleen alueen yläpuolella; oletuksena päällä ja voi vain laskea käyrää.",
+          "room_sensors": "Yksi tai useampi sisälämpötila-anturi. Kun asetettu, kylmin korjattu huone lähetetään lämpöpumpulle; jätä tyhjäksi käyttääksesi yllä olevaa yhtä lähdettä.",
+          "room_sensor_offsets": "Anturientiteetin tunnuksen ja kelvin-kalibroinnin kartta, ±3 0,5 askelein; positiivinen tarkoittaa, että anturi lukee liian lämmintä (käytetty arvo = lukema − offset)."
         },
         "description": "Nykyisen yhteystilan asetukset. Käytä uudelleenmääritystä vaihtaaksesi pilven ja Modbusin välillä.",
         "title": "Asetukset"

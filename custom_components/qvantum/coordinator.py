@@ -48,6 +48,8 @@ from .const import (
     CONF_EXTERNAL_ROOM_TEMP_ENTITY,
     CONF_MODBUS_SCAN_INTERVAL,
     CONF_MODBUS_TCP,
+    CONF_ROOM_SENSOR_OFFSETS,
+    CONF_ROOM_SENSORS,
     CONF_TRANSPORT,
     DEFAULT_DISABLED_HTTP_METRICS,
     DEFAULT_DISABLED_MODBUS_METRICS,
@@ -82,6 +84,7 @@ from .efficiency import (
     heating_ratio_below_floor,
 )
 from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
+from .house_room import select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 
 _LOGGER = logging.getLogger(__name__)
@@ -494,6 +497,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         #: feed would write its own register back. Surfaced in diagnostics so a
         #: frozen register is explainable instead of mysterious.
         self._external_room_feed_self_reference: bool = False
+        #: Multi-room feed: sensors skipped because this integration owns them.
+        self._room_sensor_self_reference: set[str] = set()
+        #: Diagnostics snapshot of the last multi-room selection.
+        self._house_room_selection: dict[str, object] | None = None
         self._external_room_feed_unsub: Callable[[], None] | None = None
 
         super().__init__(
@@ -1277,6 +1284,34 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         return entity_id or None
 
     @property
+    def room_sensor_entities(self) -> list[str]:
+        """Configured multi-room sensors, in configured order, cleaned."""
+        option = self._config_entry.options.get(CONF_ROOM_SENSORS)
+        if not isinstance(option, list):
+            return []
+        seen: list[str] = []
+        for item in option:
+            if isinstance(item, str):
+                entity_id = item.strip()
+                if entity_id and entity_id not in seen:
+                    seen.append(entity_id)
+        return seen
+
+    @property
+    def room_sensor_offsets(self) -> dict[str, float]:
+        """Configured per-sensor offsets in kelvin (``{entity_id: offset}``)."""
+        option = self._config_entry.options.get(CONF_ROOM_SENSOR_OFFSETS)
+        if not isinstance(option, dict):
+            return {}
+        return {
+            key: value
+            for key, value in option.items()
+            if isinstance(key, str)
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+        }
+
+    @property
     def external_room_feed_interval(self) -> float | None:
         """Return the feed cadence in seconds, or None when disabled.
 
@@ -1285,7 +1320,12 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         `EXTERNAL_ROOM_TEMP_MAX_FEED_INTERVAL` (240 s): a deliberately slow
         poll interval can never starve the feed.
         """
-        if not self.modbus_enabled or self.external_room_temp_entity_id is None:
+        if not self.modbus_enabled:
+            return None
+        if (
+            self.external_room_temp_entity_id is None
+            and not self.room_sensor_entities
+        ):
             return None
         if not bool(getattr(self.client, "writable", False)):
             return None
@@ -1345,9 +1385,24 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         device_id = self.device_id
         if not self.modbus_enabled or device_id is None:
             return
-        entity_id = self.external_room_temp_entity_id
-        if not entity_id or not self.client.writable:
+        if not self.client.writable:
             return
+        room_sensors = self.room_sensor_entities
+        if room_sensors:
+            sensor_value = self._select_house_room(room_sensors)
+            if sensor_value is None:
+                return
+        else:
+            entity_id = self.external_room_temp_entity_id
+            if not entity_id:
+                return
+            sensor_value = self._legacy_room_reading(entity_id)
+            if sensor_value is None:
+                return
+        await self._async_write_room_temperature(device_id, sensor_value)
+
+    def _legacy_room_reading(self, entity_id: str) -> float | None:
+        """The single legacy room sensor's reading, refusing self-references."""
         # Feeding an entity this integration provides would write our own
         # register back into itself: `qvantum_extern_rumstemperatur` mirrors
         # holding 14, so the loop would hold the last value forever (measured
@@ -1365,19 +1420,22 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                     entity_id,
                 )
             self._external_room_feed_self_reference = True
-            return
+            return None
         if self._external_room_feed_self_reference:
             _LOGGER.info(
                 "External room temperature feed resumed with %s", entity_id
             )
             self._external_room_feed_self_reference = False
+        return self._read_room_sensor(entity_id)
 
+    def _read_room_sensor(self, entity_id: str) -> float | None:
+        """One room sensor's numeric state, or ``None`` when unusable."""
         state = self.hass.states.get(entity_id)
         if state is None:
             _LOGGER.debug(
                 "External room temperature feed source %s is missing", entity_id
             )
-            return
+            return None
         try:
             sensor_value = float(state.state)
         except (TypeError, ValueError):
@@ -1386,10 +1444,45 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 entity_id,
                 state.state,
             )
-            return
+            return None
         if not math.isfinite(sensor_value):
-            return
+            return None
+        return sensor_value
 
+    def _select_house_room(self, entities: list[str]) -> float | None:
+        """The coldest plausible adjusted room across the configured sensors."""
+        readings: dict[str, float] = {}
+        for entity_id in entities:
+            if self._feeds_its_own_register(entity_id):
+                if entity_id not in self._room_sensor_self_reference:
+                    _LOGGER.warning(
+                        "External room temperature feed ignores %s: it is "
+                        "provided by this integration, so feeding it back "
+                        "would loop",
+                        entity_id,
+                    )
+                    self._room_sensor_self_reference.add(entity_id)
+                continue
+            value = self._read_room_sensor(entity_id)
+            if value is not None:
+                readings[entity_id] = value
+        selection = select_house_room(readings, self.room_sensor_offsets)
+        if selection is None:
+            self._house_room_selection = None
+            return None
+        self._house_room_selection = {
+            "entity_id": selection.entity_id,
+            "raw_c": selection.raw_c,
+            "offset_k": selection.offset_k,
+            "adjusted_c": selection.adjusted_c,
+            "sensors": dict(readings),
+        }
+        return selection.adjusted_c
+
+    async def _async_write_room_temperature(
+        self, device_id: str, sensor_value: float
+    ) -> None:
+        """EMA, range-clamp and write one fed room temperature."""
         now = time.monotonic()
         if self._external_room_ema_value is None or self._external_room_ema_ts is None:
             ema = sensor_value

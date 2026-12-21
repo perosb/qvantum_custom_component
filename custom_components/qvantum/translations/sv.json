@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-feedback-term",
           "curve_precharge_term": "Förladdningsterm",
           "curve_wind_term": "Vindterm",
-          "curve_room_integral_term": "Rumsfelets integral"
+          "curve_room_integral_term": "Rumsfelets integral",
+          "room_sensors": "Rumsgivare (kallaste rummet styr)",
+          "room_sensor_offsets": "Rumsgivar-offset (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Hur ofta värmepumpen pollas via Modbus TCP. Lägre värden ger nästan realtidsnoggrannhet för flöde och volym. Minimum är 5 sekunder. Standard är 15 sekunder.",
@@ -1011,7 +1013,9 @@
           "curve_cop_feedback_term": "Sänker framledningen när uppmätt COP ligger under sitt inlärda referensvärde",
           "curve_precharge_term": "Höjer framledningen inför ett prognosticerat köldryck",
           "curve_wind_term": "Höjer framledningen när en identifierad vindkänslighet visar extra förlust",
-          "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan."
+          "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan.",
+          "room_sensors": "En eller flera inomhusgivare. När satt skickas det kallaste justerade rummet till värmepumpen; lämna tomt för den enda källan ovan.",
+          "room_sensor_offsets": "Mappning från sensorentitets-id till kalibrering i kelvin, ±3 i halva steg; positivt betyder att givaren visar för varmt (använt värde = avläsning − offset)."
         },
         "description": "Inställningar för aktuellt anslutningsläge. Använd omkonfiguration för att växla mellan moln och Modbus.",
         "title": "Alternativ"

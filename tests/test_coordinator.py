@@ -22,6 +22,8 @@ from custom_components.qvantum.const import (
     CONF_EXTERNAL_ROOM_TEMP_ENTITY,
     CONF_MODBUS_SCAN_INTERVAL,
     CONF_MODBUS_TCP,
+    CONF_ROOM_SENSOR_OFFSETS,
+    CONF_ROOM_SENSORS,
     DEFAULT_ENABLED_HTTP_METRICS,
     DEFAULT_MODBUS_SCAN_INTERVAL,
     DHW_CAP_HYSTERESIS_C,
@@ -6180,6 +6182,90 @@ class TestExternalRoomTempFeed:
         mock_hass.states.get.return_value = state
         coordinator.client.write_metric = AsyncMock(return_value={"status": "APPLIED"})
         return coordinator
+
+    @pytest.mark.asyncio
+    async def test_multi_room_feed_writes_the_coldest_adjusted_room(self):
+        coordinator = self._make_coordinator(
+            options={
+                CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"],
+                CONF_ROOM_SENSOR_OFFSETS: {"sensor.b": 0.5},
+            }
+        )
+        coordinator.hass.states.get.side_effect = lambda entity_id: MagicMock(
+            state={"sensor.a": "21.0", "sensor.b": "19.5"}[entity_id]
+        )
+
+        await coordinator._async_feed_external_room_temp()
+
+        # sensor.b reads 0.5 K too warm: 19.5 - 0.5 = 19.0, colder than 21.0.
+        assert coordinator.client.write_metric.await_args.args == (
+            "dev1",
+            "room_temp_external",
+            19.0,
+        )
+        assert coordinator._house_room_selection["entity_id"] == "sensor.b"
+        assert coordinator._house_room_selection["adjusted_c"] == 19.0
+
+    @pytest.mark.asyncio
+    async def test_multi_room_skips_an_implausible_sensor(self):
+        coordinator = self._make_coordinator(
+            options={CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"]}
+        )
+        coordinator.hass.states.get.side_effect = lambda entity_id: MagicMock(
+            state={"sensor.a": "-30", "sensor.b": "20.5"}[entity_id]
+        )
+
+        await coordinator._async_feed_external_room_temp()
+
+        assert coordinator.client.write_metric.await_args.args == (
+            "dev1",
+            "room_temp_external",
+            20.5,
+        )
+
+    @pytest.mark.asyncio
+    async def test_multi_room_skips_a_sensor_this_integration_owns(self):
+        coordinator = self._make_coordinator(
+            options={CONF_ROOM_SENSORS: ["sensor.qvantum_own", "sensor.b"]}
+        )
+        own_entry = MagicMock()
+        own_entry.platform = DOMAIN
+        registry = coordinator.hass.data[er.DATA_REGISTRY]
+        registry.async_get.side_effect = lambda entity_id: (
+            own_entry if entity_id == "sensor.qvantum_own" else None
+        )
+        coordinator.hass.states.get.side_effect = lambda entity_id: MagicMock(
+            state={"sensor.qvantum_own": "5.0", "sensor.b": "20.5"}[entity_id]
+        )
+
+        await coordinator._async_feed_external_room_temp()
+
+        assert coordinator.client.write_metric.await_args.args == (
+            "dev1",
+            "room_temp_external",
+            20.5,
+        )
+
+    @pytest.mark.asyncio
+    async def test_multi_room_writes_nothing_when_no_sensor_is_usable(self):
+        coordinator = self._make_coordinator(
+            options={CONF_ROOM_SENSORS: ["sensor.a"]}
+        )
+        coordinator.hass.states.get.return_value = MagicMock(state="unavailable")
+
+        await coordinator._async_feed_external_room_temp()
+
+        coordinator.client.write_metric.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_feed_interval_requires_a_source_option(self):
+        assert self._make_coordinator().external_room_feed_interval is None
+        assert (
+            self._make_coordinator(
+                options={CONF_ROOM_SENSORS: ["sensor.a"]}
+            ).external_room_feed_interval
+            is not None
+        )
 
     @pytest.mark.asyncio
     async def test_refuses_a_source_this_integration_provides(self):

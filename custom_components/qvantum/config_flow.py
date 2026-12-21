@@ -25,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    ObjectSelector,
 )
 from qvantum_client.cloud import QvantumCloudClient
 from qvantum_client.exceptions import APIAuthError, APIConnectionError, APIRateLimitError
@@ -43,6 +44,8 @@ from .const import (
     CONF_MODBUS_TCP,
     CONF_MODBUS_UNIT_ID,
     CONF_MODBUS_WRITE,
+    CONF_ROOM_SENSOR_OFFSETS,
+    CONF_ROOM_SENSORS,
     CONF_TELEMETRY,
     CONFIG_VERSION,
     DEFAULT_MODBUS_HOST,
@@ -57,6 +60,7 @@ from .const import (
     VERSION,
     modbus_link_settings,
 )
+from .house_room import normalized_offset
 from .telemetry import CONSENT_GRANTED, async_load_state, async_set_consent
 
 _LOGGER = logging.getLogger(__name__)
@@ -165,6 +169,81 @@ def _apply_external_room_temp_option(
         result[CONF_EXTERNAL_ROOM_TEMP_ENTITY] = entity_id
     else:
         result.pop(CONF_EXTERNAL_ROOM_TEMP_ENTITY, None)
+    return result
+
+
+def _room_sensors_selector(hass: HomeAssistant | None) -> EntitySelector:
+    """Multi-sensor picker for the house room temperature.
+
+    Same exclusions as the single-source picker: an entity this integration
+    provides mirrors holding 14, so feeding it back would loop.
+    """
+    own = (
+        [
+            entry.entity_id
+            for entry in er.async_get(hass).entities.values()
+            if entry.platform == DOMAIN
+        ]
+        if hass is not None
+        else []
+    )
+    return EntitySelector(
+        EntitySelectorConfig(
+            domain="sensor",
+            device_class="temperature",
+            multiple=True,
+            exclude_entities=own,
+        )
+    )
+
+
+def _apply_room_sensor_options(
+    options: dict[str, Any], user_input: dict[str, Any]
+) -> dict[str, Any]:
+    """Set or drop the multi-room options from one submitted form.
+
+    Sensors are cleaned and de-duplicated; offsets are kept only for sensors
+    still selected, clamped to ±3 K and snapped to the 0.5 K step, and dropped
+    when zero. An empty selection removes both keys, so the single legacy
+    source takes over again.
+    """
+    result = dict(options)
+    raw_sensors = user_input.get(CONF_ROOM_SENSORS)
+    sensors: list[str] = []
+    if isinstance(raw_sensors, list):
+        for item in raw_sensors:
+            if isinstance(item, str) and item.strip() and item.strip() not in sensors:
+                sensors.append(item.strip())
+    elif isinstance(raw_sensors, str) and raw_sensors.strip():
+        sensors = [raw_sensors.strip()]
+    if sensors:
+        result[CONF_ROOM_SENSORS] = sensors
+    else:
+        result.pop(CONF_ROOM_SENSORS, None)
+    raw_offsets = user_input.get(CONF_ROOM_SENSOR_OFFSETS)
+    offsets: dict[str, float] = {}
+    if isinstance(raw_offsets, dict):
+        for entity_id, value in raw_offsets.items():
+            if entity_id not in sensors:
+                continue
+            numeric = normalized_offset(value)
+            if numeric != 0.0:
+                offsets[entity_id] = numeric
+    if offsets:
+        result[CONF_ROOM_SENSOR_OFFSETS] = offsets
+    else:
+        result.pop(CONF_ROOM_SENSOR_OFFSETS, None)
+    return result
+
+
+def _carry_room_sensor_options(
+    options: dict[str, Any], existing: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep the multi-room options across a reconfigure that rewrites options."""
+    result = dict(options)
+    for key in (CONF_ROOM_SENSORS, CONF_ROOM_SENSOR_OFFSETS):
+        if key in existing:
+            result[key] = existing[key]
     return result
 
 
@@ -552,7 +631,9 @@ class QvantumConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_MODBUS_UNIT_ID: unit_id,
                     },
                     options=_apply_external_room_temp_option(
-                        reconfigure_options,
+                        _carry_room_sensor_options(
+                            reconfigure_options, config_entry.options
+                        ),
                         config_entry.options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY),
                     ),
                     reason="reconfigure_successful",
@@ -681,7 +762,9 @@ class QvantumOptionsFlowHandler(OptionsFlow):
                     ),
                 }
             result = _apply_external_room_temp_option(
-                {**self.options, **normalized},
+                _apply_room_sensor_options(
+                    {**self.options, **normalized}, user_input
+                ),
                 user_input.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY),
             )
             await self._async_apply_telemetry_choice(user_input.get(CONF_TELEMETRY))
@@ -747,6 +830,10 @@ class QvantumOptionsFlowHandler(OptionsFlow):
                     vol.Optional(CONF_EXTERNAL_ROOM_TEMP_ENTITY): (
                         _external_room_temp_selector(self.hass)
                     ),
+                    vol.Optional(CONF_ROOM_SENSORS): _room_sensors_selector(
+                        self.hass
+                    ),
+                    vol.Optional(CONF_ROOM_SENSOR_OFFSETS): ObjectSelector(),
                     **_curve_term_schema(self._curve_coordinator()),
                 }
             )
@@ -770,13 +857,21 @@ class QvantumOptionsFlowHandler(OptionsFlow):
         # Prefill (not default) the entity picker so clearing it omits the key
         # from the submitted form and removes the option; a vol default would
         # resurrect the old value on every save.
+        suggested_room: dict[str, Any] = {}
         existing_room_temp_entity = _normalize_external_room_temp_entity(
             self.options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
         )
         if existing_room_temp_entity:
+            suggested_room[CONF_EXTERNAL_ROOM_TEMP_ENTITY] = existing_room_temp_entity
+        existing_room_sensors = self.options.get(CONF_ROOM_SENSORS)
+        if isinstance(existing_room_sensors, list) and existing_room_sensors:
+            suggested_room[CONF_ROOM_SENSORS] = existing_room_sensors
+        existing_room_offsets = self.options.get(CONF_ROOM_SENSOR_OFFSETS)
+        if isinstance(existing_room_offsets, dict) and existing_room_offsets:
+            suggested_room[CONF_ROOM_SENSOR_OFFSETS] = existing_room_offsets
+        if suggested_room:
             data_schema = self.add_suggested_values_to_schema(
-                data_schema,
-                {CONF_EXTERNAL_ROOM_TEMP_ENTITY: existing_room_temp_entity},
+                data_schema, suggested_room
             )
 
         return self.async_show_form(step_id="init", data_schema=data_schema)

@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "Retroalimentación COP",
           "curve_precharge_term": "Precarga",
           "curve_wind_term": "Término viento",
-          "curve_room_integral_term": "Integral del error de la habitación"
+          "curve_room_integral_term": "Integral del error de la habitación",
+          "room_sensors": "Sensores de habitación (manda la habitación más fría)",
+          "room_sensor_offsets": "Desplazamientos de sensores (K)"
         },
         "data_description": {
           "modbus_scan_interval": "Con qué frecuencia se consulta la bomba de calor por Modbus TCP. Valores más bajos dan precisión casi en tiempo real de caudal y volumen. El mínimo es 5 segundos. El valor predeterminado es 15 segundos.",
@@ -1011,7 +1013,9 @@
           "curve_cop_feedback_term": "Reduce la impulsión mientras el COP medido esté por debajo de su referencia aprendida",
           "curve_precharge_term": "Aumenta la impulsión ante una entrada de frío prevista",
           "curve_wind_term": "Aumenta la impulsión mientras una sensibilidad al viento identificada indique pérdida adicional",
-          "curve_room_integral_term": "Reduce la impulsión mientras el error de 24 h de la habitación supera su banda muerta; activo por defecto y solo puede bajar la curva."
+          "curve_room_integral_term": "Reduce la impulsión mientras el error de 24 h de la habitación supera su banda muerta; activo por defecto y solo puede bajar la curva.",
+          "room_sensors": "Uno o más sensores de temperatura interior. Si se define, se envía la habitación ajustada más fría a la bomba; déjelo vacío para usar la fuente única de arriba.",
+          "room_sensor_offsets": "Mapa de id de entidad de sensor a calibración en kelvin, ±3 en pasos de 0,5; positivo significa que el sensor lee demasiado caliente (valor usado = lectura − offset)."
         },
         "description": "Ajustes del modo de conexión actual. Usa reconfigurar para cambiar entre nube y Modbus.",
         "title": "Opciones"

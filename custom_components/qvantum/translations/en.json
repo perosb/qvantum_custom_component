@@ -999,7 +999,9 @@
           "curve_cop_feedback_term": "COP-feedback term",
           "curve_precharge_term": "Pre-charge term",
           "curve_wind_term": "Wind term",
-          "curve_room_integral_term": "Room-error integral"
+          "curve_room_integral_term": "Room-error integral",
+          "room_sensors": "Room sensors (coldest room rules)",
+          "room_sensor_offsets": "Room sensor offsets (K)"
         },
         "data_description": {
           "modbus_scan_interval": "How often to poll the heat pump over Modbus TCP. Minimum is 5 seconds. Default is 15 seconds.",
@@ -1011,7 +1013,9 @@
           "curve_cop_feedback_term": "Reduces the supply while the measured COP is below its learned reference",
           "curve_precharge_term": "Raises the supply ahead of a forecast cold snap",
           "curve_wind_term": "Raises the supply while an identified wind sensitivity reports extra loss",
-          "curve_room_integral_term": "Lowers the supply while the 24 h room error stays above its dead band; on by default, and it only ever lowers the curve."
+          "curve_room_integral_term": "Lowers the supply while the 24 h room error stays above its dead band; on by default, and it only ever lowers the curve.",
+          "room_sensors": "One or more indoor temperature sensors. When set, the coldest adjusted room is fed to the heat pump; leave empty to use the single source above.",
+          "room_sensor_offsets": "Map of sensor entity id to calibration in kelvin, ±3 in 0.5 steps; positive means the sensor reads too warm (used value = reading − offset)."
         },
         "description": "Settings for the current connection mode. Use reconfigure to switch between cloud and Modbus.",
         "title": "Options"

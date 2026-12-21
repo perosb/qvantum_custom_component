@@ -601,6 +601,9 @@ async def test_external_room_feed_state(hass):
         # False unless the configured source is one of our own entities, which
         # the feed refuses: writing the register back into itself would hold it.
         "self_reference": False,
+        "room_sensors": [],
+        "room_sensor_offsets": {},
+        "house_room": None,
     }
     json.dumps(result)
 
