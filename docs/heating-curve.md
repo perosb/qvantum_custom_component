@@ -1313,9 +1313,9 @@ schema change: this is local regulation state.
 The opt-in `internal_gain` term lowers the supply in the hours the house
 reliably gains internal heat (cooking, TV, people). It is a **diurnal profile**
 learned from the installation's own recorder statistics — the last **30 days**
-of hourly `room_temp_external` (or the selected indoor series), `heatingpower`
-and outdoor series — plus the archive GHI, sliced in the daily calibration like
-the solar model:
+of hourly `room_temp_external` (or the selected indoor series) and
+`heatingpower` — plus the archive GHI, sliced in the daily calibration like the
+solar model:
 
 - **Qualifying hours:** the pump is heating (`heatingpower >= 50 W`) and the
   archived GHI is at or below 20 W/m²; sunlit hours belong to the solar term
