@@ -6,6 +6,7 @@ link added to the GitHub release body.
 
 | Version | Released | Highlights |
 | --- | --- | --- |
+| [2026.12.8](2026.12.8.md) | 2026-12-21 | Reusable heat-pump communication library |
 | [2026.12.7](2026.12.7.md) | 2026-12-16 | More accurate compressor cycling statistics |
 | [2026.12.6](2026.12.6.md) | 2026-12-13 | More trustworthy heating efficiency readings |
 | [2026.12.4](2026.12.4.md) | 2026-12-09 | More cautious solar calibration |
