@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Překalibrovat",
-      "description": "Spustit denní kalibraci nyní místo čekání na další pokus. Určí solární zisk a větrný sloupec z historie; do čerpadla nic nezapisuje."
+      "description": "Spustit denní kalibraci nyní místo čekání na další pokus. Určí solární zisk a větrný sloupec z historie; do čerpadla nic nezapisuje, a obnoví profil interních zisků."
     }
   },
   "issues": {

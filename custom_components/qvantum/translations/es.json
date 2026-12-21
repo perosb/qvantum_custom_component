@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Recalibrar",
-      "description": "Volver a ejecutar la calibración diaria ahora en lugar de esperar al siguiente intento. Identifica la ganancia solar y la columna de viento desde el historial; no escribe nada en la bomba."
+      "description": "Volver a ejecutar la calibración diaria ahora en lugar de esperar al siguiente intento. Identifica la ganancia solar y la columna de viento desde el historial; no escribe nada en la bomba, y actualiza el perfil de ganancias internas."
     }
   },
   "issues": {

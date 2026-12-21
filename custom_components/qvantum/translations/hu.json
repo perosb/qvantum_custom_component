@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Újrakalibrálás",
-      "description": "A napi kalibráció újbóli futtatása most, a következő napi kísérlet helyett. A napnyereséget és a széloszlopot az előzményekből azonosítja; a hőszivattyúba nem ír."
+      "description": "A napi kalibráció újbóli futtatása most, a következő napi kísérlet helyett. A napnyereséget és a széloszlopot az előzményekből azonosítja; a hőszivattyúba nem ír, és frissíti a belső hőnyereség profilt."
     }
   },
   "issues": {

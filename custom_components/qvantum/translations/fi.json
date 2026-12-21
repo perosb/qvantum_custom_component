@@ -1109,7 +1109,7 @@
     },
     "recalibrate": {
       "name": "Kalibroi uudelleen",
-      "description": "Aja päiväkalibrointi nyt uudelleen sen sijaan, että odottaisit seuraavaa päivittäistä yritystä. Tunnistaa aurinkotuoton ja tuulisarakkeen historiasta; ei kirjoita mitään lämpöpumppuun."
+      "description": "Aja päiväkalibrointi nyt uudelleen sen sijaan, että odottaisit seuraavaa päivittäistä yritystä. Tunnistaa aurinkotuoton ja tuulisarakkeen historiasta; ei kirjoita mitään lämpöpumppuun, ja päivittää sisäisten lämpökuormien profiilin."
     }
   },
   "issues": {
