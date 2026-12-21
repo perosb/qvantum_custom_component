@@ -464,6 +464,10 @@ class CurveSnapshot:
     #: is indistinguishable from one that moved it a kelvin.
     indoor_cap_floor_c: float | None = None
     indoor_cap_ceiling_c: float | None = None
+    #: Why the last active cycle wrote nothing, or ``None`` when a write was
+    #: made (or the module is not controlling). Unlike ``blocker`` — the
+    #: readiness gate — this answers "why did the table not move this cycle?".
+    write_blocked_by: str | None = None
 
 
 def freeze_baseline(settings: Mapping[str, Any]) -> dict[str, float] | None:
@@ -1215,6 +1219,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: Knots of the last active write cycle, for the diagnostics dump: it
         #: explains why a knot the dump shows can be older than the computed one.
         self._write_scope: tuple[str, ...] = ()
+        #: Why the last cycle wrote nothing; per-cycle diagnostics, in memory
+        #: only (same class as ``_write_scope``).
+        self._write_blocked_by: str | None = None
         self._mode = "shadow"
         self._revert_pending = False
         self._control_lock = asyncio.Lock()
@@ -2385,16 +2392,19 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
     async def _async_apply_active(self, result: Any) -> None:
         """Write changed points while active; a failure reverts to Auto."""
         if not self.writable:
+            self._write_blocked_by = "not_writable"
             await self._async_revert(
                 "writes are disabled for this transport", code="writes_disabled"
             )
             return
         device_id = getattr(self._main, "device_id", None)
         if not device_id:
+            self._write_blocked_by = "no_device_id"
             await self._async_revert("no pump device id", code="no_device_id")
             return
         values = self._main_values()
         if values.get("curve_type_heating") != HeatingCurveType.USER_DEFINED:
+            self._write_blocked_by = "pump_left_user_defined"
             # Someone moved the pump off User defined; stop claiming control.
             # It may be the app or the cloud profile, so notify instead of
             # disappearing quietly: the trims are dropped here.
@@ -2419,6 +2429,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         if not points_within_limits(
             dict(result.points), min_supply_c=low, max_supply_c=high
         ):
+            self._write_blocked_by = "table_invalid"
             await self._async_revert(
                 "computed table violates the pump's supply limits or shape",
                 code="table_invalid",
@@ -2426,7 +2437,17 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return
 
         client = self._main.client
-        for key, value in self._plan_point_writes(result, values, low, high):
+        writes = self._plan_point_writes(result, values, low, high)
+        if not writes:
+            # An empty plan has two causes and they need different answers: a
+            # forecast with no reachable knot (the pump keeps older values) or
+            # reachable knots that all sit inside the write dead band.
+            self._write_blocked_by = (
+                "dead_band" if self._write_scope else "outside_reach"
+            )
+            return
+        self._write_blocked_by = None
+        for key, value in writes:
             response = await self._async_write_or_revert(
                 client.set_heating_curve_point(device_id, key, value),
                 label=f"{key}={value}",
@@ -4460,8 +4481,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         async with self._control_lock:
             if self._revert_pending:
                 await self._async_retry_revert()
-            if self.active and result is not None:
-                await self._async_apply_active(result)
+            if self.active:
+                if result is None:
+                    self._write_blocked_by = "no_baseline"
+                else:
+                    await self._async_apply_active(result)
+            else:
+                self._write_blocked_by = None
             # Serialized with deactivation: a revert clears the trims, and an
             # update awaited outside this lock could resurrect them.
             if result is not None:
@@ -4604,6 +4630,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             indoor_cap_ceiling_c=(
                 None if result is None else result.cap_ceiling_c
             ),
+            write_blocked_by=self._write_blocked_by,
             pump_room_c=pump_room.value_c,
             pump_room_source=pump_room.source,
             model=self._model,

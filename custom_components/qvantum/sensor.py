@@ -1365,6 +1365,10 @@ class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
             "shadow": snapshot.pump_auto,
             "ready": snapshot.ready,
             "blocker": snapshot.blocker,
+            # Why the last active cycle wrote nothing (or None when a write was
+            # made). The readiness `blocker` above is a different question: this
+            # one is the write decision.
+            "write_blocked_by": snapshot.write_blocked_by,
             "median_abs_c": snapshot.median_abs_c,
             # Signed beside the absolute: a constant offset and noise around
             # zero share a median_abs and need opposite answers.

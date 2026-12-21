@@ -246,6 +246,7 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._room_gain_factor_since_ts = None
     coordinator._room_gain_fitted_source = None
     coordinator._clamped_state = False
+    coordinator._write_blocked_by = None
     coordinator._forecast = None
     coordinator._forecast_ok = False
     coordinator._forecast_ts = None
@@ -5150,6 +5151,20 @@ async def test_apply_active_keeps_a_knot_inside_the_dead_band() -> None:
     # 0.6 K from 42 rounds to 43, but the dead band keeps 42: plain rounding
     # flipped a knot sitting on its boundary on every cycle.
     assert client.set_heating_curve_point.await_args_list == []
+    assert coordinator._write_blocked_by == "dead_band"
+
+
+async def test_apply_active_reports_outside_reach_when_no_knot_is_reachable() -> None:
+    coordinator, client = make_writable_coordinator(
+        points=BASELINE, settings={"curve_type_heating": 1, **BASELINE}
+    )
+    coordinator._mode = "active"
+    coordinator._main.data["values"].pop("bt1")
+
+    await coordinator._async_apply_active(make_result())
+
+    assert client.set_heating_curve_point.await_args_list == []
+    assert coordinator._write_blocked_by == "outside_reach"
 
 
 async def test_apply_active_writes_a_knot_past_the_dead_band() -> None:
@@ -5318,6 +5333,7 @@ async def test_apply_active_without_user_defined_goes_shadow() -> None:
 
     assert not coordinator.active
     assert client.set_heating_curve_point.await_args_list == []
+    assert coordinator._write_blocked_by == "pump_left_user_defined"
 
 
 async def test_apply_active_demotion_records_last_active() -> None:
@@ -5366,6 +5382,7 @@ async def test_apply_active_reverts_on_invalid_points() -> None:
 
     assert not coordinator.active
     assert client.set_heating_curve_point.await_args_list == []
+    assert coordinator._write_blocked_by == "table_invalid"
 
 
 async def test_apply_active_reverts_when_a_write_is_not_applied() -> None:
@@ -5403,6 +5420,7 @@ async def test_apply_active_reverts_when_writes_are_disabled() -> None:
     # The Auto hand-back could not be written either, so it stays owed.
     assert coordinator._revert_pending is True
     assert client.set_heating_curve_point.await_args_list == []
+    assert coordinator._write_blocked_by == "not_writable"
 
 
 async def test_apply_active_reverts_without_a_device_id() -> None:
@@ -5417,6 +5435,40 @@ async def test_apply_active_reverts_without_a_device_id() -> None:
     assert coordinator._counters["revert_reasons"]["no_device_id"] == 1
     assert coordinator._revert_pending is True
     assert client.set_heating_curve_point.await_args_list == []
+    assert coordinator._write_blocked_by == "no_device_id"
+
+
+async def test_snapshot_exposes_write_blocked_by() -> None:
+    """The snapshot carries the write decision beside the readiness blocker."""
+    coordinator, _client = make_writable_coordinator(
+        points=BASELINE, settings={"curve_type_heating": 1, **BASELINE}
+    )
+    coordinator._mode = "active"
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(
+        return_value=make_forecast(temperature=10.0)
+    )
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+
+    with patch.object(cc, "compute_curve", return_value=make_result(BASELINE)):
+        snapshot = await coordinator._async_compute_snapshot()
+
+    assert snapshot.write_blocked_by == "dead_band"
+
+
+async def test_snapshot_reports_no_baseline_when_active_without_one() -> None:
+    coordinator, _client = make_writable_coordinator(
+        points=BASELINE, settings={"curve_type_heating": 1, **BASELINE}
+    )
+    coordinator._mode = "active"
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+
+    # No computed curve this cycle (the baseline refused the computation).
+    with patch.object(cc, "compute_curve", return_value=None):
+        snapshot = await coordinator._async_compute_snapshot()
+
+    assert snapshot.write_blocked_by == "no_baseline"
 
 
 async def test_activation_reverts_when_the_readback_cannot_be_verified() -> None:

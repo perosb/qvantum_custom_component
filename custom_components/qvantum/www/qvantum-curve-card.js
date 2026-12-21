@@ -92,6 +92,16 @@ const STRINGS = {
     notReady: "Not ready",
     noData: "No data",
     blocker: "blocker",
+    writeBlocked: "No write",
+    writeBlockedReason: {
+      not_writable: "writes disabled",
+      no_device_id: "no device",
+      pump_left_user_defined: "pump left User defined",
+      table_invalid: "table outside limits",
+      dead_band: "within write band",
+      outside_reach: "outside reach",
+      no_baseline: "no baseline",
+    },
     pumpUser: "Pump: User defined",
     pumpAuto: "Pump: Auto",
     userCurveNote:
@@ -136,6 +146,16 @@ const STRINGS = {
     notReady: "Inte redo",
     noData: "Ingen data",
     blocker: "blockerare",
+    writeBlocked: "Ingen skrivning",
+    writeBlockedReason: {
+      not_writable: "skrivning avstängd",
+      no_device_id: "enhet saknas",
+      pump_left_user_defined: "pumpen lämnade egen tabell",
+      table_invalid: "tabell utanför gränser",
+      dead_band: "inom skrivband",
+      outside_reach: "utanför räckvidd",
+      no_baseline: "ingen baslinje",
+    },
     pumpUser: "Pump: egen tabell",
     pumpAuto: "Pump: Auto",
     userCurveNote:
@@ -623,6 +643,7 @@ class QvantumCurveCard extends HTMLElement {
       ready: attr(dev, "ready") === true,
       shadow: attr(dev, "shadow") === true,
       blocker: attr(dev, "blocker"),
+      writeBlockedBy: attr(dev, "write_blocked_by"),
       baselineAuto: attr(dev, "baseline_auto") === true,
       learnedHours: num(attr(dev, "baseline_learned_hours")),
       learnedMin: num(attr(dev, "baseline_outdoor_min_c")),
@@ -943,6 +964,14 @@ class QvantumCurveCard extends HTMLElement {
         `<span class="chip ${
           model.active ? "ok" : model.shadow ? "" : "warn"
         }">${esc(model.shadow ? t.pumpAuto : t.pumpUser)}</span>`,
+      );
+    }
+    if (model.active && model.writeBlockedBy) {
+      const reason =
+        (t.writeBlockedReason || {})[model.writeBlockedBy] ||
+        model.writeBlockedBy;
+      chips.push(
+        `<span class="chip warn">${esc(t.writeBlocked)}: ${esc(reason)}</span>`,
       );
     }
     if (model.known.adjustment && model.adjustment.clamped)

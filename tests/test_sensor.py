@@ -1245,6 +1245,7 @@ class TestQvantumCurveSensors:
         assert entity.extra_state_attributes["shadow"] is True
         assert entity.extra_state_attributes["ready"] is True
         assert entity.extra_state_attributes["blocker"] is None
+        assert entity.extra_state_attributes["write_blocked_by"] is None
         assert entity.extra_state_attributes["window_hours"] == 84.0
         assert entity.extra_state_attributes["p95_abs_c"] == 0.7
         assert entity.extra_state_attributes["median_c"] == -0.18
