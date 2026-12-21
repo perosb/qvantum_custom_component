@@ -33,7 +33,11 @@ ROOM_SENSOR_OFFSET_STEP_K = 0.5
 #: only — a falling room is a real signal the curve must see.
 HOUSE_ROOM_TRANSIENT_RISE_K = 0.6
 HOUSE_ROOM_TRANSIENT_WINDOW_S = 1800.0
-HOUSE_ROOM_HISTORY_MAX_SAMPLES = 64
+#: Safety cap only — the cutoff pruning in ``observe`` bounds the deque on every
+#: tick. It must still cover the full window at the fastest legal feed tick
+#: (5 s Modbus poll: 1800 / 5 = 360 samples), or the documented 30-minute
+#: window silently shrinks to cap x interval on fast-poll installs.
+HOUSE_ROOM_HISTORY_MAX_SAMPLES = 512
 
 
 @dataclass(frozen=True)
