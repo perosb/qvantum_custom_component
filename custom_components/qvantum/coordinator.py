@@ -1282,11 +1282,17 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         before the consolidation.
         """
         options = self._config_entry.options
-        raw = options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
-        items = raw if isinstance(raw, list) else [raw]
-        if not any(isinstance(item, str) and item.strip() for item in items):
-            legacy = options.get(CONF_ROOM_SENSORS)
-            items = legacy if isinstance(legacy, list) else []
+        # The retired room_sensors list exists only in pre-consolidation
+        # options, where it took precedence over the single source; keep that
+        # order so an upgrade never silently switches the feed.
+        legacy = options.get(CONF_ROOM_SENSORS)
+        if isinstance(legacy, list) and any(
+            isinstance(item, str) and item.strip() for item in legacy
+        ):
+            items = legacy
+        else:
+            raw = options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
+            items = raw if isinstance(raw, list) else [raw]
         seen: list[str] = []
         for item in items:
             if isinstance(item, str):

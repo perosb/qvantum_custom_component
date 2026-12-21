@@ -164,10 +164,13 @@ def _room_sensor_list(value: Any) -> list[str]:
 
 def _selected_room_sensors(options: dict[str, Any]) -> list[str]:
     """The configured sensors from either the current or the legacy option."""
-    sensors = _room_sensor_list(options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY))
-    if not sensors:
-        sensors = _room_sensor_list(options.get(CONF_ROOM_SENSORS))
-    return sensors
+    # The retired list survives only in pre-consolidation options, where it
+    # took precedence over the single source — keep that order so a save or
+    # reconfigure never drops the multi-room selection.
+    legacy = _room_sensor_list(options.get(CONF_ROOM_SENSORS))
+    if legacy:
+        return legacy
+    return _room_sensor_list(options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY))
 
 
 def _apply_room_sensor_options(

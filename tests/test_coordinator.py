@@ -6183,6 +6183,18 @@ class TestExternalRoomTempFeed:
         coordinator.client.write_metric = AsyncMock(return_value={"status": "APPLIED"})
         return coordinator
 
+    def test_legacy_room_sensors_keep_precedence_over_the_single_field(self):
+        coordinator = self._make_coordinator(
+            options={
+                CONF_EXTERNAL_ROOM_TEMP_ENTITY: "sensor.single",
+                CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"],
+            }
+        )
+        assert coordinator.external_room_temp_entities == [
+            "sensor.a",
+            "sensor.b",
+        ]
+
     @pytest.mark.asyncio
     async def test_single_sensor_implausible_reading_is_not_fed(self):
         coordinator = self._make_coordinator(
