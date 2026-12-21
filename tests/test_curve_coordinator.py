@@ -247,6 +247,8 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._room_gain_fitted_source = None
     coordinator._clamped_state = False
     coordinator._write_blocked_by = None
+    coordinator._write_forced_keys = frozenset()
+    coordinator._write_journal = deque(maxlen=cc.WRITE_JOURNAL_MAX_ENTRIES)
     coordinator._comfort_target = None
     coordinator._comfort_target_since_ts = None
     coordinator._forecast = None
@@ -5197,6 +5199,7 @@ async def test_apply_active_keeps_a_knot_inside_the_dead_band() -> None:
     # flipped a knot sitting on its boundary on every cycle.
     assert client.set_heating_curve_point.await_args_list == []
     assert coordinator._write_blocked_by == "dead_band"
+    assert list(coordinator._write_journal) == []
 
 
 async def test_apply_active_reports_outside_reach_when_no_knot_is_reachable() -> None:
@@ -5220,11 +5223,31 @@ async def test_apply_active_writes_a_knot_past_the_dead_band() -> None:
     coordinator._mode = "active"
 
     with patch.object(cc.asyncio, "sleep", AsyncMock()):
-        await coordinator._async_apply_active(make_result(target))
+        await coordinator._async_apply_active(
+            replace(make_result({**BASELINE, "curve_0": 43.0}), adjustment_c=1.2)
+        )
 
     written = [call.args[1] for call in client.set_heating_curve_point.call_args_list]
     assert written == ["curve_0"]
     assert client.set_heating_curve_point.await_args_list[0].args[2] == 43
+    journal = list(coordinator._write_journal)
+    assert len(journal) == 1
+    assert journal[0]["knot"] == "curve_0"
+    assert journal[0]["from_c"] == 42
+    assert journal[0]["to_c"] == 43
+    assert journal[0]["delta_c"] == pytest.approx(1.0)
+    assert journal[0]["driver"] == "adjustment"
+    assert journal[0]["terms"]["adjustment_c"] == pytest.approx(1.2)
+
+    # A dominant trim labels the entry `trim` and carries that knot's trim.
+    coordinator._main.data["values"].update(BASELINE)
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        await coordinator._async_apply_active(
+            replace(make_result({**BASELINE, "curve_0": 43.0}), trims={"curve_0": 1.5})
+        )
+    journal = list(coordinator._write_journal)
+    assert journal[-1]["driver"] == "trim"
+    assert journal[-1]["terms"]["trim_c"] == pytest.approx(1.5)
 
 
 async def test_apply_active_lowers_a_stale_warm_knot_to_its_ideal() -> None:
@@ -5245,6 +5268,7 @@ async def test_apply_active_lowers_a_stale_warm_knot_to_its_ideal() -> None:
     written = [call.args[1] for call in client.set_heating_curve_point.call_args_list]
     assert written == ["curve_30"]
     assert client.set_heating_curve_point.await_args_list[0].args[2] == 20
+    assert coordinator._write_journal[-1]["driver"] == "shape"
 
 
 async def test_apply_active_forces_a_stale_warm_knot_down_instead_of_raising_colder_knots() -> None:
@@ -5446,6 +5470,7 @@ async def test_apply_active_reverts_when_a_write_is_not_applied() -> None:
 
     assert not coordinator.active
     assert coordinator._counters["revert_reasons"]["write_not_applied"] == 1
+    assert list(coordinator._write_journal) == []
     assert client.set_curve_type_heating.await_args_list[-1].args == (
         "test_device_123",
         0,
@@ -5483,6 +5508,36 @@ async def test_apply_active_reverts_without_a_device_id() -> None:
     assert coordinator._write_blocked_by == "no_device_id"
 
 
+async def test_write_journal_round_trips_and_prunes_malformed_state() -> None:
+    now = time.time()
+    store = FakeStore(
+        {
+            "baseline": BASELINE,
+            "write_journal": [
+                {
+                    "ts": now - 3600,
+                    "knot": "curve_0",
+                    "from_c": 42,
+                    "to_c": 43,
+                    "driver": "trim",
+                    "terms": {"adjustment_c": 1.25},
+                },
+                {"ts": now, "knot": "not_a_knot", "to_c": 43, "driver": "trim"},
+                {"ts": now - 30 * 86400, "knot": "curve_0", "to_c": 43, "driver": "trim"},
+            ],
+        }
+    )
+    coordinator = make_coordinator(store=store)
+
+    await coordinator.async_restore()
+
+    journal = list(coordinator._write_journal)
+    assert len(journal) == 1
+    assert journal[0]["knot"] == "curve_0"
+    assert journal[0]["to_c"] == 43
+    assert coordinator._state_payload()["write_journal"][0]["knot"] == "curve_0"
+
+
 async def test_snapshot_exposes_write_blocked_by() -> None:
     """The snapshot carries the write decision beside the readiness blocker."""
     coordinator, _client = make_writable_coordinator(
@@ -5514,6 +5569,25 @@ async def test_snapshot_reports_no_baseline_when_active_without_one() -> None:
         snapshot = await coordinator._async_compute_snapshot()
 
     assert snapshot.write_blocked_by == "no_baseline"
+
+
+async def test_activation_journal_reads_the_held_value_before_the_write() -> None:
+    """A failed live read aliases the shared mapping; from_c must not become to_c."""
+    coordinator, client = make_writable_coordinator(
+        points=BASELINE,
+        settings={"curve_type_heating": 0, **BASELINE, "curve_0": 40.0},
+    )
+    payload = client.get_settings.return_value
+    client.get_settings.side_effect = [RuntimeError("live read down"), payload]
+
+    with patch.object(cc.asyncio, "sleep", AsyncMock()):
+        await coordinator._async_activate()
+
+    entries = {entry["knot"]: entry for entry in coordinator._write_journal}
+    assert entries["curve_0"]["driver"] == "activation"
+    assert entries["curve_0"]["from_c"] == 40
+    assert entries["curve_0"]["to_c"] == 42
+    assert entries["curve_0"]["delta_c"] == pytest.approx(2.0)
 
 
 async def test_activation_reverts_when_the_readback_cannot_be_verified() -> None:

@@ -1100,6 +1100,7 @@ class TestQvantumCurveSensors:
             "near_floor_points": [],
             "clamped_floor_points": [],
             "clamped_ceiling_points": [],
+            "write_journal": [],
         }
 
         empty = QvantumCurveAdjustmentSensor(
@@ -1235,6 +1236,38 @@ class TestQvantumCurveSensors:
         for sensor_cls, key in cases:
             entity = sensor_cls(coordinator, key, mock_device)
             assert entity.suggested_object_id == key
+
+    def test_adjustment_sensor_exposes_the_write_journal(self, mock_device):
+        coordinator = _curve_coordinator(
+            _curve_snapshot(
+                write_journal=(
+                    {
+                        "ts": 1_770_000_000.0,
+                        "knot": "curve_0",
+                        "from_c": 42,
+                        "to_c": 43,
+                        "delta_c": 1.0,
+                        "driver": "adjustment",
+                        "terms": {"adjustment_c": 1.0},
+                    },
+                )
+            )
+        )
+        entity = QvantumCurveAdjustmentSensor(
+            coordinator, "adaptive_curve_adjustment", mock_device
+        )
+
+        assert entity.extra_state_attributes["write_journal"] == [
+            {
+                "ts": 1_770_000_000.0,
+                "knot": "curve_0",
+                "from_c": 42,
+                "to_c": 43,
+                "delta_c": 1.0,
+                "driver": "adjustment",
+                "terms": {"adjustment_c": 1.0},
+            }
+        ]
 
     def test_deviation_sensor_shadow_attributes(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot())

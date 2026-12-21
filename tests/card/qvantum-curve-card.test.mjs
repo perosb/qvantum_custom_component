@@ -21,7 +21,7 @@ const source = readFileSync(
   path.join(here, "../../custom_components/qvantum/www/qvantum-curve-card.js"),
   "utf8",
 );
-const { niceTicks, trimInForce, writeBlockedChip } = await import(
+const { niceTicks, trimInForce, writeBlockedChip, lastWriteLine } = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
 
@@ -89,4 +89,30 @@ test("niceTicks stays inside the domain and degenerates safely", () => {
   const ticks = niceTicks(0, 10, 6);
   assert.ok(ticks.length >= 2);
   assert.ok(ticks.every((value) => value >= 0 && value <= 10 + 1e-9));
+});
+
+
+test("the last write line names knot, move and driver", () => {
+  const t = { lastWrite: "Last write" };
+  assert.equal(lastWriteLine({ writeJournal: [] }, t), null);
+  assert.equal(
+    lastWriteLine(
+      {
+        writeJournal: [
+          { knot: "curve_10", from_c: 36, to_c: 37, driver: "adjustment" },
+          { knot: "curve_0", from_c: 42, to_c: 43, driver: "trim" },
+        ],
+      },
+      t,
+    ),
+    "Last write: curve_0 42→43 (trim)",
+  );
+  // An unreadable knot has no from value.
+  assert.equal(
+    lastWriteLine(
+      { writeJournal: [{ knot: "curve_0", from_c: null, to_c: 43, driver: "shape" }] },
+      t,
+    ),
+    "Last write: curve_0 –→43 (shape)",
+  );
 });

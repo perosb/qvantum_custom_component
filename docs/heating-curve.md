@@ -1197,6 +1197,19 @@ would be written. A veto that reverts the curve (`not_writable`, `no_device_id`,
 the module in shadow, so the card's chip is not gated on `active`; the next
 shadow cycle clears it.
 
+**Every applied write is journaled** (`write_journal`): the last 30 entries
+inside 7 days, persisted with the curve state and exposed on the adjustment
+sensor (newest last) and in diagnostics. Each entry carries the moment, the
+knot, the pump's held value before and the written value after (integer
+degrees), the delta, the driver — `trim` or `adjustment` for the dominant term,
+`shape` for a forced/projection repair, `activation` for the initial table —
+and the term breakdown at that cycle (rounded to 1 mK). The cap and the age
+window are load-bearing: an unbounded log would grow in `.storage` forever and
+push the entity's attributes toward Home Assistant's 16 KB state limit. The
+journal never reaches the summary export: its counters rule is "counts, never
+a log of when". The card's footer shows the newest entry; a write the transport
+refused or reverted is not journaled (the revert counters own that).
+
 ### Optional terms
 
 Control-loop terms beyond the three forecast terms only act while the curve is

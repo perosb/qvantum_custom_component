@@ -1084,6 +1084,13 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # or the module is not controlling): an empty write plan has two
         # causes and a dump has to tell them apart.
         "write_blocked_by": getattr(snapshot, "write_blocked_by", None),
+        # The bounded write journal: which knot moved, when, from what to what
+        # and which driver did it.
+        "write_journal": [
+            dict(entry)
+            for entry in (getattr(snapshot, "write_journal", None) or ())
+            if isinstance(entry, dict)
+        ],
         # Which optional terms are on. A term that did nothing is either off,
         # switched on but gated by its own evidence, or on and contributing
         # nothing — three answers a report cannot separate from the figures.
