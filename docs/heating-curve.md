@@ -365,9 +365,8 @@ refused per sensor (same loop as above), and ties break on the entity id so the
 written value does not flap. Because the feed writes the coldest room into
 holding 14, the pump's own room term, the curve's cap, trims, room error, room
 integral and `room_temp_external` statistics all follow it without a second
-path. The options saved before the consolidation — a single string in
-`external_room_temp_entity`, or the retired `room_sensors` list — are read as a
-list and folded into the one field on the next save. The diagnostics'
+path. A previously stored single string in `external_room_temp_entity` is read as a
+one-item list and folded into the list on the next save. The diagnostics'
 `external_room_feed` block carries `room_sensors` (the configured list),
 `room_sensor_offsets` and the last `house_room` selection (raw, offset and
 adjusted value per sensor).

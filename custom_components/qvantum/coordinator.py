@@ -49,7 +49,6 @@ from .const import (
     CONF_MODBUS_SCAN_INTERVAL,
     CONF_MODBUS_TCP,
     CONF_ROOM_SENSOR_OFFSETS,
-    CONF_ROOM_SENSORS,
     CONF_TRANSPORT,
     DEFAULT_DISABLED_HTTP_METRICS,
     DEFAULT_DISABLED_MODBUS_METRICS,
@@ -1277,22 +1276,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         """Configured room sensors, in order, cleaned.
 
         The one multi-select option ``external_room_temp_entity`` may hold a
-        single entity id (the original shape) or a list; the retired
-        ``room_sensors`` list is still read as a fallback for options saved
-        before the consolidation.
+        single entity id (the original released shape) or a list.
         """
-        options = self._config_entry.options
-        # The retired room_sensors list exists only in pre-consolidation
-        # options, where it took precedence over the single source; keep that
-        # order so an upgrade never silently switches the feed.
-        legacy = options.get(CONF_ROOM_SENSORS)
-        if isinstance(legacy, list) and any(
-            isinstance(item, str) and item.strip() for item in legacy
-        ):
-            items = legacy
-        else:
-            raw = options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
-            items = raw if isinstance(raw, list) else [raw]
+        raw = self._config_entry.options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY)
+        items = raw if isinstance(raw, list) else [raw]
         seen: list[str] = []
         for item in items:
             if isinstance(item, str):
@@ -1306,11 +1293,6 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         """The first configured room sensor, or None when the feed is disabled."""
         entities = self.external_room_temp_entities
         return entities[0] if entities else None
-
-    @property
-    def room_sensor_entities(self) -> list[str]:
-        """Alias kept for the diagnostics/legacy readers."""
-        return self.external_room_temp_entities
 
     @property
     def room_sensor_offsets(self) -> dict[str, float]:

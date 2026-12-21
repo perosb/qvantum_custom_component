@@ -23,7 +23,6 @@ from custom_components.qvantum.const import (
     CONF_MODBUS_SCAN_INTERVAL,
     CONF_MODBUS_TCP,
     CONF_ROOM_SENSOR_OFFSETS,
-    CONF_ROOM_SENSORS,
     DEFAULT_ENABLED_HTTP_METRICS,
     DEFAULT_MODBUS_SCAN_INTERVAL,
     DHW_CAP_HYSTERESIS_C,
@@ -6183,18 +6182,6 @@ class TestExternalRoomTempFeed:
         coordinator.client.write_metric = AsyncMock(return_value={"status": "APPLIED"})
         return coordinator
 
-    def test_legacy_room_sensors_keep_precedence_over_the_single_field(self):
-        coordinator = self._make_coordinator(
-            options={
-                CONF_EXTERNAL_ROOM_TEMP_ENTITY: "sensor.single",
-                CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"],
-            }
-        )
-        assert coordinator.external_room_temp_entities == [
-            "sensor.a",
-            "sensor.b",
-        ]
-
     @pytest.mark.asyncio
     async def test_single_sensor_implausible_reading_is_not_fed(self):
         coordinator = self._make_coordinator(
@@ -6264,7 +6251,7 @@ class TestExternalRoomTempFeed:
     async def test_multi_room_feed_writes_the_coldest_adjusted_room(self):
         coordinator = self._make_coordinator(
             options={
-                CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"],
+                CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.a", "sensor.b"],
                 CONF_ROOM_SENSOR_OFFSETS: {"sensor.b": 0.5},
             }
         )
@@ -6286,7 +6273,7 @@ class TestExternalRoomTempFeed:
     @pytest.mark.asyncio
     async def test_multi_room_skips_an_implausible_sensor(self):
         coordinator = self._make_coordinator(
-            options={CONF_ROOM_SENSORS: ["sensor.a", "sensor.b"]}
+            options={CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.a", "sensor.b"]}
         )
         coordinator.hass.states.get.side_effect = lambda entity_id: MagicMock(
             state={"sensor.a": "-30", "sensor.b": "20.5"}[entity_id]
@@ -6303,7 +6290,7 @@ class TestExternalRoomTempFeed:
     @pytest.mark.asyncio
     async def test_multi_room_skips_a_sensor_this_integration_owns(self):
         coordinator = self._make_coordinator(
-            options={CONF_ROOM_SENSORS: ["sensor.qvantum_own", "sensor.b"]}
+            options={CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.qvantum_own", "sensor.b"]}
         )
         own_entry = MagicMock()
         own_entry.platform = DOMAIN
@@ -6326,7 +6313,7 @@ class TestExternalRoomTempFeed:
     @pytest.mark.asyncio
     async def test_multi_room_writes_nothing_when_no_sensor_is_usable(self):
         coordinator = self._make_coordinator(
-            options={CONF_ROOM_SENSORS: ["sensor.a"]}
+            options={CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.a"]}
         )
         coordinator.hass.states.get.return_value = MagicMock(state="unavailable")
 
@@ -6339,7 +6326,7 @@ class TestExternalRoomTempFeed:
         assert self._make_coordinator().external_room_feed_interval is None
         assert (
             self._make_coordinator(
-                options={CONF_ROOM_SENSORS: ["sensor.a"]}
+                options={CONF_EXTERNAL_ROOM_TEMP_ENTITY: ["sensor.a"]}
             ).external_room_feed_interval
             is not None
         )

@@ -45,7 +45,6 @@ from .const import (
     CONF_MODBUS_UNIT_ID,
     CONF_MODBUS_WRITE,
     CONF_ROOM_SENSOR_OFFSETS,
-    CONF_ROOM_SENSORS,
     CONF_TELEMETRY,
     CONFIG_VERSION,
     DEFAULT_MODBUS_HOST,
@@ -163,13 +162,7 @@ def _room_sensor_list(value: Any) -> list[str]:
 
 
 def _selected_room_sensors(options: dict[str, Any]) -> list[str]:
-    """The configured sensors from either the current or the legacy option."""
-    # The retired list survives only in pre-consolidation options, where it
-    # took precedence over the single source — keep that order so a save or
-    # reconfigure never drops the multi-room selection.
-    legacy = _room_sensor_list(options.get(CONF_ROOM_SENSORS))
-    if legacy:
-        return legacy
+    """The configured sensors from the one room-sensor option."""
     return _room_sensor_list(options.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY))
 
 
@@ -179,15 +172,13 @@ def _apply_room_sensor_options(
     """Set or drop the room-sensor option from one submitted form.
 
     One multi-select field, stored as a list under
-    ``external_room_temp_entity``; a legacy single string or the retired
-    ``room_sensors`` key is read as a list and folded into it on save. Offsets
-    are kept only for sensors still selected, clamped to ±3 K and snapped to
-    the 0.5 K step, and dropped when zero. An empty selection removes the keys,
-    which disables the feed.
+    ``external_room_temp_entity``; an older single string is read as a list and
+    folded into the list on save. Offsets are kept only for sensors still
+    selected, clamped to ±3 K and snapped to the 0.5 K step, and dropped when
+    zero. An empty selection removes the keys, which disables the feed.
     """
     result = dict(options)
     sensors = _room_sensor_list(user_input.get(CONF_EXTERNAL_ROOM_TEMP_ENTITY))
-    result.pop(CONF_ROOM_SENSORS, None)
     raw_offsets = user_input.get(CONF_ROOM_SENSOR_OFFSETS)
     offsets: dict[str, float] = {}
     if isinstance(raw_offsets, dict):
