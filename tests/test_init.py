@@ -591,6 +591,25 @@ class TestIntegrationSetup:
         )
 
     @pytest.mark.asyncio
+    async def test_async_update_listener_reloads_when_room_sensors_change(
+        self, hass, mock_config_entry
+    ):
+        """The per-sensor offset entities follow the selected sensors."""
+        hass.config_entries.async_reload = AsyncMock()
+        mock_config_entry.runtime_data = MagicMock()
+        mock_config_entry.runtime_data.room_sensors = ("sensor.a",)
+        mock_config_entry.options = {
+            "modbus_tcp": True,
+            "external_room_temp_entity": ["sensor.b"],
+        }
+
+        await _async_update_listener(hass, mock_config_entry)
+
+        hass.config_entries.async_reload.assert_called_once_with(
+            mock_config_entry.entry_id
+        )
+
+    @pytest.mark.asyncio
     async def test_async_update_listener_applies_interval_without_reload(
         self, hass, mock_config_entry
     ):
