@@ -1064,6 +1064,37 @@ class TestQvantumOptionsFlow:
         assert data["room_sensor_offsets"] == {"sensor.a": 0.5, "sensor.b": 3.0}
 
     @pytest.mark.asyncio
+    async def test_options_save_keeps_an_offset_changed_while_the_dialog_was_open(
+        self, hass
+    ):
+        from custom_components.qvantum.config_flow import QvantumOptionsFlowHandler
+
+        entry = self._entry(
+            modbus_tcp=True,
+            external_room_temp_entity=["sensor.a"],
+            room_sensor_offsets={"sensor.a": 0.5},
+        )
+        flow = QvantumOptionsFlowHandler(entry)
+        # A number entity writes a new offset after the dialog opened.
+        entry.options = {
+            **entry.options,
+            "room_sensor_offsets": {"sensor.a": 1.5},
+        }
+        with patch.object(flow, "async_create_entry") as mock_create_entry:
+            mock_create_entry.return_value = {"type": "create_entry"}
+            await flow.async_step_init(
+                {
+                    "modbus_host": "hp.local",
+                    "modbus_port": 502,
+                    "modbus_unit_id": 1,
+                    "modbus_scan_interval": 15,
+                    "external_room_temp_entity": ["sensor.a"],
+                }
+            )
+        data = mock_create_entry.call_args.kwargs["data"]
+        assert data["room_sensor_offsets"] == {"sensor.a": 1.5}
+
+    @pytest.mark.asyncio
     async def test_modbus_options_clears_external_room_temp_entity(self, hass):
         from custom_components.qvantum.config_flow import QvantumOptionsFlowHandler
 

@@ -723,9 +723,16 @@ class QvantumOptionsFlowHandler(OptionsFlow):
                         CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
                     ),
                 }
-            result = _apply_room_sensor_options(
-                {**self.options, **normalized}, user_input
-            )
+            base_options = {**self.options, **normalized}
+            # Offsets are written live by the per-sensor number entities; use
+            # the entry's current value rather than the dialog-start snapshot so
+            # a save cannot revert an offset changed while the dialog was open.
+            live_offsets = self._config_entry.options.get(CONF_ROOM_SENSOR_OFFSETS)
+            if live_offsets is None:
+                base_options.pop(CONF_ROOM_SENSOR_OFFSETS, None)
+            else:
+                base_options[CONF_ROOM_SENSOR_OFFSETS] = live_offsets
+            result = _apply_room_sensor_options(base_options, user_input)
             await self._async_apply_telemetry_choice(user_input.get(CONF_TELEMETRY))
             await self._async_apply_curve_terms(user_input)
             return self.async_create_entry(title="", data=result)
