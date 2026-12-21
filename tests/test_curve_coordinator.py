@@ -7774,10 +7774,22 @@ async def test_trims_are_not_learned_while_away_holds() -> None:
     coordinator._baseline = dict(BASELINE)
     coordinator._mode = "active"
     coordinator._last_trim_ts = None
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": None,
+    }
     coordinator._away_effective_target_c = 18.0
     coordinator._async_trim_observations = AsyncMock(return_value=_trim_hours(-1.0))
 
     await coordinator._async_update_trims(make_result(), 1_000_000.0)
+
+    # During the return warm-up the target is real again but the hold is still
+    # on: the recovery must not feed the trims either.
+    coordinator._away_effective_target_c = None
+    coordinator._away_suspended_by = "return_warmup"
+    await coordinator._async_update_trims(make_result(), 2_000_000.0)
 
     coordinator._async_trim_observations.assert_not_awaited()
     assert coordinator._last_trim_ts is None
@@ -7790,7 +7802,8 @@ async def test_away_state_persists_and_ends_with_a_stamp(monkeypatch) -> None:
     await coordinator.async_set_away_lowering(2.7)
     assert coordinator.away_lowering_c == pytest.approx(2.5)
     await coordinator.async_set_away(True)
-    assert coordinator.away_enabled is True
+    await coordinator.async_set_away_return(1_900_000_000.0)
+    assert coordinator.away_return_ts == 1_900_000_000.0
     payload = coordinator._state_payload()
     assert payload["away"]["enabled"] is True
     assert payload["away"]["lowering_c"] == pytest.approx(2.5)
@@ -7799,6 +7812,7 @@ async def test_away_state_persists_and_ends_with_a_stamp(monkeypatch) -> None:
     await restored.async_restore()
     assert restored.away_enabled is True
     assert restored.away_lowering_c == pytest.approx(2.5)
+    assert restored.away_return_ts == 1_900_000_000.0
 
     restored.async_update_listeners = MagicMock()
     await restored.async_set_away(False)
@@ -7819,3 +7833,122 @@ async def test_away_is_inert_in_shadow_and_says_inactive() -> None:
 
     assert coordinator._away_effective_target_c is None
     assert coordinator._away_suspended_by == "inactive"
+
+
+async def test_away_return_warms_up_by_the_learned_lead_time() -> None:
+    from types import SimpleNamespace
+
+    values = {**VALUES, "bt1": 0.0, "indoor_temperature_target": 20.0}
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator.config_entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(
+            efficiency_coordinator=SimpleNamespace(
+                data=SimpleNamespace(
+                    heat_loss_w_per_k=82.7, thermal_time_constant=289.5
+                )
+            )
+        )
+    )
+    now = time.time()
+    coordinator._warmup_capacity = {0: 2342.0}
+    coordinator._warmup_capacity_ts = now
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": now + 3 * 3600.0,
+    }
+
+    await coordinator._async_compute_snapshot()
+
+    # The learned lead (~62 h) is far longer than the 3 h until return, so the
+    # warm-up window is already open and the real target stands.
+    assert coordinator._away_warmup_hours > 10.0
+    assert coordinator._away_warmup_source == "identified"
+    assert coordinator._away_suspended_by == "return_warmup"
+    assert coordinator._away_effective_target_c is None
+    assert coordinator._indoor_margins_target == pytest.approx(20.0)
+
+
+async def test_away_return_falls_back_to_two_hours_without_the_envelope() -> None:
+    values = {**VALUES, "indoor_temperature_target": 20.0}
+    coordinator = make_coordinator(values=values, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator.config_entry = None
+    now = time.time()
+    coordinator._warmup_capacity = {}
+    coordinator._warmup_capacity_ts = now
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": now + 1 * 3600.0,
+    }
+
+    await coordinator._async_compute_snapshot()
+
+    assert coordinator._away_warmup_hours == pytest.approx(2.0)
+    assert coordinator._away_warmup_source == "fallback"
+    assert coordinator._away_suspended_by == "return_warmup"
+
+
+async def test_away_ends_when_the_return_time_has_passed() -> None:
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator.async_update_listeners = MagicMock()
+    now = time.time()
+    coordinator._away = {
+        "enabled": True,
+        "lowering_c": 2.0,
+        "ended_ts": None,
+        "return_ts": now - 60.0,
+    }
+
+    await coordinator._async_compute_snapshot()
+
+    assert coordinator.away_enabled is False
+    assert coordinator.away_return_ts is None
+    assert coordinator._away["ended_ts"] is not None
+    assert coordinator._away_effective_target_c is None
+
+
+async def test_warmup_capacity_is_learned_as_a_p95_per_outdoor_bucket() -> None:
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._resolve_statistic_ids = MagicMock(
+        return_value={"bt1": "sensor.t", "heatingpower": "sensor.q"}
+    )
+    hours = [1_700_000_000 + index * 3600 for index in range(30)]
+    coordinator._async_statistics = AsyncMock(
+        return_value={
+            "sensor.t": [{"start": ts, "mean": 0.0} for ts in hours],
+            "sensor.q": [
+                {"start": ts, "mean": float(1000 + index * 50)}
+                for index, ts in enumerate(hours)
+            ],
+        }
+    )
+
+    capacity = await coordinator._async_learn_warmup_capacity(2_000_000_000.0)
+
+    assert 0 in capacity
+    assert capacity[0] == pytest.approx(2350.0)
+    assert coordinator._state_payload()["warmup_capacity"]["0"] == pytest.approx(
+        2350.0
+    )

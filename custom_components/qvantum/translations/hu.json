@@ -895,6 +895,11 @@
       "ventilation_filter_due": {
         "name": "Szellőzőszűrő cseréje"
       }
+    },
+    "datetime": {
+      "adaptive_curve_away_return": {
+        "name": "Adaptív fűtési görbe: hazatérés"
+      }
     }
   },
   "config": {

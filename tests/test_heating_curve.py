@@ -12,6 +12,7 @@ import pytest
 
 from custom_components.qvantum.heating_curve import (
     AWAY_TARGET_FLOOR_C,
+    AWAY_WARMUP_MAX_HOURS,
     BASELINE_MAX_CORRECTION_C,
     BASELINE_MIN_CORRECTION_C,
     CAP_EPSILON_C,
@@ -40,6 +41,8 @@ from custom_components.qvantum.heating_curve import (
     CurveResult,
     PumpRoomReading,
     apply_indoor_cap,
+    away_is_holding,
+    away_warmup_lead_hours,
     bt2_fallback_c,
     clamp_away_lowering,
     comfort_degree_hours,
@@ -2756,3 +2759,53 @@ def test_away_lowering_is_clamped_and_snapped() -> None:
     assert clamp_away_lowering(0.1) == pytest.approx(1.0)
     assert clamp_away_lowering(None) == pytest.approx(2.0)
     assert clamp_away_lowering(float("nan")) == pytest.approx(2.0)
+
+
+def test_away_warmup_lead_follows_the_envelope_and_degrades_safely() -> None:
+    # Target 20, away 18, outdoor 0, UA 82.7 W/K, tau 289.5 h, 2342 W capacity:
+    # T_inf = 28.32, t = 289.5 * ln(10.32 / 8.32) ~= 62.4 h.
+    lead = away_warmup_lead_hours(
+        target_c=20.0,
+        away_target_c=18.0,
+        outdoor_c=0.0,
+        heat_loss_w_per_k=82.7,
+        time_constant_h=289.5,
+        available_power_w=2342.0,
+    )
+    assert lead == pytest.approx(62.4, abs=0.2)
+    # No surplus over the loss at the target: warm as early as the cap allows.
+    assert away_warmup_lead_hours(
+        target_c=20.0,
+        away_target_c=18.0,
+        outdoor_c=0.0,
+        heat_loss_w_per_k=100.0,
+        time_constant_h=50.0,
+        available_power_w=1000.0,
+    ) == pytest.approx(AWAY_WARMUP_MAX_HOURS)
+    # Missing inputs: no number, the caller falls back to the fixed lead.
+    assert away_warmup_lead_hours(
+        target_c=20.0,
+        away_target_c=18.0,
+        outdoor_c=None,
+        heat_loss_w_per_k=82.7,
+        time_constant_h=289.5,
+        available_power_w=2342.0,
+    ) is None
+    # A smaller lowering is faster than a larger one.
+    small = away_warmup_lead_hours(
+        target_c=20.0,
+        away_target_c=19.0,
+        outdoor_c=0.0,
+        heat_loss_w_per_k=82.7,
+        time_constant_h=289.5,
+        available_power_w=2342.0,
+    )
+    assert small is not None and small < lead
+
+
+def test_away_is_holding_uses_the_given_warmup_window() -> None:
+    assert away_is_holding(True, None, 1000.0) is True
+    # Return at 100000: hold ends 5 h before = 82000.
+    assert away_is_holding(True, 100000.0, 81999.0, warmup_hours=5.0) is True
+    assert away_is_holding(True, 100000.0, 82000.0, warmup_hours=5.0) is False
+    assert away_is_holding(False, 10000.0, 1000.0) is False

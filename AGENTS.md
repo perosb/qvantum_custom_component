@@ -943,12 +943,18 @@ The rules that must not drift:
   (`_room_gain_active_ts`, reason in `_state_payload`): re-measuring after a
   reload is the point, not a double application.
 - The **away hold** (`adaptive_curve_away_mode` + `adaptive_curve_away_lowering`,
-  local curve state on both transports, never writes the pump's setpoint) is one
+  local curve state created on both transports and offered only while the curve
+  can write and is active, never writes the pump's setpoint) is one
   effective-target substitution: `min(target, max(target − lowering, 16 °C))`
   flows through the cap, load term, room error and comfort window; the regime
   path clears the margin window and resets the integral; the hold acts only
-  while active; `vacation_mode` suspends it; trims are skipped while it holds and away hours are excluded from
-  the seven-day trim window afterwards.
+  while active; `vacation_mode` suspends it; trims are skipped for the whole
+  enabled hold and away hours are excluded from the seven-day trim window
+  afterwards (`away.ended_ts`). `adaptive_curve_away_return` releases the hold
+  before the return time for a learned lead (`away_warmup_lead_hours`, UA/τ from
+  the envelope and p95 heating power per 5 K outdoor bucket, clamp 1–72 h,
+  fallback `AWAY_RETURN_WARMUP_HOURS` = 2 h), reporting `suspended_by =
+  return_warmup`; the hold ends once the return time passes.
 - Writes are **masked and hysteretic**, never "whatever changed": only knots the
   forecast (or the measured outdoor reading) can reach, plus a 0.75 K dead band
   per knot, and the table is validated as what the pump will **end up** with.

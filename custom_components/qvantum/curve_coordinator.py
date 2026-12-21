@@ -50,6 +50,8 @@ from .coordinator import (
 )
 from .heating_curve import (
     AWAY_DEFAULT_LOWERING_C,
+    AWAY_RETURN_WARMUP_HOURS,
+    AWAY_WARMUP_MAX_HOURS,
     COMFORT_BAND_C,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
@@ -63,6 +65,8 @@ from .heating_curve import (
     ActiveRoomGain,
     PumpRoomReading,
     _room_compensation_fit,
+    away_is_holding,
+    away_warmup_lead_hours,
     bt2_fallback_c,
     clamp_away_lowering,
     comfort_degree_hours,
@@ -182,6 +186,10 @@ INDOOR_MARGIN_CYCLES = 96  # 24 h at 15 min
 #: grow in .storage forever and push the state attributes toward HA's 16 KB cap.
 WRITE_JOURNAL_MAX_ENTRIES = 30
 WRITE_JOURNAL_MAX_AGE_DAYS = 7.0
+
+#: Minimum recorder hours in a 5 K outdoor bucket before its p95 heating
+#: power is accepted as the recovery capacity.
+WARMUP_CAPACITY_MIN_HOURS = 24
 
 READY_WINDOW_DAYS = 3
 #: How many active segments the store keeps. The readiness window is three
@@ -1318,10 +1326,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "enabled": False,
             "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
             "ended_ts": None,
+            "return_ts": None,
         }
         #: Last computed effective away target and why it was suspended (dump).
         self._away_effective_target_c: float | None = None
         self._away_suspended_by: str | None = None
+        #: Learned warm-up lead for the away return (hours) and its source.
+        self._away_warmup_hours: float | None = None
+        self._away_warmup_source: str | None = None
+        #: p95 heating power per 5 K outdoor bucket, learned daily from the
+        #: recorder while an away return time is configured.
+        self._warmup_capacity: dict[int, float] = {}
+        self._warmup_capacity_ts: float | None = None
         self._mode = "shadow"
         self._revert_pending = False
         self._control_lock = asyncio.Lock()
@@ -1721,7 +1737,13 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     getattr(self, "_away", {}).get("lowering_c")
                 ),
                 "ended_ts": getattr(self, "_away", {}).get("ended_ts"),
+                "return_ts": getattr(self, "_away", {}).get("return_ts"),
             },
+            "warmup_capacity": {
+                str(bucket): value
+                for bucket, value in getattr(self, "_warmup_capacity", {}).items()
+            },
+            "warmup_capacity_ts": getattr(self, "_warmup_capacity_ts", None),
             "write_journal": [dict(entry) for entry in self._write_journal]
             if getattr(self, "_write_journal", None)
             else [],
@@ -2173,11 +2195,25 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 away_state.get("lowering_c")
             )
             self._away["ended_ts"] = finite(away_state.get("ended_ts"))
+            self._away["return_ts"] = finite(away_state.get("return_ts"))
         terms = data.get("terms")
         if isinstance(terms, dict):
             for key in ("solar", "cop_feedback", "precharge", "wind", "room_integral"):
                 if key in terms:
                     self._terms[key] = bool(terms[key])
+        capacity_state = data.get("warmup_capacity")
+        if isinstance(capacity_state, dict):
+            restored_capacity: dict[int, float] = {}
+            for raw_bucket, raw_value in capacity_state.items():
+                try:
+                    bucket = int(raw_bucket)
+                except (TypeError, ValueError):
+                    continue
+                value = finite(raw_value)
+                if value is not None and value > 0.0:
+                    restored_capacity[bucket] = value
+            self._warmup_capacity = restored_capacity
+        self._warmup_capacity_ts = finite(data.get("warmup_capacity_ts"))
         journal_state = data.get("write_journal")
         if isinstance(journal_state, list):
             restored_journal: deque[dict[str, Any]] = deque(
@@ -2263,6 +2299,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """Configured away lowering in kelvin (1-6, 0.5 steps)."""
         return clamp_away_lowering(getattr(self, "_away", {}).get("lowering_c"))
 
+    @property
+    def away_return_ts(self) -> float | None:
+        """Configured return time as a UTC timestamp, or None when unset."""
+        value = getattr(self, "_away", {}).get("return_ts")
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
     async def async_set_away(self, enabled: bool) -> None:
         """Turn the away hold on or off and persist it.
 
@@ -2276,6 +2318,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "enabled": False,
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
                 "ended_ts": None,
+                "return_ts": None,
             }
             self._away = away
         wanted = bool(enabled)
@@ -2284,6 +2327,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         away["enabled"] = wanted
         if not wanted:
             away["ended_ts"] = dt_util.utcnow().timestamp()
+            away["return_ts"] = None
         await self._async_persist()
         self.async_update_listeners()
         refresh = getattr(self, "async_request_refresh", None)
@@ -2293,6 +2337,32 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             except Exception:
                 _LOGGER.debug("Curve refresh after away change failed", exc_info=True)
 
+    async def async_set_away_return(self, value: Any) -> None:
+        """Set (or clear) the return time the warm-up and auto-off use."""
+        away = getattr(self, "_away", None)
+        if not isinstance(away, dict):
+            away = {
+                "enabled": False,
+                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                "ended_ts": None,
+                "return_ts": None,
+            }
+            self._away = away
+        if value is None:
+            away["return_ts"] = None
+        else:
+            stamp = value.timestamp() if hasattr(value, "timestamp") else value
+            numeric = finite(stamp)
+            away["return_ts"] = numeric
+        await self._async_persist()
+        self.async_update_listeners()
+        refresh = getattr(self, "async_request_refresh", None)
+        if callable(refresh):
+            try:
+                await refresh()
+            except Exception:
+                _LOGGER.debug("Curve refresh after away return change failed", exc_info=True)
+
     async def async_set_away_lowering(self, value: float) -> None:
         """Set the away lowering in kelvin, clamped and snapped, and persist."""
         away = getattr(self, "_away", None)
@@ -2301,6 +2371,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "enabled": False,
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
                 "ended_ts": None,
+                "return_ts": None,
             }
             self._away = away
         away["lowering_c"] = clamp_away_lowering(value)
@@ -4205,9 +4276,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """
         if self._baseline is None or not self.active or result is None:
             return
-        if getattr(self, "_away_effective_target_c", None) is not None:
-            # The house is deliberately held below its target; observed room
-            # errors would read as under-heating and push the trims the wrong way.
+        if bool(getattr(self, "_away", {}).get("enabled", False)):
+            # The house is deliberately held below its target — or recovering in
+            # the warm-up window — so observed room errors would read as
+            # under-heating and push the trims the wrong way.
             return
         if result.capped_by_indoor or abs(result.adjustment_c) >= TOTAL_MAX_C - 1e-9:
             return
@@ -4679,6 +4751,117 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return 0.0
         return precharge_adjustment_c(forecast_temperature, int(now_ts))
 
+    async def _async_learn_warmup_capacity(self, now_ts: float) -> dict[int, float]:
+        """p95 heating power per 5 K outdoor bucket from the recorder.
+
+        The pump's own output ceiling at each outdoor temperature, used as the
+        available power when computing how long an away recovery takes. Only
+        called while an away return time is configured, at most once a day.
+        """
+        resolved = self._resolve_statistic_ids()
+        outdoor_id = resolved.get("bt1")
+        power_id = resolved.get("heatingpower")
+        if not outdoor_id or not power_id:
+            self._warmup_capacity_ts = now_ts
+            return {}
+        rows = await self._async_statistics(
+            {outdoor_id, power_id},
+            dt_util.utcnow() - timedelta(days=60),
+        )
+        outdoor = _hourly_series(rows, outdoor_id)
+        power = _hourly_series(rows, power_id)
+        buckets: dict[int, list[float]] = {}
+        for ts in sorted(set(outdoor) & set(power)):
+            value = power[ts]
+            if value < MIN_SAMPLE_Q_W:
+                continue
+            bucket = int(math.floor(outdoor[ts] / 5.0)) * 5
+            buckets.setdefault(bucket, []).append(value)
+        capacity: dict[int, float] = {}
+        for bucket, values in buckets.items():
+            if len(values) < WARMUP_CAPACITY_MIN_HOURS:
+                continue
+            values.sort()
+            index = min(len(values) - 1, int(0.95 * (len(values) - 1)))
+            capacity[bucket] = round(values[index], 1)
+        self._warmup_capacity = capacity
+        self._warmup_capacity_ts = now_ts
+        await self._async_persist()
+        return capacity
+
+    async def _away_warmup_lead(
+        self,
+        now_ts: float,
+        values: Mapping[str, Any],
+        base_target: object,
+        away_state: Mapping[str, Any],
+    ) -> float:
+        """Learned warm-up lead in hours, or the fixed fallback.
+
+        Uses the identified envelope (heat loss, time constant) and the learned
+        p95 heating power for the current outdoor bucket; falls back to
+        ``AWAY_RETURN_WARMUP_HOURS`` when any input or evidence is missing.
+        """
+        fallback = AWAY_RETURN_WARMUP_HOURS
+
+        def use_fallback() -> float:
+            self._away_warmup_hours = fallback
+            self._away_warmup_source = "fallback"
+            return fallback
+
+        outdoor = finite(values.get("bt1"))
+        if outdoor is None and self._forecast is not None:
+            outdoor = finite(
+                self._forecast.temperature_by_hour().get(
+                    int(now_ts) - (int(now_ts) % 3600)
+                )
+            )
+        if outdoor is None:
+            return use_fallback()
+        last = getattr(self, "_warmup_capacity_ts", None)
+        if not isinstance(last, (int, float)) or now_ts - last >= 86400.0:
+            await self._async_learn_warmup_capacity(now_ts)
+        capacity_map = getattr(self, "_warmup_capacity", {}) or {}
+        capacity = None
+        if capacity_map:
+            bucket = int(math.floor(outdoor / 5.0)) * 5
+            if bucket in capacity_map:
+                capacity = capacity_map[bucket]
+            else:
+                nearest = min(capacity_map, key=lambda key: abs(key - bucket))
+                if abs(nearest - bucket) <= 5:
+                    capacity = capacity_map[nearest]
+        runtime = getattr(self.config_entry, "runtime_data", None)
+        efficiency = getattr(
+            getattr(runtime, "efficiency_coordinator", None), "data", None
+        )
+        heat_loss = finite(getattr(efficiency, "heat_loss_w_per_k", None))
+        tau = finite(getattr(efficiency, "thermal_time_constant", None))
+        if capacity is None or heat_loss is None or tau is None:
+            return use_fallback()
+        away_target = effective_away_target(
+            base_target,
+            away_state.get("lowering_c"),
+            enabled=True,
+        )
+        lead = away_warmup_lead_hours(
+            target_c=base_target,
+            away_target_c=away_target,
+            outdoor_c=outdoor,
+            heat_loss_w_per_k=heat_loss,
+            time_constant_h=tau,
+            available_power_w=capacity,
+        )
+        if lead is None:
+            return use_fallback()
+        self._away_warmup_hours = lead
+        self._away_warmup_source = (
+            "identified_capped"
+            if lead >= AWAY_WARMUP_MAX_HOURS - 1e-9
+            else "identified"
+        )
+        return lead
+
     async def _async_compute_snapshot(self) -> CurveSnapshot:
         values = self._main_values()
         now = dt_util.utcnow()
@@ -4713,11 +4896,45 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         ghi_by_hour = self._forecast.ghi_by_hour() if self._forecast else {}
         base_target = values.get("indoor_temperature_target")
         vacation_on = _vacation_mode_on(values)
-        away_enabled = bool(getattr(self, "_away", {}).get("enabled", False))
+        away_state = getattr(self, "_away", None)
+        if not isinstance(away_state, dict):
+            away_state = {}
+        away_enabled = bool(away_state.get("enabled", False))
+        return_ts = away_state.get("return_ts")
+        if (
+            away_enabled
+            and isinstance(return_ts, (int, float))
+            and not isinstance(return_ts, bool)
+            and now_ts >= float(return_ts)
+        ):
+            # The return time passed while the hold was on: end it and persist.
+            away_state["enabled"] = False
+            away_state["ended_ts"] = float(now_ts)
+            away_state["return_ts"] = None
+            away_enabled = False
+            self._away = away_state
+            await self._async_persist()
+            self.async_update_listeners()
+        warmup_lead = AWAY_RETURN_WARMUP_HOURS
+        if away_enabled and isinstance(return_ts, (int, float)) and not isinstance(
+            return_ts, bool
+        ):
+            warmup_lead = await self._away_warmup_lead(
+                float(now_ts), values, base_target, away_state
+            )
+        else:
+            self._away_warmup_hours = None
+            self._away_warmup_source = None
+        holding = away_is_holding(
+            away_enabled,
+            return_ts if isinstance(return_ts, (int, float)) else None,
+            float(now_ts),
+            warmup_hours=warmup_lead,
+        )
         away_target = effective_away_target(
             base_target,
-            getattr(self, "_away", {}).get("lowering_c"),
-            enabled=away_enabled and self.active,
+            away_state.get("lowering_c"),
+            enabled=holding and self.active,
             vacation_on=vacation_on,
         )
         self._away_effective_target_c = away_target
@@ -4726,6 +4943,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 self._away_suspended_by = "vacation_mode"
             elif not self.active:
                 self._away_suspended_by = "inactive"
+            elif not holding:
+                self._away_suspended_by = "return_warmup"
             else:
                 self._away_suspended_by = None
         else:

@@ -2283,6 +2283,13 @@ AWAY_LOWERING_MIN_C = 1.0
 AWAY_LOWERING_MAX_C = 6.0
 AWAY_LOWERING_STEP_C = 0.5
 AWAY_DEFAULT_LOWERING_C = 2.0
+#: Fallback warm-up when the house envelope is not identified yet: the hold is
+#: released this many hours before the configured return time. With the
+#: envelope identified the lead is computed instead
+#: (:func:`away_warmup_lead_hours`).
+AWAY_RETURN_WARMUP_HOURS = 2.0
+AWAY_WARMUP_MIN_HOURS = 1.0
+AWAY_WARMUP_MAX_HOURS = 72.0
 
 
 def clamp_away_lowering(value: object) -> float:
@@ -2293,6 +2300,75 @@ def clamp_away_lowering(value: object) -> float:
     clamped = max(AWAY_LOWERING_MIN_C, min(AWAY_LOWERING_MAX_C, numeric))
     snapped = round(clamped / AWAY_LOWERING_STEP_C) * AWAY_LOWERING_STEP_C
     return round(snapped, 3) + 0.0
+
+
+def away_warmup_lead_hours(
+    *,
+    target_c: object,
+    away_target_c: object,
+    outdoor_c: object,
+    heat_loss_w_per_k: object,
+    time_constant_h: object,
+    available_power_w: object,
+) -> float | None:
+    """How long before the return the house needs to start warming, or None.
+
+    First-order envelope: the pump's full output ``P`` raises the indoor
+    equilibrium to ``T_inf = T_out + P / UA``; recovering from the away target
+    to the real target with time constant ``tau = C / UA`` takes
+    ``tau * ln((T_inf - T_away) / (T_inf - target))`` hours. ``None`` when any
+    input is missing or the envelope cannot reach the target (no surplus over
+    the loss at the target) — the caller falls back to the fixed lead.
+    """
+    target = finite(target_c)
+    away_target = finite(away_target_c)
+    outdoor = finite(outdoor_c)
+    ua = finite(heat_loss_w_per_k)
+    tau = finite(time_constant_h)
+    power = finite(available_power_w)
+    if (
+        target is None
+        or away_target is None
+        or outdoor is None
+        or ua is None
+        or tau is None
+        or power is None
+        or ua <= 0.0
+        or tau <= 0.0
+        or power <= 0.0
+        or target <= away_target
+    ):
+        return None
+    t_inf = outdoor + power / ua
+    if t_inf <= target + 1e-9:
+        # No surplus over the loss at the target: the house cannot recover;
+        # warming must start as early as the cap allows.
+        return AWAY_WARMUP_MAX_HOURS
+    hours = tau * math.log((t_inf - away_target) / (t_inf - target))
+    if not math.isfinite(hours):
+        return None
+    return round(min(AWAY_WARMUP_MAX_HOURS, max(AWAY_WARMUP_MIN_HOURS, hours)), 1)
+
+
+def away_is_holding(
+    enabled: bool,
+    return_ts: float | None,
+    now_ts: float,
+    *,
+    warmup_hours: float = AWAY_RETURN_WARMUP_HOURS,
+) -> bool:
+    """True while the away hold should lower the target.
+
+    With no return time the hold lasts until switched off. With one, the hold
+    is released ``warmup_hours`` before it (the learned warm-up window, with
+    ``AWAY_RETURN_WARMUP_HOURS`` as fallback); the coordinator turns the hold
+    off once the return time has passed.
+    """
+    if not enabled:
+        return False
+    if return_ts is None:
+        return True
+    return now_ts < return_ts - warmup_hours * 3600.0
 
 
 def effective_away_target(
