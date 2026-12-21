@@ -459,7 +459,9 @@ class QvantumCurveAwayLoweringNumber(QvantumEntity, NumberEntity):
         """Only offer the number when the curve could actually act on it."""
         if not super().available:
             return False
-        return bool(getattr(self._curve, "writable", False))
+        return bool(getattr(self._curve, "writable", False)) and bool(
+            getattr(self._curve, "active", False)
+        )
 
     @property
     def native_min_value(self) -> float:
@@ -478,6 +480,10 @@ class QvantumCurveAwayLoweringNumber(QvantumEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Persist a new lowering; the curve applies it on the next cycle."""
-        if not getattr(self._curve, "writable", False):
-            raise HomeAssistantError("Write access is not enabled for this entity")
+        if not getattr(self._curve, "writable", False) or not getattr(
+            self._curve, "active", False
+        ):
+            raise HomeAssistantError(
+                "Write access or adaptive curve control is not enabled"
+            )
         await self._curve.async_set_away_lowering(value)

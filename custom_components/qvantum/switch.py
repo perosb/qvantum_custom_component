@@ -5,6 +5,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -273,14 +274,18 @@ class QvantumCurveAwaySwitch(QvantumEntity, SwitchEntity):
             return False
         if not getattr(self._curve, "last_update_success", True):
             return False
-        return self._has_write_access
+        return self._has_write_access and bool(getattr(self._curve, "active", False))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Lower the curve's room target."""
         self._require_write_access()
+        if not getattr(self._curve, "active", False):
+            raise HomeAssistantError("Adaptive curve control is off")
         await self._curve.async_set_away(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Return to the real room target."""
         self._require_write_access()
+        if not getattr(self._curve, "active", False):
+            raise HomeAssistantError("Adaptive curve control is off")
         await self._curve.async_set_away(False)

@@ -1587,6 +1587,7 @@ class TestQvantumCurveAwayLoweringNumber:
         curve = MagicMock()
         curve.away_lowering_c = 2.0
         curve.writable = True
+        curve.active = True
         curve.last_update_success = True
         curve.async_add_listener = MagicMock(return_value=lambda: None)
         curve.async_set_away_lowering = AsyncMock()

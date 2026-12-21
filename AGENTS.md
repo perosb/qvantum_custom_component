@@ -946,8 +946,8 @@ The rules that must not drift:
   local curve state on both transports, never writes the pump's setpoint) is one
   effective-target substitution: `min(target, max(target − lowering, 16 °C))`
   flows through the cap, load term, room error and comfort window; the regime
-  path clears the margin window and resets the integral; `vacation_mode`
-  suspends it; trims are skipped while it holds and away hours are excluded from
+  path clears the margin window and resets the integral; the hold acts only
+  while active; `vacation_mode` suspends it; trims are skipped while it holds and away hours are excluded from
   the seven-day trim window afterwards.
 - Writes are **masked and hysteretic**, never "whatever changed": only knots the
   forecast (or the measured outdoor reading) can reach, plus a 0.75 K dead band

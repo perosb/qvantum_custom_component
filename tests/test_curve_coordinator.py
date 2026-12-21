@@ -7731,6 +7731,8 @@ async def test_away_hold_substitutes_the_target_and_resets_the_window() -> None:
     coordinator._indoor_margins_target = 20.0
     coordinator._indoor_margins.append((now - 60.0, -0.5))
     coordinator._away = {"enabled": True, "lowering_c": 2.0, "ended_ts": None}
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -7756,6 +7758,8 @@ async def test_vacation_mode_suspends_the_away_hold() -> None:
     coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
     coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
     coordinator._away = {"enabled": True, "lowering_c": 2.0, "ended_ts": None}
+    coordinator._mode = "active"
+    coordinator._async_apply_active = AsyncMock()
 
     snapshot = await coordinator._async_compute_snapshot()
 
@@ -7800,3 +7804,18 @@ async def test_away_state_persists_and_ends_with_a_stamp(monkeypatch) -> None:
     await restored.async_set_away(False)
     assert restored.away_enabled is False
     assert isinstance(restored._state_payload()["away"]["ended_ts"], float)
+
+
+async def test_away_is_inert_in_shadow_and_says_inactive() -> None:
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    coordinator._async_room_error_hours = AsyncMock(return_value=({}, None))
+    coordinator._away = {"enabled": True, "lowering_c": 2.0, "ended_ts": None}
+
+    await coordinator._async_compute_snapshot()
+
+    assert coordinator._away_effective_target_c is None
+    assert coordinator._away_suspended_by == "inactive"

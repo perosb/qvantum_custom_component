@@ -710,6 +710,7 @@ class TestQvantumCurveAwaySwitch:
     def _make(self, mock_coordinator, mock_device, *, away=False):
         curve = MagicMock()
         curve.away_enabled = away
+        curve.active = True
         curve.last_update_success = True
         curve.async_set_away = AsyncMock()
         return QvantumCurveAwaySwitch(mock_coordinator, curve, mock_device), curve

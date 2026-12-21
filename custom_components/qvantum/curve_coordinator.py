@@ -4713,18 +4713,23 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         ghi_by_hour = self._forecast.ghi_by_hour() if self._forecast else {}
         base_target = values.get("indoor_temperature_target")
         vacation_on = _vacation_mode_on(values)
+        away_enabled = bool(getattr(self, "_away", {}).get("enabled", False))
         away_target = effective_away_target(
             base_target,
             getattr(self, "_away", {}).get("lowering_c"),
-            enabled=bool(getattr(self, "_away", {}).get("enabled", False)),
+            enabled=away_enabled and self.active,
             vacation_on=vacation_on,
         )
         self._away_effective_target_c = away_target
-        self._away_suspended_by = (
-            "vacation_mode"
-            if vacation_on and bool(getattr(self, "_away", {}).get("enabled", False))
-            else None
-        )
+        if away_enabled:
+            if vacation_on:
+                self._away_suspended_by = "vacation_mode"
+            elif not self.active:
+                self._away_suspended_by = "inactive"
+            else:
+                self._away_suspended_by = None
+        else:
+            self._away_suspended_by = None
         room_values = (
             values
             if away_target is None

@@ -1245,7 +1245,8 @@ the switch `adaptive_curve_away_mode` and the number
 `adaptive_curve_away_lowering` (1–6 K in 0.5 K steps, default 2 K). Both are
 persisted in the curve store and created on either transport — they write
 nothing to the pump, and are offered (available) only while the curve's
-transport can write, because without writes the hold cannot act.
+transport can write **and the curve is active** — otherwise the hold cannot act
+(`suspended_by: inactive` in diagnostics while enabled in shadow).
 
 The mechanism is one substitution: while away is on (and the pump's own
 `vacation_mode` is off), the curve uses an **effective target**
