@@ -895,6 +895,11 @@
       "ventilation_filter_due": {
         "name": "Remplacement du filtre de ventilation"
       }
+    },
+    "datetime": {
+      "adaptive_curve_away_return": {
+        "name": "Courbe de chauffage adaptative : retour"
+      }
     }
   },
   "config": {

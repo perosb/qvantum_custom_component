@@ -1094,6 +1094,15 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         # or the module is not controlling): an empty write plan has two
         # causes and a dump has to tell them apart.
         "write_blocked_by": getattr(snapshot, "write_blocked_by", None),
+        "warmup_capacity": {
+            str(bucket): value
+            for bucket, value in (
+                getattr(coordinator, "_warmup_capacity", None) or {}
+            ).items()
+        }
+        if isinstance(getattr(coordinator, "_warmup_capacity", None), dict)
+        else None,
+        "warmup_capacity_ts": getattr(coordinator, "_warmup_capacity_ts", None),
         "away": {
             "enabled": bool(getattr(coordinator, "away_enabled", False)),
             "lowering_c": getattr(coordinator, "away_lowering_c", None),
@@ -1104,6 +1113,10 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             "ended_ts": getattr(coordinator, "_away", {}).get("ended_ts")
             if isinstance(getattr(coordinator, "_away", None), dict)
             else None,
+            "return_ts": getattr(coordinator, "away_return_ts", None),
+            "warmup_hours": getattr(coordinator, "_away_warmup_hours", None),
+            "warmup_source": getattr(coordinator, "_away_warmup_source", None),
+
         },
         # The bounded write journal: which knot moved, when, from what to what
         # and which driver did it.

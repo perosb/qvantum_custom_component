@@ -895,6 +895,11 @@
       "ventilation_filter_due": {
         "name": "Ventilationsfilterudskiftning"
       }
+    },
+    "datetime": {
+      "adaptive_curve_away_return": {
+        "name": "Adaptiv varmekurve: hjemkomst"
+      }
     }
   },
   "config": {

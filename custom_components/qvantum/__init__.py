@@ -74,6 +74,7 @@ PLATFORMS: list[Platform] = [
     Platform.FAN,
     Platform.WATER_HEATER,
     Platform.CALENDAR,
+    Platform.DATETIME,
 ]
 
 type MyConfigEntry = ConfigEntry[RuntimeData]
