@@ -826,7 +826,6 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "trims": dict(trims) if isinstance(trims, dict) else {},
         "adjustment_c": getattr(snapshot, "adjustment_c", None),
         "outdoor_c": getattr(snapshot, "outdoor_c", None),
-        "night_day_c": getattr(snapshot, "night_day_c", None),
         "solar_c": getattr(snapshot, "solar_c", None),
         # Before the clamp, and which conversion produced it: the two ways of
         # going from watts to supply degrees differ ~3× on a bright hour, so a

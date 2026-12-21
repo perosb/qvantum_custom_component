@@ -1261,7 +1261,6 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             "outdoor_temp_c": getattr(
                 self.coordinator, "measured_outdoor_c", None
             ),
-            "night_day_c": snapshot.night_day_c,
             "solar_c": snapshot.solar_c,
             # What the model asked for before the bounded term, and which
             # conversion produced it: the clamp is otherwise invisible.

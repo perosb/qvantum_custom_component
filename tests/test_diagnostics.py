@@ -103,7 +103,6 @@ def _curve_coordinator() -> SimpleNamespace:
         baseline={"curve_30": 28.0, "curve_minus_30": 52.0},
         adjustment_c=1.5,
         outdoor_c=0.4,
-        night_day_c=0.3,
         solar_c=0.5,
         solar_raw_c=-3.2,
         solar_raw_source="curve",
@@ -803,7 +802,6 @@ async def test_curve_diagnostics_exports_adaptive_state(hass):
     assert curve["trims"] == {"curve_30": 0.1}
     assert curve["adjustment_c"] == 1.5
     assert curve["outdoor_c"] == 0.4
-    assert curve["night_day_c"] == 0.3
     assert curve["solar_c"] == 0.5
     assert curve["load_c"] == 0.3
     assert curve["cop_c"] == -0.25

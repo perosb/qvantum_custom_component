@@ -107,7 +107,6 @@ const STRINGS = {
     capBand: "Indoor cap",
     roomError: "room error 24 h",
     tOutdoor: "Outdoor",
-    tNight: "Night/day",
     tSolar: "Solar",
     tCop: "COP",
     tPrecharge: "Pre-charge",
@@ -152,7 +151,6 @@ const STRINGS = {
     capBand: "Inomhustak",
     roomError: "rumfel 24 h",
     tOutdoor: "Ute",
-    tNight: "Natt/dag",
     tSolar: "Sol",
     tCop: "COP",
     tPrecharge: "Förladdning",
@@ -587,7 +585,6 @@ class QvantumCurveCard extends HTMLElement {
         // The measured air temperature the trims are read at. `outdoor` above
         // is the outdoor *term* (K, clamped ±1), not a temperature.
         outdoorTemp: num(attr(adj, "outdoor_temp_c")),
-        night: num(attr(adj, "night_day_c")),
         solar: num(attr(adj, "solar_c")),
         cop: num(attr(adj, "cop_c")),
         precharge: num(attr(adj, "precharge_c")),
@@ -1014,7 +1011,6 @@ class QvantumCurveCard extends HTMLElement {
         : "";
     const terms = [
       term(t.tOutdoor, a.outdoor),
-      term(t.tNight, a.night),
       term(t.tSolar, a.solar),
       ...optional(a.terms.cop_feedback, t.tCop, a.cop),
       ...optional(a.terms.precharge, t.tPrecharge, a.precharge),
