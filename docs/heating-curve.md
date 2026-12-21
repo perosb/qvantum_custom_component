@@ -1202,7 +1202,9 @@ inside 7 days, persisted with the curve state and exposed on the adjustment
 sensor (newest last) and in diagnostics. Each entry carries the moment, the
 knot, the pump's held value before and the written value after (integer
 degrees), the delta, the driver — `trim` or `adjustment` for the dominant term,
-`shape` for a forced/projection repair, `activation` for the initial table —
+`baseline` when no term moved (a knot the user edited in the app is walked
+back to the frozen baseline), `shape` for a forced/projection repair,
+`activation` for the initial table —
 and the term breakdown at that cycle (rounded to 1 mK). The cap and the age
 window are load-bearing: an unbounded log would grow in `.storage` forever and
 push the entity's attributes toward Home Assistant's 16 KB state limit. The
