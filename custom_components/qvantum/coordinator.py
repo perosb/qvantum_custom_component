@@ -503,7 +503,6 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._house_room_selection: dict[str, object] | None = None
         #: Per-sensor history for the transient exclusion (in memory only).
         self._house_room_history = HouseRoomHistory()
-        self._house_room_last_selected: float | None = None
         self._external_room_feed_unsub: Callable[[], None] | None = None
 
         super().__init__(
@@ -1481,28 +1480,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             if entity_id not in excluded
         }
         selection = select_house_room(candidates, self.room_sensor_offsets)
-        if selection is None and excluded and select_house_room(
-            readings, self.room_sensor_offsets
-        ) is not None:
-            # Every plausible sensor is excluded for a transient rise. A pump
-            # fed nothing raises alarm 8 when the value goes stale, so keep
-            # writing the last selected value instead of stopping.
-            last = getattr(self, "_house_room_last_selected", None)
-            if last is not None:
-                self._house_room_selection = {
-                    "entity_id": None,
-                    "raw_c": None,
-                    "offset_k": None,
-                    "adjusted_c": last,
-                    "sensors": dict(readings),
-                    "transient_excluded": sorted(excluded),
-                    "held": True,
-                }
-                return last
         if selection is None:
             self._house_room_selection = None
             return None
-        self._house_room_last_selected = selection.adjusted_c
         self._house_room_selection = {
             "entity_id": selection.entity_id,
             "raw_c": selection.raw_c,
@@ -1510,7 +1490,6 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             "adjusted_c": selection.adjusted_c,
             "sensors": dict(readings),
             "transient_excluded": sorted(excluded),
-            "held": False,
         }
         return selection.adjusted_c
 

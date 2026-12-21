@@ -6207,13 +6207,14 @@ class TestExternalRoomTempFeed:
         assert coordinator._house_room_selection["adjusted_c"] == 19.0
 
     @pytest.mark.asyncio
-    async def test_multi_room_holds_last_value_when_all_sensors_transient(self):
+    async def test_multi_room_follows_a_house_wide_rise(self):
+        """Every sensor rising is the house warming; do not freeze the old value."""
         coordinator = self._make_coordinator(
             options={CONF_ROOM_SENSORS: ["sensor.a"]}
         )
         coordinator.hass.states.get.side_effect = [
+            MagicMock(state="19.0"),
             MagicMock(state="20.0"),
-            MagicMock(state="20.7"),
         ]
         with patch(
             "custom_components.qvantum.coordinator.time.monotonic",
@@ -6222,17 +6223,13 @@ class TestExternalRoomTempFeed:
             await coordinator._async_feed_external_room_temp()
             await coordinator._async_feed_external_room_temp()
 
-        values = {
+        values = [
             call.args[2] for call in coordinator.client.write_metric.await_args_list
-        }
-        # +0.7 K in the window excludes sensor.a; the held last value keeps
-        # the feed alive instead of letting the pump's alarm 8 fire.
-        assert len(coordinator.client.write_metric.await_args_list) == 2
-        assert values == {20.0}
-        assert coordinator._house_room_selection["held"] is True
-        assert coordinator._house_room_selection["transient_excluded"] == [
-            "sensor.a"
         ]
+        # A single sensor never gets excluded: +1 K is house warming, and the
+        # feed moves with it (holding 19.0 would amplify the overshoot).
+        assert values[1] > 19.0
+        assert coordinator._house_room_selection["transient_excluded"] == []
 
     @pytest.mark.asyncio
     async def test_multi_room_skips_a_transient_sensor_when_another_is_calm(self):

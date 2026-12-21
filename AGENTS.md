@@ -953,8 +953,9 @@ The rules that must not drift:
   With `room_sensors` set, holding 14 receives the coldest adjusted room
   (`raw − offset`, offset ±3 K in 0.5 K steps, positive = sensor over-reads);
   an implausible or self-referencing sensor is skipped per sensor, and a sensor
-  rising > 0.6 K in 30 minutes is excluded while the window shows the rise
-  (in-memory; the last selected value is held when all are excluded).
+  rising > 0.6 K in 30 minutes while another stays flat is excluded while the
+  window shows the rise (in-memory; all rising together is house warming and
+  excludes nothing, so a single-sensor install keeps its signal).
 - The learned baseline correction keeps its fitted **offset** on every knot and
   damps the fitted **slope** to zero `TRIM_MAX_DISTANCE_C` outside the observed
   span, the same rule the trims use: a rotation measured over the 10–15 K a

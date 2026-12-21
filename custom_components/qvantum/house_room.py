@@ -25,10 +25,12 @@ from .numeric import finite
 ROOM_SENSOR_OFFSET_MAX_K = 3.0
 ROOM_SENSOR_OFFSET_STEP_K = 0.5
 
-#: A sensor that rises more than this inside the window is a local source (a
-#: wood stove, sun through a window), not the house warming: it is excluded
-#: from the selection while the window still shows the rise. Rising only — a
-#: falling room is a real signal the curve must see.
+#: A sensor that rises more than this inside the window **while another sensor
+#: stays flat** is a local source (a wood stove, sun through a window) and is
+#: excluded from the selection while the window still shows the rise. When
+#: every sensor rises together that is the house warming (setback recovery, a
+#: supply step, a pump returning to heating) and nothing is excluded. Rising
+#: only — a falling room is a real signal the curve must see.
 HOUSE_ROOM_TRANSIENT_RISE_K = 0.6
 HOUSE_ROOM_TRANSIENT_WINDOW_S = 1800.0
 HOUSE_ROOM_HISTORY_MAX_SAMPLES = 64
@@ -143,4 +145,10 @@ class HouseRoomHistory:
         for entity_id in list(self._samples):
             if entity_id not in seen:
                 del self._samples[entity_id]
+        # The exclusion is relative: a fast rise is a local source only while
+        # another plausible sensor is not rising fast too. All sensors rising
+        # together is genuine warming — excluding them would filter the only
+        # true signal (and a single sensor is never excluded).
+        if seen.issubset(excluded):
+            return frozenset()
         return frozenset(excluded)
