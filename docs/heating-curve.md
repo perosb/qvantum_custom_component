@@ -870,6 +870,20 @@ Entities:
   compares our baseline with the pump, which says nothing about the house once
   the curve is active; this measures whether the rooms actually follow the
   target, on whichever indoor sensor the trims are reading. Diagnostic entity.
+- `sensor.qvantum_adaptive_curve_comfort` — the same window as **degree-hours
+  below the comfort band** (`°C·h`): the band is the target ±0.5 K
+  (`COMFORT_BAND_C`), an hour counts as *under* only below the band's lower
+  edge and contributes `max(0, −(error + 0.5))` K for that hour — a room holding
+  1.0 K below target accumulates 0.5 K·h per hour. The window is the readiness
+  window cut at the last setpoint change (`_push_comfort_regime`): the recorder
+  keeps no target history, so pooling hours judged by two targets would be
+  wrong, and the stamp is in memory (after a restart the figure is `unknown`
+  for ≤ 24 h). Attributes: `band_c`, `median_c`, `hours_under`,
+  `hours_total`, `share_under` (%), `target_c`, `source`, and the local
+  `[22, 06)` split `night_degree_hours_c_h` / `day_degree_hours_c_h`.
+  `unknown` until `READY_MIN_HOURS` (24) usable hours exist inside the regime,
+  never 0 in place of no data. Diagnostic entity, enabled by default; not in
+  the summary export.
 - `sensor.qvantum_adaptive_curve_advice` — the same measurement as a **verdict**:
   `reduce` / `ok` / `increase`, from the signed `median_c` with a
   `CURVE_ADVICE_DEAD_BAND_C` (0.3 K) dead band, and `unknown` until

@@ -49,6 +49,7 @@ from .coordinator import (
     write_access,
 )
 from .heating_curve import (
+    COMFORT_BAND_C,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
     ROOM_GAIN_MAX_C,
@@ -62,6 +63,7 @@ from .heating_curve import (
     PumpRoomReading,
     _room_compensation_fit,
     bt2_fallback_c,
+    comfort_degree_hours,
     compute_curve,
     cop_feedback_adjustment_c,
     corrected_baseline,
@@ -436,6 +438,19 @@ class CurveSnapshot:
     room_error_p90_abs_c: float | None = None
     room_error_samples: int = 0
     room_error_source: str | None = None
+    #: Comfort: degree-hours below the target's ±0.5 K band over the readiness
+    #: window, cut at the last setpoint change (the window is a regime). All
+    #: ``None`` until a day of usable hours exists inside the regime.
+    comfort_degree_hours_c_h: float | None = None
+    comfort_band_c: float | None = None
+    comfort_median_c: float | None = None
+    comfort_hours_under: int | None = None
+    comfort_hours_total: int | None = None
+    comfort_share_under: float | None = None
+    comfort_night_degree_hours_c_h: float | None = None
+    comfort_day_degree_hours_c_h: float | None = None
+    comfort_target_c: float | None = None
+    comfort_source: str | None = None
     cop_c: float = 0.0
     precharge_c: float = 0.0
     #: The room-error integral's contribution, ``≤ 0``; 0 in shadow.
@@ -1222,6 +1237,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: Why the last cycle wrote nothing; per-cycle diagnostics, in memory
         #: only (same class as ``_write_scope``).
         self._write_blocked_by: str | None = None
+        #: Setpoint regime for the comfort integral: the recorder keeps no
+        #: target history, so the window is cut at the last change. In memory
+        #: only (like the cap's own margin window): after a restart it starts
+        #: at the first poll and the figure stays unknown for a day.
+        self._comfort_target: float | None = None
+        self._comfort_target_since_ts: float | None = None
         self._mode = "shadow"
         self._revert_pending = False
         self._control_lock = asyncio.Lock()
@@ -4274,6 +4295,27 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return error
         return mean
 
+    def _push_comfort_regime(
+        self, values: Mapping[str, Any], now_ts: float
+    ) -> float | None:
+        """Track the setpoint the comfort integral's window belongs to.
+
+        A new target is a new regime: the historical target is not in the
+        recorder, so the window is cut at the change rather than pooling hours
+        judged by two different targets. A missing target is not a change. The
+        stamp is in memory (a read-only diagnostic, like ``_room_gain_active_ts``):
+        after a restart the window restarts at the first poll.
+        """
+        target_c = finite(values.get("indoor_temperature_target"))
+        if target_c is None:
+            return None
+        if self._comfort_target is not None and target_c != self._comfort_target:
+            self._comfort_target_since_ts = now_ts
+        elif self._comfort_target_since_ts is None:
+            self._comfort_target_since_ts = now_ts
+        self._comfort_target = target_c
+        return target_c
+
     def _push_power(self, values: Mapping[str, Any]) -> float | None:
         """Mean space-heating output over the load term's cycle window.
 
@@ -4551,6 +4593,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         )
         room_errors, room_source = await self._async_room_error_hours()
         room = room_error_summary(room_errors, int(now_ts), time_zone)
+        comfort_target = self._push_comfort_regime(values, now_ts)
+        comfort = None
+        if comfort_target is not None:
+            window_start, _ = readiness_window(int(now_ts), time_zone)
+            comfort = comfort_degree_hours(
+                room_errors,
+                int(now_ts),
+                time_zone,
+                window_start=window_start,
+                minimum_hours=READY_MIN_HOURS,
+                target_since_ts=self._comfort_target_since_ts,
+            )
 
         points = result.as_dict() if result is not None else {}
         baseline = dict(self._baseline) if self._baseline else {}
@@ -4622,6 +4676,22 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             room_error_p90_abs_c=None if room is None else room.p90_abs_c,
             room_error_samples=0 if room is None else room.samples,
             room_error_source=room_source,
+            comfort_degree_hours_c_h=(
+                None if comfort is None else comfort.degree_hours_c_h
+            ),
+            comfort_band_c=COMFORT_BAND_C,
+            comfort_median_c=None if comfort is None else comfort.median_c,
+            comfort_hours_under=None if comfort is None else comfort.hours_under,
+            comfort_hours_total=None if comfort is None else comfort.hours_total,
+            comfort_share_under=None if comfort is None else comfort.share_under,
+            comfort_night_degree_hours_c_h=(
+                None if comfort is None else comfort.night_degree_hours_c_h
+            ),
+            comfort_day_degree_hours_c_h=(
+                None if comfort is None else comfort.day_degree_hours_c_h
+            ),
+            comfort_target_c=comfort_target,
+            comfort_source=None if comfort is None else room_source,
             indoor_margin_c=indoor_margin,
             indoor_margin_now_c=getattr(self, "_indoor_margin_now", None),
             indoor_margin_mean_c=getattr(self, "_indoor_margin_mean", None),

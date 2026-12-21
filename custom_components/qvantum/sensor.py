@@ -244,6 +244,7 @@ _CURVE_SENSOR_KEYS = frozenset(
         "adaptive_curve_adjustment",
         "adaptive_curve_deviation",
         "adaptive_curve_room_error",
+        "adaptive_curve_comfort",
         "adaptive_curve_advice",
         "adaptive_curve_solar_model",
         "adaptive_curve_wind_model",
@@ -589,6 +590,11 @@ async def async_setup_entry(
         )
         # The one curve signal that works before readiness: the trims only
         # run while active, so a shadow install had no verdict to act on.
+        sensors.append(
+            QvantumCurveComfortSensor(
+                curve_coordinator, "adaptive_curve_comfort", device
+            )
+        )
         sensors.append(
             QvantumCurveAdviceSensor(
                 curve_coordinator, "adaptive_curve_advice", device
@@ -1522,6 +1528,51 @@ class QvantumCurveRoomErrorSensor(QvantumCurveSensorEntity):
             "samples": snapshot.room_error_samples,
             "source": snapshot.room_error_source,
             "window_days": READY_WINDOW_DAYS,
+        }
+
+
+class QvantumCurveComfortSensor(QvantumCurveSensorEntity):
+    """Degree-hours the rooms sat below the target's ±0.5 K comfort band.
+
+    The outcome figure beside the room-error median: how far, and for how
+    long, the house missed the band over the readiness window since the last
+    setpoint change. ``unknown`` until a day of usable hours exists inside the
+    regime — never 0 where there is no evidence.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_native_unit_of_measurement = "°C·h"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _attr_icon = "mdi:home-thermometer-outline"
+
+    @property
+    def native_value(self):
+        """Return degree-hours below the comfort band."""
+        snapshot = self.coordinator.data
+        return None if snapshot is None else snapshot.comfort_degree_hours_c_h
+
+    @property
+    def available(self) -> bool:
+        """Check the window holds enough hours inside the setpoint regime."""
+        return super().available and self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        """Return the band, regime, hours under and night/day split."""
+        snapshot = self.coordinator.data
+        if snapshot is None:
+            return None
+        return {
+            "band_c": snapshot.comfort_band_c,
+            "median_c": snapshot.comfort_median_c,
+            "hours_under": snapshot.comfort_hours_under,
+            "hours_total": snapshot.comfort_hours_total,
+            "share_under": snapshot.comfort_share_under,
+            "target_c": snapshot.comfort_target_c,
+            "source": snapshot.comfort_source,
+            "night_degree_hours_c_h": snapshot.comfort_night_degree_hours_c_h,
+            "day_degree_hours_c_h": snapshot.comfort_day_degree_hours_c_h,
         }
 
 

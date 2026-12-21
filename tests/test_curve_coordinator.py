@@ -247,6 +247,8 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._room_gain_fitted_source = None
     coordinator._clamped_state = False
     coordinator._write_blocked_by = None
+    coordinator._comfort_target = None
+    coordinator._comfort_target_since_ts = None
     coordinator._forecast = None
     coordinator._forecast_ok = False
     coordinator._forecast_ts = None
@@ -2408,6 +2410,49 @@ async def test_snapshot_reports_room_tracking() -> None:
     assert snapshot.room_error_p90_abs_c == pytest.approx(0.25)
     assert snapshot.room_error_source == "bt2"
     assert snapshot.room_error_samples == len(list(window))
+
+
+async def test_snapshot_reports_comfort_degree_hours() -> None:
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(return_value=make_forecast())
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+    now = time.time()
+    midnight = datetime.fromtimestamp(now, UTC).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    window = range(int((midnight - timedelta(days=3)).timestamp()), int(now), 3600)
+    coordinator._async_room_error_hours = AsyncMock(
+        return_value=({ts: -1.0 for ts in window}, "bt2")
+    )
+    coordinator._comfort_target = 21.0
+    coordinator._comfort_target_since_ts = float(window[0])
+
+    snapshot = await coordinator._async_compute_snapshot()
+
+    hours = len(list(window))
+    assert snapshot.comfort_hours_total == hours
+    assert snapshot.comfort_hours_under == hours
+    assert snapshot.comfort_degree_hours_c_h == pytest.approx(hours * 0.5)
+    assert snapshot.comfort_band_c == pytest.approx(0.5)
+    assert snapshot.comfort_median_c == pytest.approx(-1.0)
+    assert snapshot.comfort_share_under == pytest.approx(100.0)
+    assert snapshot.comfort_target_c == pytest.approx(21.0)
+    assert snapshot.comfort_source == "bt2"
+    assert snapshot.comfort_night_degree_hours_c_h + snapshot.comfort_day_degree_hours_c_h == pytest.approx(hours * 0.5)
+
+
+async def test_comfort_window_starts_at_a_setpoint_change() -> None:
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._comfort_target = 20.0
+    coordinator._comfort_target_since_ts = 100.0
+
+    assert coordinator._push_comfort_regime(VALUES, 200.0) == pytest.approx(21.0)
+    assert coordinator._comfort_target_since_ts == 200.0
+    # A missing target is not a change and does not move the stamp.
+    assert coordinator._push_comfort_regime({}, 300.0) is None
+    assert coordinator._comfort_target_since_ts == 200.0
 
 
 async def test_snapshot_lists_extrapolated_points() -> None:

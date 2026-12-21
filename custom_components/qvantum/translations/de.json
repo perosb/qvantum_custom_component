@@ -641,6 +641,9 @@
       "adaptive_curve_room_error": {
         "name": "Adaptive Heizkurve: Raumabweichung"
       },
+      "adaptive_curve_comfort": {
+        "name": "Adaptive Heizkurve: Komfort"
+      },
       "adaptive_curve_advice": {
         "name": "Adaptive Heizkurve: Empfehlung"
       },

@@ -737,6 +737,28 @@ def _curve_room_error_diagnostics(snapshot: Any) -> dict[str, Any] | None:
     }
 
 
+def _curve_comfort_diagnostics(snapshot: Any) -> dict[str, Any] | None:
+    """Return the comfort degree-hours below the target's band."""
+    if snapshot is None:
+        return None
+    return {
+        "degree_hours_c_h": getattr(snapshot, "comfort_degree_hours_c_h", None),
+        "band_c": getattr(snapshot, "comfort_band_c", None),
+        "median_c": getattr(snapshot, "comfort_median_c", None),
+        "hours_under": getattr(snapshot, "comfort_hours_under", None),
+        "hours_total": getattr(snapshot, "comfort_hours_total", None),
+        "share_under": getattr(snapshot, "comfort_share_under", None),
+        "night_degree_hours_c_h": getattr(
+            snapshot, "comfort_night_degree_hours_c_h", None
+        ),
+        "day_degree_hours_c_h": getattr(
+            snapshot, "comfort_day_degree_hours_c_h", None
+        ),
+        "target_c": getattr(snapshot, "comfort_target_c", None),
+        "source": getattr(snapshot, "comfort_source", None),
+    }
+
+
 def _point_names(snapshot: Any, attribute: str) -> list[str]:
     """A snapshot's knot tuple as a list of names, ``[]`` when it has none.
 
@@ -1018,6 +1040,7 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             else None
         ),
         "room_error": _curve_room_error_diagnostics(snapshot),
+        "comfort": _curve_comfort_diagnostics(snapshot),
         "model": _curve_model_diagnostics(getattr(coordinator, "_model", None)),
         # Day-block identification: the aperture the solar term uses when valid.
         "model_daily": _curve_daily_model_diagnostics(

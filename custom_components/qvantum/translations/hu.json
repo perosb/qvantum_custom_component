@@ -641,6 +641,9 @@
       "adaptive_curve_room_error": {
         "name": "Adaptív fűtési görbe: helyiségeltérés"
       },
+      "adaptive_curve_comfort": {
+        "name": "Adaptív fűtési görbe: komfort"
+      },
       "adaptive_curve_advice": {
         "name": "Adaptív fűtési görbe: javaslat"
       },

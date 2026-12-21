@@ -641,6 +641,9 @@
       "adaptive_curve_room_error": {
         "name": "Adaptiivinen lämmityskäyrä: huoneen poikkeama"
       },
+      "adaptive_curve_comfort": {
+        "name": "Adaptiivinen lämmityskäyrä: mukavuus"
+      },
       "adaptive_curve_advice": {
         "name": "Adaptiivinen lämmityskäyrä: suositus"
       },
