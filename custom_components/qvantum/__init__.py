@@ -455,7 +455,13 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
         modbus_host=modbus_host,
         modbus_port=modbus_port,
         modbus_unit_id=modbus_unit_id,
-        room_sensors=tuple(coordinator.external_room_temp_entities),
+        room_sensors=(
+            tuple(coordinator.external_room_temp_entities)
+            if isinstance(
+                getattr(coordinator, "external_room_temp_entities", None), (list, tuple)
+            )
+            else ()
+        ),
     )
     try:
         await curve_coordinator.async_refresh()
