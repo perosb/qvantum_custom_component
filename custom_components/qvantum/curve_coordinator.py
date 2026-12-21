@@ -1370,6 +1370,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             # and unproven terms below. Still switchable: a user may want the
             # curve without it, and an A/B is how they judge it on their house.
             "solar": True,
+            # Measured, like the solar and room-integral terms: the input is
+            # the pump's own power balance, the term only ever lowers, and it
+            # is already gated by the hourly model's r2_opaque. On by default;
+            # still switchable for an A/B on one's own house, and an
+            # installation whose fit misses that gate can say so explicitly.
+            "load": True,
             # Measured, not heuristic: the input is the house's own error, the
             # term is one-sided, dead-banded and bounded, and without it the
             # proportional room loop leaves a standing offset under load
@@ -2210,7 +2216,14 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._away["started_ts"] = finite(away_state.get("started_ts"))
         terms = data.get("terms")
         if isinstance(terms, dict):
-            for key in ("solar", "cop_feedback", "precharge", "wind", "room_integral"):
+            for key in (
+                "solar",
+                "cop_feedback",
+                "precharge",
+                "wind",
+                "room_integral",
+                "load",
+            ):
                 if key in terms:
                     self._terms[key] = bool(terms[key])
         capacity_state = data.get("warmup_capacity")
@@ -2268,18 +2281,21 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         precharge: bool | None = None,
         wind: bool | None = None,
         room_integral: bool | None = None,
+        load: bool | None = None,
     ) -> None:
         """Enable or disable the control-loop terms.
 
-        Persisted; ``room_integral`` and ``solar`` are on by default because
-        their inputs are measured, the rest are off because they are not. The
-        terms only change the computed curve while active, so toggling one in
-        shadow mode has no write effect until the curve is activated.
+        Persisted; ``room_integral``, ``solar`` and ``load`` are on by default
+        because their inputs are measured, the rest are off because they are
+        not. The terms only change the computed curve while active, so toggling
+        one in shadow mode has no write effect until the curve is activated.
         """
         if solar is not None:
             self._terms["solar"] = bool(solar)
         if room_integral is not None:
             self._terms["room_integral"] = bool(room_integral)
+        if load is not None:
+            self._terms["load"] = bool(load)
         if cop_feedback is not None:
             self._terms["cop_feedback"] = bool(cop_feedback)
         if precharge is not None:
@@ -5116,6 +5132,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 ),
                 wind_enabled=bool(self._terms.get("wind")),
                 solar_enabled=bool(self._terms.get("solar", True)),
+                load_enabled=bool(self._terms.get("load", True)),
             )
         if result is not None:
             clamped = self.active and result.clamped

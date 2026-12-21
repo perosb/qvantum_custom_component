@@ -220,11 +220,13 @@ points:
 | outdoor | Open-Meteo hourly temperature trend over the next hours (never instantaneous BT1), damped |
 | solar | self-calibrating `a`/`b`/`trust` model from recorder statistics (`heatingpower`, indoor, outdoor) plus Open-Meteo GHI history, identified on **day blocks** (see [Solar model](#solar-model)); gain in W → °C through the **emitter's local derivative** when the live readings exist, else through the local baseline slope over the fitted loss coefficient |
 | load | one-sided reduction when the measured heating power (a 2 h mean over whole compressor cycles, idle time included) is below the model demand at the target indoor temperature |
-| optional | COP feedback, cold-snap pre-charge and/or wind, **off by default**; the solar term can be switched off — see [Optional terms](#optional-terms) |
+| optional | COP feedback, cold-snap pre-charge and/or wind, **off by default**; the solar, room-error integral and load terms can be switched off — see [Optional terms](#optional-terms) |
 
 Indoor deviation from the target is a **cap** only (a warm house blocks upward
 adjustment, a cold house blocks downward), it never drives a term. Points are
-clamped to 10–80 °C and fall toward warmer outdoors.
+clamped to 10–80 °C and fall toward warmer outdoors. The load term is one of
+the measured terms (on by default): `load: false` silences it outright, while
+the `r2_opaque` gate below silences it per model.
 
 The load term's input is a rolling mean of `heatingpower` accumulated at poll
 resolution over two hours (`HeatingPowerWindow`), not the instantaneous figure —
@@ -830,7 +832,7 @@ Entities:
   no conversion produced the value), `outdoor_temp_c`
   (the measured air temperature; `outdoor_c` is the *term*, in kelvin and
   clamped ±1 K, so the two must not be read as each other), `load_c`, `cop_c`, `precharge_c`,
-  `wind_c`, `terms` (which of the five are switched on), `wind_valid` (the
+  `wind_c`, `terms` (which of the six are switched on), `wind_valid` (the
   coupled fit), `wind_identifiable` (any usable coefficient at all, which is
   what the card needs since a winter pair can act while `wind_valid` is false), the
   evidence counts `wind_cold_hours` / `wind_required_cold_hours` and
@@ -1132,10 +1134,11 @@ was external control rather than a failure of ours.
 Optional terms are persisted with the rest of the curve state and have a switch
 in the integration's **Configure** dialog as well as in
 `qvantum.set_curve_terms`. COP feedback, pre-charge and wind default to off; the
-**solar term defaults to on** because it is identified and measured on your own
-history, and it can be switched off for an A/B (the room error is the outcome to
-compare). A switch can silence a valid model, never force an invalid one — so
-"on" with an unidentifiable coefficient still applies nothing.
+**solar term**, the **room-error integral** and the **load term** default to on
+because their inputs are measured on your own history or readings, and each can
+be switched off for an A/B (the room error is the outcome to compare). A switch
+can silence a valid model, never force an invalid one — so "on" with an
+unidentifiable coefficient still applies nothing.
 
 **One writer:** disable Home Assistant automations that write the curve offset
 (holding 15) while the switch is on, otherwise solar gain is applied twice.
@@ -1311,9 +1314,16 @@ Control-loop terms beyond the three forecast terms only act while the curve is
 active, and are switched with `qvantum.set_curve_terms` (persisted in the curve
 Store). The three caller-supplied terms (COP feedback, pre-charge, room
 integral) are sanitised at the `compute_curve` boundary: a non-finite value
-reads as 0.0 rather than clamping the shared total to its maximum. The **room-error integral** is on by default (its input is the measured
-room error; see *Room-error integral* above) and the rest are off, because they
+reads as 0.0 rather than clamping the shared total to its maximum. The **room-error integral**, the **solar term** and the **load term** are on by default (their inputs are
+measured; see *Room-error integral* above) and the rest are off, because they
 rest on models that are heuristic or identified per installation:
+
+- **Load term** (`load: false` disables it) is the one-sided reduction when the
+  measured heating power (a 2 h mean over whole compressor cycles, idle time
+  included) falls below the model demand at the target indoor temperature. It
+  is already gated by the hourly model's `r2_opaque ≥ 0.3`; the switch silences
+  it on its own so an installation can run an A/B (or stop it explicitly when
+  the gate would let it act but the house does not agree).
 
 - **COP feedback** (`cop_feedback: true`) reduces the shared adjustment, by
   at most 1 °C, when the instantaneous heating COP falls below a learned

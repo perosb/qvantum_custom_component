@@ -1659,6 +1659,25 @@ def test_compute_curve_combines_terms_and_clamps_total() -> None:
     assert result.as_dict()["curve_minus_30"] == 57.0
 
 
+def test_compute_curve_load_switch_silences_only_the_load_term() -> None:
+    kwargs = dict(
+        baseline=BASELINE,
+        now_ts=DAY0,
+        forecast_temperature=forecast_map(0.0, now_ts=DAY0),
+        ghi_by_hour=ghi_flat(0.0, now_ts=DAY0),
+        model=make_model(),
+        indoor_target_c=21.0,
+        q_actual_w=0.0,
+    )
+    on = compute_curve(**kwargs)
+    off = compute_curve(**kwargs, load_enabled=False)
+
+    assert on.load_c == pytest.approx(-LOAD_MAX_C)
+    assert off.load_c == 0.0
+    # The switch silences the load term alone; the other terms are unchanged.
+    assert off.adjustment_c == pytest.approx(on.adjustment_c - on.load_c)
+
+
 def test_an_ulp_over_the_band_edge_is_not_a_clamp() -> None:
     """The live case, exactly: the total sits 7e-16 under its own floor.
 

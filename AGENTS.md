@@ -819,10 +819,10 @@ back adjusted; `docs/heating-curve.md` is the full description
 (readiness, room gain, trims, solar and wind identification, write policy, card).
 The rules that must not drift:
 
-- Optional terms are **off by default** (COP feedback, pre-charge, wind); solar
-  and the room-error integral are on because their inputs are measured. The rule
-  is *identified/measured terms on, heuristic ones off*: a switch can only
-  silence a valid model, never force an invalid one to act.
+- Optional terms are **off by default** (COP feedback, pre-charge, wind); solar,
+  the room-error integral and the load term are on because their inputs are
+  measured. The rule is *identified/measured terms on, heuristic ones off*: a
+  switch can only silence a valid model, never force an invalid one to act.
 - The wind coefficient is a **shrinkage toward a fleet prior**, not a local
   measurement: the day-block fit and a night/constant-temperature fit of the same
   house land a factor of two apart (0.71 vs 1.39 W/K per m/s) at t ~1.3 each, so

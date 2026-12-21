@@ -1013,7 +1013,8 @@
           "curve_cop_feedback_term": "COP-feedback term",
           "curve_precharge_term": "Pre-charge term",
           "curve_wind_term": "Wind term",
-          "curve_room_integral_term": "Room-error integral"
+          "curve_room_integral_term": "Room-error integral",
+          "curve_load_term": "Load term"
         },
         "data_description": {
           "modbus_scan_interval": "How often to poll the heat pump over Modbus TCP. Minimum is 5 seconds. Default is 15 seconds.",
@@ -1025,7 +1026,8 @@
           "curve_cop_feedback_term": "Reduces the supply while the measured COP is below its learned reference",
           "curve_precharge_term": "Raises the supply ahead of a forecast cold snap",
           "curve_wind_term": "Raises the supply while an identified wind sensitivity reports extra loss",
-          "curve_room_integral_term": "Lowers the supply while the 24 h room error stays above its dead band; on by default, and it only ever lowers the curve."
+          "curve_room_integral_term": "Lowers the supply while the 24 h room error stays above its dead band; on by default, and it only ever lowers the curve.",
+          "curve_load_term": "Lowers the supply when the measured heating power falls short of the model's demand at the target indoor temperature; measured and on by default, and it only ever lowers the curve."
         },
         "description": "Settings for the current connection mode. Use reconfigure to switch between cloud and Modbus.",
         "title": "Options"
@@ -1080,6 +1082,10 @@
         "room_integral": {
           "name": "Room-error integral",
           "description": "Lower supply while the 24 h room error stays above its dead band; on by default, and it can only lower the curve"
+        },
+        "load": {
+          "name": "Load term",
+          "description": "Lowers the supply when the measured heating power falls short of the model's demand; on by default, and it only ever lowers the curve"
         }
       }
     },

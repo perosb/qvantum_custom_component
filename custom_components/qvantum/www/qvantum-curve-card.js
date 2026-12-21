@@ -1090,14 +1090,18 @@ class QvantumCurveCard extends HTMLElement {
       // The load term is gated on 30 minutes of observed evidence, so a bare
       // "+0.0 K" hides whether it balances or is still filling after a restart.
       // The coverage says which, and the mean says what it is balancing.
-      term(
-        t.tLoad,
-        a.load,
-        "",
-        a.loadCoverage !== null && Math.abs(a.load ?? 0) < 0.05
-          ? `${fmt(a.loadCoverage, 1)} ${t.hours}`
-          : "",
-      ),
+      // Off is a switch state like the room integral: show it instead of a
+      // zero that would read as an observed balance.
+      a.terms.load
+        ? term(
+            t.tLoad,
+            a.load,
+            "",
+            a.loadCoverage !== null && Math.abs(a.load ?? 0) < 0.05
+              ? `${fmt(a.loadCoverage, 1)} ${t.hours}`
+              : "",
+          )
+        : term(`${t.tLoad} (${t.off})`, null, "idle"),
       term(t.tTrims, trimNow),
       term(t.tTotal, a.total, "total"),
     ];

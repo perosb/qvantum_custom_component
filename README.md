@@ -123,9 +123,11 @@ so it still heats while nothing is supervising it.
 
 Optional terms via `qvantum.set_curve_terms` — **wind** (raise supply while an
 identified wind sensitivity reports extra loss), **COP feedback** (reduce supply
-while the measured COP is below its learned reference) and **cold-snap
-pre-charge** (raise supply ahead of a forecast temperature drop) — are off by
-default and never override the indoor cap or the pump's supply limits. Once the
+while the measured COP is below its learned reference), **cold-snap
+pre-charge** (raise supply ahead of a forecast temperature drop), and the
+switchable measured terms **solar**, **room-error integral** and **load**
+(on by default; the first three are off) — never override the indoor cap or the
+pump's supply limits. Once the
 curve is active and a usable wind coefficient exists, a repair issue asks
 whether to switch the wind term on; it is never enabled by itself. If the
 pump leaves the curve (the app or a cloud profile changed the curve type), the
@@ -173,7 +175,9 @@ Cloud extra ventilation is a timed boost; local Modbus fan extra is a sticky pre
 
 Adaptive-curve control. `set_curve_control` switches between
 `shadow` and `active`; `set_curve_terms` toggles the optional control terms.
-Both are off/opt-in by default.
+Curve writing is opt-in (it starts in shadow); the measured terms (solar,
+room-error integral, load) are on by default and the heuristic ones (COP
+feedback, pre-charge, wind) are off.
 
 ```yaml
 service: qvantum.set_curve_terms

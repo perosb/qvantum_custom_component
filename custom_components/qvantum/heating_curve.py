@@ -2094,6 +2094,7 @@ def compute_curve(
     wind_by_hour: Mapping[int, float] | None = None,
     wind_enabled: bool = False,
     solar_enabled: bool = True,
+    load_enabled: bool = True,
     supply_temperature_c: float | None = None,
     room_temperature_c: float | None = None,
 ) -> CurveResult:
@@ -2158,15 +2159,19 @@ def compute_curve(
         if wind_enabled
         else 0.0
     )
-    load_c = load_adjustment_c(
-        model,
-        q_actual_w,
-        indoor_target_c,
-        forecast_now,
-        ghi_by_hour,
-        now_ts,
-        daily_model,
-        compressor_power_w,
+    load_c = (
+        load_adjustment_c(
+            model,
+            q_actual_w,
+            indoor_target_c,
+            forecast_now,
+            ghi_by_hour,
+            now_ts,
+            daily_model,
+            compressor_power_w,
+        )
+        if load_enabled
+        else 0.0
     )
 
     total = _clamp(
