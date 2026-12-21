@@ -232,7 +232,7 @@ class QvantumCurveAwaySwitch(QvantumEntity, SwitchEntity):
 
     Local curve state only: it changes the target the curve regulates to (never
     the pump's setpoint), and the pump's own vacation mode suspends it. It is
-    available on any transport because it writes nothing to the pump.
+    created on any transport and offered only while the curve can write.
     """
 
     _attr_icon = "mdi:home-export-outline"

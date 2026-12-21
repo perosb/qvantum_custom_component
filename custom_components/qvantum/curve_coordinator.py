@@ -4720,7 +4720,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             vacation_on=vacation_on,
         )
         self._away_effective_target_c = away_target
-        self._away_suspended_by = "vacation_mode" if vacation_on else None
+        self._away_suspended_by = (
+            "vacation_mode"
+            if vacation_on and bool(getattr(self, "_away", {}).get("enabled", False))
+            else None
+        )
         room_values = (
             values
             if away_target is None

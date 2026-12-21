@@ -1243,8 +1243,9 @@ The curve can hold the house a little lower while it is empty **without
 touching the pump's setpoint or vacation mode**. Two local entities carry it:
 the switch `adaptive_curve_away_mode` and the number
 `adaptive_curve_away_lowering` (1–6 K in 0.5 K steps, default 2 K). Both are
-persisted in the curve store and available on either transport — they write
-nothing to the pump.
+persisted in the curve store and created on either transport — they write
+nothing to the pump, and are offered (available) only while the curve's
+transport can write, because without writes the hold cannot act.
 
 The mechanism is one substitution: while away is on (and the pump's own
 `vacation_mode` is off), the curve uses an **effective target**
