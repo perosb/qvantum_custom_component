@@ -5953,6 +5953,15 @@ async def test_recalibrate_bypasses_the_daily_throttle() -> None:
     coordinator._daily_model = make_daily_model(
         wind_hours=264, wind_cold_hours=37, wind_valid=False, wind_notes="too few"
     )
+    from custom_components.qvantum.heating_curve import InternalGainProfile
+
+    coordinator._internal_gain = InternalGainProfile(
+        valid=True,
+        buckets_c={18: 0.1974},
+        sample_days=30,
+        t_max=9.27,
+        fitted_at=time.time() - 3600.0,
+    )
 
     result = await coordinator.async_recalibrate()
 
@@ -5963,6 +5972,11 @@ async def test_recalibrate_bypasses_the_daily_throttle() -> None:
     assert result["wind_hours"] == 264
     assert result["wind_valid"] is False
     assert result["wind_notes"] == "too few"
+    assert result["internal_gain_valid"] is True
+    assert result["internal_gain_days"] == 30
+    assert result["internal_gain_t_max"] == pytest.approx(9.27)
+    assert result["internal_gain_buckets_c"] == {"18": 0.1974}
+    assert result["internal_gain_age_hours"] == pytest.approx(1.0, abs=0.05)
 
 
 async def test_the_wind_column_round_trips_with_the_daily_model() -> None:
