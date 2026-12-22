@@ -8384,25 +8384,13 @@ async def test_calibrate_fits_the_internal_gain_profile_and_away_skips_it() -> N
 
 def test_away_interval_state_validation_and_migration() -> None:
     now = 1_800_000_000.0
-    # Legacy open state: enabled + started_ts.
+    # No legacy reconstruction: an absent list excludes nothing.
     assert cc._away_intervals_from_state(
-        None, enabled=True, ended_ts=None, started_ts=now - 3600, now_ts=now
-    ) == [[now - 3600, None]]
-    # Legacy closed state with both endpoints.
+        None, enabled=True, ended_ts=None, now_ts=now
+    ) == []
     assert cc._away_intervals_from_state(
-        None, enabled=False, ended_ts=now - 100, started_ts=now - 500, now_ts=now
-    ) == [[now - 500, now - 100]]
-    # Legacy ended-only state: conservative sentinel equals the old min_ts cut.
-    assert cc._away_intervals_from_state(
-        None, enabled=False, ended_ts=now - 100, started_ts=None, now_ts=now
-    ) == [[0.0, now - 100]]
-    # Legacy started-only without end (crash mid-hold, disabled): documented gap.
-    assert (
-        cc._away_intervals_from_state(
-            None, enabled=False, ended_ts=None, started_ts=now - 100, now_ts=now
-        )
-        == []
-    )
+        None, enabled=False, ended_ts=now - 100, now_ts=now
+    ) == []
     # Explicit intervals are authoritative; malformed, negative, future and
     # inverted entries are dropped; an open interval needs enabled.
     raw = [
@@ -8414,10 +8402,10 @@ def test_away_interval_state_validation_and_migration() -> None:
         [now - 700, now - 800],
     ]
     assert cc._away_intervals_from_state(
-        raw, enabled=True, ended_ts=None, started_ts=None, now_ts=now
+        raw, enabled=True, ended_ts=None, now_ts=now
     ) == [[now - 300, now - 100], [now - 50, None]]
     assert cc._away_intervals_from_state(
-        raw[:2], enabled=False, ended_ts=now, started_ts=None, now_ts=now
+        raw[:2], enabled=False, ended_ts=now, now_ts=now
     ) == [[now - 300, now - 100], [now - 50, now]]
     # Pruning drops closed intervals older than the fit window and caps at 8.
     intervals = [[now - 40 * 86400, now - 39 * 86400]] + [
@@ -8486,9 +8474,9 @@ async def test_legacy_end_only_state_migrates_on_restore_and_cloud_force_off() -
     restored._main.transport = "modbus"
     restored._main.set_tap_water_pair_override = MagicMock()
     await restored.async_restore()
-    assert restored._away["intervals"] == [[0.0, now - 7200]]
+    assert restored._away["intervals"] == []
 
-    # Cloud force-off closes the open legacy interval before clearing started_ts.
+    # Cloud force-off closes an explicitly open interval before clearing started_ts.
     payload_cloud = {
         "away": {
             "enabled": True,
@@ -8496,6 +8484,7 @@ async def test_legacy_end_only_state_migrates_on_restore_and_cloud_force_off() -
             "ended_ts": None,
             "started_ts": now - 3600,
             "return_ts": None,
+            "intervals": [[now - 3600, None]],
         }
     }
 
@@ -8594,8 +8583,8 @@ async def test_calibrate_excludes_away_intervals_and_keeps_pre_away_days() -> No
         assert coordinator._internal_gain is not None
         assert coordinator._internal_gain.valid is True
 
-        # Without an interval, a legacy ended-only state keeps the old
-        # conservative cut (only 17 days after ended_ts -> invalid).
+        # Without an explicit intervals list nothing is excluded; the full
+        # 30-day window stays usable.
         legacy = build()
         legacy._away = {
             "enabled": False,
@@ -8605,7 +8594,7 @@ async def test_calibrate_excludes_away_intervals_and_keeps_pre_away_days() -> No
         }
         await legacy._async_calibrate(float(now))
         assert legacy._internal_gain is not None
-        assert legacy._internal_gain.valid is False
+        assert legacy._internal_gain.valid is True
 
         # Several intervals in the window are all excluded.
         multi = build()

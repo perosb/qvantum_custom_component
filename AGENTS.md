@@ -950,9 +950,9 @@ The rules that must not drift:
   48 h profile age limit; cleared on setpoint change/reversion, skipped during
   away; after an away hold its persisted `away.intervals` timestamps are
   excluded from the 30-day errors/power maps instead of cutting at
-  `away.ended_ts` (pre-away data is kept; legacy ended-only state migrates to
-  the sentinel `[0.0, ended_ts]`); exported as `curve.internal_gain` in summary
-  schema 31 even while the term is off.
+  `away.ended_ts` (pre-away data is kept; a state without `intervals` excludes
+  nothing); exported as `curve.internal_gain` in summary schema 31 even while
+  the term is off.
 - The comfort sensor's comparable fields (`band_c`, `share_under`,
   `hours_under`, `hours_total`) are exported as `curve.comfort` in summary
   schema 32; raw K·h and the night/day split stay local (regime-relative).
