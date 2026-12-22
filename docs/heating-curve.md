@@ -1406,9 +1406,8 @@ solar model:
   the timestamps inside those intervals are excluded from the errors/power
   maps (a day split below 4 qualifying hours drops through
   `INTERNAL_GAIN_MIN_DAY_HOURS`), so pre-away data is kept and the profile
-  recovers immediately instead of restarting at `away.ended_ts`. A legacy
-  state with only `away.ended_ts` migrates to the conservative sentinel
-  `[0.0, ended_ts]` (same cut as the old `min_ts` rule).
+  recovers immediately instead of restarting at `away.ended_ts`. There is no
+  legacy reconstruction: a state without `intervals` excludes nothing.
 - **Surfaces:** `internal_gain_c` in the adjustment breakdown, snapshot,
   deviation sensor attributes, diagnostics (`internal_gain` block with buckets,
   per-block t and days, age/stale, excluded sunny hours) and the card term row

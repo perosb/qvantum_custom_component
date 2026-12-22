@@ -1181,29 +1181,18 @@ def _away_intervals_from_state(
     *,
     enabled: bool,
     ended_ts: Any,
-    started_ts: Any,
     now_ts: float,
 ) -> list[list[float | None]]:
-    """Validate the persisted away intervals, migrating the legacy state.
+    """Validate the persisted away intervals.
 
-    ``value is None`` means the key was absent (a main/pre-release state):
-    migrate ``started_ts``/``ended_ts``. An ended-only legacy state gets the
-    conservative sentinel ``[0.0, ended_ts]`` — the same cut the old
-    ``min_ts = ended_ts`` filter applied, so contaminated away hours never
-    enter the fit on upgrade.
+    There is no legacy reconstruction: an absent list is empty (keep all
+    data), and only explicit intervals exclude hours from the fit.
     """
     now = finite(now_ts)
     limit = (now if now is not None else 0.0) + 3600.0
     enabled_b = bool(enabled)
     ended = finite(ended_ts)
-    started = finite(started_ts)
     if value is None:
-        if enabled_b and started is not None and 0.0 <= started <= limit:
-            return [[started, None]]
-        if ended is not None and 0.0 <= ended <= limit:
-            if started is not None and 0.0 <= started < ended:
-                return [[started, ended]]
-            return [[0.0, ended]]
         return []
     if not isinstance(value, (list, tuple)):
         return []
@@ -1252,12 +1241,11 @@ def _prune_away_intervals(
 
 
 def _close_away_interval(away: dict[str, Any], ended_ts: float) -> None:
-    """Close the open away interval (or synthesize one from ``started_ts``)."""
+    """Close the open away interval."""
     intervals = away.get("intervals")
     if not isinstance(intervals, list):
         intervals = []
         away["intervals"] = intervals
-    closed = False
     for item in intervals:
         if (
             isinstance(item, list)
@@ -1267,11 +1255,6 @@ def _close_away_interval(away: dict[str, Any], ended_ts: float) -> None:
             start = finite(item[0])
             if start is not None and start < ended_ts:
                 item[1] = ended_ts
-                closed = True
-    if not closed:
-        start = finite(away.get("started_ts"))
-        if start is not None and start < ended_ts:
-            intervals.append([start, ended_ts])
     if isinstance(away.get("intervals"), list):
         away["intervals"] = _prune_away_intervals(
             away["intervals"], ended_ts
@@ -1976,7 +1959,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                             getattr(self, "_away", {}).get("enabled", False)
                         ),
                         ended_ts=getattr(self, "_away", {}).get("ended_ts"),
-                        started_ts=getattr(self, "_away", {}).get("started_ts"),
                         now_ts=dt_util.utcnow().timestamp(),
                     ),
                     dt_util.utcnow().timestamp(),
@@ -2500,7 +2482,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 away_state.get("intervals"),
                 enabled=bool(self._away.get("enabled", False)),
                 ended_ts=self._away.get("ended_ts"),
-                started_ts=self._away.get("started_ts"),
                 now_ts=restore_now,
             )
         # Away is Modbus-only: cloud uses the pump's own vacation_mode switch.
@@ -4368,7 +4349,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     away_state.get("intervals"),
                     enabled=bool(away_state.get("enabled", False)),
                     ended_ts=away_state.get("ended_ts"),
-                    started_ts=away_state.get("started_ts"),
                     now_ts=float(now_ts),
                 )
                 excluded = [

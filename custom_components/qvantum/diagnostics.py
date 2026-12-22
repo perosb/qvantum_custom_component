@@ -828,7 +828,6 @@ def _diag_away_intervals(
             away.get("intervals"),
             enabled=bool(away.get("enabled", False)),
             ended_ts=away.get("ended_ts"),
-            started_ts=away.get("started_ts"),
             now_ts=now_ts,
         ),
         now_ts,
