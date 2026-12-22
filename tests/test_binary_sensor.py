@@ -253,18 +253,26 @@ async def test_async_setup_entry(
         # Check that entities were added
         assert async_add_entities.called
         entities = async_add_entities.call_args[0][0]
-        assert len(entities) == 17
+        assert len(entities) == 23
 
-        # Check that we have the expected sensor types
+        # Check that we have the expected sensor types. The six disabled-by-
+        # default names are created too, so they exist as opt-in registry
+        # entries instead of sitting in the fetch-universe loop.
         sensor_names = [
             "additionreleased",
+            "cloud_connected",
+            "compressor_blocked",
             "compressorreleased",
             "cooling_enabled",
             "coolingdemand",
             "coolingreleased",
             "dhwdemand",
+            "freeze_protection_active",
             "heatingdemand",
             "heatingreleased",
+            "time_to_defrost",
+            "unit_state",
+            "wifi_connected",
             "picpin_relay_gp10",
             "picpin_relay_gp3",
             "picpin_relay_ha12",
@@ -410,3 +418,25 @@ async def test_async_setup_entry_creates_efficiency_binary(
     assert warning.is_on is None
     assert trend.available is False
     assert warning.available is False
+
+def test_every_binary_sensor_name_is_in_the_http_fetch_universe_or_disabled():
+    """A default-enabled name missing from the HTTP lists can never be created.
+
+    The cloud payload is requested by name, and the binary-sensor platform
+    skips an enabled-by-default key that is absent from the payload, so a name
+    outside the fetch lists sits in the silent loop: not fetched -> not in
+    ``values`` -> no entity -> not in the registry -> not fetched.
+    """
+    from custom_components.qvantum.const import (
+        BINARY_SENSOR_NAMES,
+        DEFAULT_DISABLED_HTTP_METRICS,
+        DEFAULT_ENABLED_HTTP_METRICS,
+        REQUIRED_METRICS,
+    )
+
+    allowed = (
+        set(DEFAULT_ENABLED_HTTP_METRICS)
+        | set(DEFAULT_DISABLED_HTTP_METRICS)
+        | set(REQUIRED_METRICS)
+    )
+    assert sorted(set(BINARY_SENSOR_NAMES) - allowed) == []

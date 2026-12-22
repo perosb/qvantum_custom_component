@@ -585,7 +585,11 @@ polled — and the binary-sensor platform skips an enabled-by-default key that i
 absent from the payload, which closes the loop silently (not fetched → no
 entity → not in the registry → not fetched). `tests/test_modbus_contract.py` pins
 the invariant for every pollable binary sensor and carries the measurement
-behind it. A disabled entity
+behind it; `tests/test_binary_sensor.py` pins the same rule for the HTTP list
+(a cloud payload is requested by name, so the two transports need separate
+guards). `alarm_active` is the one derived binary sensor (from `active_alarms`).
+Names the cloud may not answer are disabled by default on HTTP; a name with no
+Modbus register (`cooling_enabled`) is disabled by default on Modbus. A disabled entity
 records no statistics, so a metric some fit reads must not be moved into a
 disabled list.
 

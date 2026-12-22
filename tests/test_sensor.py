@@ -2373,6 +2373,7 @@ class TestSensorSetup:
             "compressorreleased",
             "additionreleased",
             "unit_state",
+            "cooling_enabled",
         }
 
         # Mark config entry as Modbus mode
