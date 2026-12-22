@@ -1405,7 +1405,9 @@ solar model:
 - **Surfaces:** `internal_gain_c` in the adjustment breakdown, snapshot,
   deviation sensor attributes, diagnostics (`internal_gain` block with buckets,
   per-block t and days, age/stale, excluded sunny hours) and the card term row
-  (on/off; the switch is in the options dialog and `qvantum.set_curve_terms`).
+  (the kelvin correction while enabled, `ingen giltig profil` instead of "off"
+  when enabled without a valid profile, and off only when the switch is off;
+  the switch is in the options dialog and `qvantum.set_curve_terms`).
   `qvantum.recalibrate` returns a short summary (`internal_gain_valid`,
   `internal_gain_days`, `internal_gain_t_max`, `internal_gain_buckets_c`,
   `internal_gain_age_hours`) so the profile can be judged without opening the
