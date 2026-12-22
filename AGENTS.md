@@ -213,6 +213,12 @@ Device-registry lookups are **scoped to the owning config entry**:
   working in HA 2027.8. Same for `via_device` in `async_get_or_create` /
   `DeviceInfo` — pass `via_device_id`. Do not create or look up devices inside the library.
 
+Setup raises `ConfigEntryNotReady` when the device identity is still missing after
+the second refresh, so Home Assistant retries the entry instead of marking it
+terminally failed. The extra-DHW restore callback armed during the attempt is
+cancelled first (the persisted deadline stays), so the retry's restored timer is
+the only one.
+
 ## Git
 
 **Never push to `main`** (no force). Land only via PR and squash-merge it **once
