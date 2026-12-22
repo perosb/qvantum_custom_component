@@ -1171,7 +1171,38 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             "started_ts": getattr(coordinator, "_away", {}).get("started_ts")
             if isinstance(getattr(coordinator, "_away", None), dict)
             else None,
-
+            "dhw_lowering_c": getattr(
+                coordinator, "away_dhw_lowering_c", None
+            ),
+            "dhw_original_pair": getattr(coordinator, "_away", {}).get(
+                "dhw_original_pair"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
+            "dhw_applied_pair": getattr(coordinator, "_away", {}).get(
+                "dhw_applied_pair"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
+            "dhw_since_ts": getattr(coordinator, "_away", {}).get("dhw_since_ts")
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
+            "dhw_suspended_by": getattr(
+                coordinator, "_away_dhw_suspended_by", None
+            ),
+            "dhw_restore_pending": bool(
+                getattr(coordinator, "away_dhw_restore_pending", False)
+            ),
+            "dhw_seen_applied": bool(
+                getattr(coordinator, "_away", {}).get("dhw_seen_applied", False)
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else False,
+            "dhw_released_by": getattr(coordinator, "_away", {}).get(
+                "dhw_released_by"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
         },
         # The bounded write journal: which knot moved, when, from what to what
         # and which driver did it.

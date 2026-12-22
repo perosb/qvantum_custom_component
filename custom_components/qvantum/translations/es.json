@@ -861,6 +861,9 @@
       },
       "room_sensor_offset": {
         "name": "Desplazamiento de sensor de habitación: {sensor}"
+      },
+      "adaptive_curve_away_dhw_lowering": {
+        "name": "Curva de calefacción adaptativa: reducción agua caliente ausencia"
       }
     },
     "climate": {

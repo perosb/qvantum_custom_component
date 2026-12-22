@@ -41,6 +41,17 @@ the state and never part of an issue text.
 all** — no level exists, and the entity reports `unknown` with the pair and
 `nearest_capacity` as attributes.
 
+**One exception:** while the adaptive curve's away hold is lowering the pair
+(`adaptive_curve_away_dhw_lowering` > 0 and the hold active), the curve
+coordinator registers an override on the main coordinator. When the reported
+pair equals our shifted `applied_pair`, the capacity is derived from the
+borrowed `original_pair` (state, attributes and issue check) and no unmapped
+issue is raised; the entity's attributes also carry `away_original_pair`,
+`away_applied_pair` and `away_dhw_lowering_k`. The override is registered
+before the write and restored before the first poll on startup; a third pair
+changed externally releases it (`external_change`). The entity pair itself is
+the shifted one while the hold lasts. Details in `docs/heating-curve.md`.
+
 A transport label that disagrees with a *mapped* pair is deliberately **not** an
 issue. The level is our own label derived from the pair, the cloud's is the
 app's, and the entity already reports both: the state comes from the pair, and

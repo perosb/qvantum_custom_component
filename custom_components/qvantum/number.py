@@ -152,6 +152,10 @@ async def async_setup_entry(
             QvantumCurveAwayLoweringNumber(curve_coordinator, device)
         )
         allowed_number_metrics.add("number_adaptive_curve_away_lowering")
+        sensors.append(
+            QvantumCurveAwayDhwLoweringNumber(curve_coordinator, device)
+        )
+        allowed_number_metrics.add("number_adaptive_curve_away_dhw_lowering")
     room_sensors = getattr(coordinator, "external_room_temp_entities", None)
     if getattr(coordinator, "modbus_enabled", False) and isinstance(
         room_sensors, list
@@ -359,6 +363,11 @@ class QvantumNumberEntity(QvantumEntity, NumberEntity):
                 self._values.get("tap_water_start"),
                 self._values.get("tap_water_stop"),
             )
+            override = getattr(self.coordinator, "tap_water_pair_override", None)
+            if isinstance(override, dict) and pair == tuple(
+                override.get("applied_pair", ())
+            ):
+                pair = tuple(override["original_pair"])
             if pair[0] is not None and pair[1] is not None:
                 return TAP_WATER_CAPACITY_MAPPINGS.get(pair)
 
@@ -371,18 +380,31 @@ class QvantumNumberEntity(QvantumEntity, NumberEntity):
             return None
         start = self._values.get("tap_water_start")
         stop = self._values.get("tap_water_stop")
-        pair_mapped = (start, stop) in TAP_WATER_CAPACITY_MAPPINGS
-        return {
+        override = getattr(self.coordinator, "tap_water_pair_override", None)
+        effective = (start, stop)
+        if isinstance(override, dict) and effective == tuple(
+            override.get("applied_pair", ())
+        ):
+            effective = tuple(override["original_pair"])
+        pair_mapped = effective in TAP_WATER_CAPACITY_MAPPINGS
+        attrs: dict[str, object] = {
             "start_stop_pair": [start, stop],
             "pair_mapped": pair_mapped,
             # Only a hint for the repair issue's text; never the state.
             "nearest_capacity": (
-                None if pair_mapped else nearest_tap_water_capacity_level(stop)
+                None if pair_mapped else nearest_tap_water_capacity_level(effective[1])
             ),
             # What the transport itself reported (cloud sends a level; Modbus
             # has no such register), `None` when there is nothing to compare.
             "reported_capacity": self._values.get(self._metric_key),
         }
+        if isinstance(override, dict):
+            attrs["away_original_pair"] = list(override["original_pair"])
+            attrs["away_applied_pair"] = list(override["applied_pair"])
+            attrs["away_dhw_lowering_k"] = (
+                override["original_pair"][0] - override["applied_pair"][0]
+            )
+        return attrs
 
     @property
     def available(self):
@@ -591,3 +613,81 @@ class QvantumCurveAwayLoweringNumber(QvantumEntity, NumberEntity):
                 "Write access or adaptive curve control is not enabled"
             )
         await self._curve.async_set_away_lowering(value)
+
+
+class QvantumCurveAwayDhwLoweringNumber(QvantumEntity, NumberEntity):
+    """How many kelvin the DHW pair is lowered while away (0 = off)."""
+
+    _attr_icon = "mdi:water-boiler-alert"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 10.0
+    _attr_native_step = 1.0
+    _attr_native_unit_of_measurement = "K"
+
+    def __init__(
+        self,
+        curve_coordinator: QvantumCurveCoordinator,
+        device: DeviceInfo,
+    ) -> None:
+        super().__init__(
+            curve_coordinator, "adaptive_curve_away_dhw_lowering", device
+        )
+        self._curve = curve_coordinator
+        self._attr_unique_id = (
+            f"qvantum_number_adaptive_curve_away_dhw_lowering_{self._hpid}"
+        )
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Stable English slug."""
+        return "adaptive_curve_away_dhw_lowering"
+
+    async def async_added_to_hass(self) -> None:
+        """Follow away-state changes from the curve coordinator."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._curve.async_add_listener(self._handle_curve_update)
+        )
+
+    @callback
+    def _handle_curve_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> float:
+        """Return the configured DHW lowering in kelvin."""
+        return self._curve.away_dhw_lowering_c
+
+    @property
+    def available(self) -> bool:
+        """Only offer the number when the curve could actually act on it."""
+        if not super().available:
+            return False
+        return bool(getattr(self._curve, "writable", False)) and bool(
+            getattr(self._curve, "active", False)
+        )
+
+    @property
+    def native_min_value(self) -> float:
+        """Return the minimum lowering."""
+        return self._attr_native_min_value
+
+    @property
+    def native_max_value(self) -> float:
+        """Return the maximum lowering."""
+        return self._attr_native_max_value
+
+    @property
+    def native_step(self) -> float:
+        """Return the 1 K step."""
+        return self._attr_native_step
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Persist a new lowering; the curve applies it on the next cycle."""
+        if not getattr(self._curve, "writable", False) or not getattr(
+            self._curve, "active", False
+        ):
+            raise HomeAssistantError(
+                "Write access or adaptive curve control is not enabled"
+            )
+        await self._curve.async_set_away_dhw_lowering(value)

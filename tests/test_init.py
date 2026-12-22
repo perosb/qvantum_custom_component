@@ -1836,3 +1836,181 @@ class TestCurveHandBackOnCloud:
         with patches[0], patches[1], patches[2]:
             assert not await _async_hand_back_curve(hass, entry, reason="removing")
         client.close.assert_awaited_once()
+
+
+class TestAwayDhwRestoreOnRemoval:
+    """The persisted borrowed DHW pair is given back on entry removal."""
+
+    @staticmethod
+    def _entry(cloud=False):
+        entry = MagicMock()
+        entry.entry_id = "entry-away"
+        entry.unique_id = "3010100244154033"
+        entry.options = (
+            {}
+            if cloud
+            else {"modbus_tcp": True, "modbus_write": True}
+        )
+        entry.data = (
+            {"username": "u", "password": "p"} if cloud else {}
+        )
+        entry.runtime_data = None
+        return entry
+
+    @staticmethod
+    def _store(pair=(55, 70)):
+        store = MagicMock()
+        store.async_load = AsyncMock(
+            return_value={
+                "away": {
+                    "dhw_original_pair": list(pair),
+                    "dhw_applied_pair": [50, 65],
+                    "dhw_since_ts": 1.0,
+                    "dhw_seen_applied": True,
+                }
+            }
+        )
+        store.async_save = AsyncMock()
+        return store
+
+    @pytest.mark.asyncio
+    async def test_modbus_removal_restores_the_original_pair(self, hass):
+        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+
+        entry = self._entry()
+        store = self._store()
+        client = MagicMock()
+        client.set_tap_water = AsyncMock(return_value={"status": "APPLIED"})
+        client.close = AsyncMock()
+
+        @asynccontextmanager
+        async def unit(_hass, _entry):
+            yield MagicMock()
+
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit",
+                new=unit,
+            ),
+            patch(
+                "custom_components.qvantum.QvantumModbusClient",
+                return_value=client,
+            ),
+        ):
+            assert await _async_restore_away_dhw_on_removal(
+                hass, entry, reason="removing"
+            )
+
+        client.set_tap_water.assert_awaited_once_with(
+            entry.unique_id, start=55, stop=70
+        )
+        saved = store.async_save.call_args.args[0]
+        assert saved["away"]["dhw_original_pair"] is None
+        assert saved["away"]["dhw_applied_pair"] is None
+        client.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_cloud_removal_uses_a_fresh_client_and_failure_keeps_state(
+        self, hass
+    ):
+        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+
+        entry = self._entry(cloud=True)
+        store = self._store()
+        client = MagicMock()
+        client.set_tap_water = AsyncMock(
+            return_value={"status": "APPLIED", "res": {}}
+        )
+        client.close = AsyncMock()
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum.QvantumCloudClient",
+                return_value=client,
+            ),
+            patch(
+                "custom_components.qvantum.async_get_clientsession",
+                return_value=MagicMock(),
+            ),
+        ):
+            assert await _async_restore_away_dhw_on_removal(
+                hass, entry, reason="removing"
+            )
+        client.set_tap_water.assert_awaited_once_with(
+            entry.unique_id, start=55, stop=70
+        )
+        assert store.async_save.await_count == 1
+
+        # Not applied: state is kept for the next attempt and nothing saved.
+        store = self._store()
+        client.set_tap_water = AsyncMock(return_value={"status": "FAILED"})
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum.QvantumCloudClient",
+                return_value=client,
+            ),
+            patch(
+                "custom_components.qvantum.async_get_clientsession",
+                return_value=MagicMock(),
+            ),
+        ):
+            assert not await _async_restore_away_dhw_on_removal(
+                hass, entry, reason="removing"
+            )
+        store.async_save.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_missing_or_invalid_store_state_is_a_noop(self, hass):
+        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+
+        entry = self._entry()
+        store = MagicMock()
+        store.async_load = AsyncMock(return_value={"away": {}})
+        with patch("homeassistant.helpers.storage.Store", return_value=store):
+            assert not await _async_restore_away_dhw_on_removal(
+                hass, entry, reason="removing"
+            )
+        store = MagicMock()
+        store.async_load = AsyncMock(return_value={"away": {"dhw_original_pair": [60, 55]}})
+        with patch("homeassistant.helpers.storage.Store", return_value=store):
+            assert not await _async_restore_away_dhw_on_removal(
+                hass, entry, reason="removing"
+            )
+
+
+    @pytest.mark.asyncio
+    async def test_loaded_entry_restores_through_the_live_coordinator(self, hass):
+        from homeassistant.config_entries import ConfigEntryState
+
+        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+        from custom_components.qvantum.curve_coordinator import (
+            QvantumCurveCoordinator,
+        )
+
+        entry = self._entry()
+        entry.state = ConfigEntryState.LOADED
+        curve = MagicMock(spec=QvantumCurveCoordinator)
+        curve.away_dhw_restore_pending = True
+
+        async def _release():
+            curve.away_dhw_restore_pending = False
+
+        curve._async_release_away_dhw = AsyncMock(side_effect=_release)
+        entry.runtime_data = MagicMock()
+        entry.runtime_data.curve_coordinator = curve
+        with (
+            patch("homeassistant.helpers.storage.Store") as store_cls,
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit"
+            ) as temporary,
+            patch("custom_components.qvantum.QvantumModbusClient") as client_cls,
+        ):
+            assert await _async_restore_away_dhw_on_removal(
+                hass, entry, reason="removing"
+            )
+        curve._async_release_away_dhw.assert_awaited_once()
+        store_cls.assert_not_called()
+        temporary.assert_not_called()
+        client_cls.assert_not_called()

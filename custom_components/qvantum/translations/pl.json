@@ -861,6 +861,9 @@
       },
       "room_sensor_offset": {
         "name": "Przesunięcie czujnika pomieszczenia: {sensor}"
+      },
+      "adaptive_curve_away_dhw_lowering": {
+        "name": "Adaptacyjna krzywa grzewcza: obniżenie CWU nieobecność"
       }
     },
     "climate": {

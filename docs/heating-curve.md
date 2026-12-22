@@ -1252,10 +1252,12 @@ The curve can hold the house a little lower while it is empty **without
 touching the pump's setpoint or vacation mode**. Two local entities carry it:
 the switch `adaptive_curve_away_mode` and the number
 `adaptive_curve_away_lowering` (1–6 K in 0.5 K steps, default 2 K). Both are
-persisted in the curve store and created on either transport — they write
-nothing to the pump, and are offered (available) only while the curve's
-transport can write **and the curve is active** — otherwise the hold cannot act
-(`suspended_by: inactive` in diagnostics while enabled in shadow).
+persisted in the curve store and created on either transport, and are offered
+(available) only while the curve's transport can write **and the curve is
+active** — otherwise the hold cannot act (`suspended_by: inactive` in
+diagnostics while enabled in shadow). The room-target hold writes nothing to
+the pump; the opt-in DHW lowering below is the one part that writes a pump
+setting while it is active.
 
 The mechanism is one substitution: while away is on (and the pump's own
 `vacation_mode` is off), the curve uses an **effective target**
@@ -1303,12 +1305,37 @@ During the warm-up window the real target stands and `suspended_by` is
 `return_warmup`; once the return time has passed the hold ends and `ended_ts`
 is stamped.
 
+**DHW lowering.** The number `adaptive_curve_away_dhw_lowering` (0–10 K in
+1 K steps, default 0 = off) shifts the normal tap-water pair down by the same
+amount while the hold is active: `start' = start − d`, `stop' = stop − d`, so
+the band width and `start < stop` are preserved. The shift is limited by the
+datasheet range (`MODBUS_HOLDING_RANGE` holding 56/57, 20–80 °C):
+`d ≤ start − 20` and `d ≤ 80 − stop`; the integration's own 50 °C UI floor does
+not bind. It writes through `async_set_tap_water` on either transport and
+restores the original pair on return/warm-up, switch off, vacation, shadow
+reversion, external change or entry removal; reload/shutdown leave the pair
+(and restart resumes the hold and restores it). The state machine persists the
+original/applied pair in `away` (`dhw_lowering_c`, `dhw_original_pair`,
+`dhw_applied_pair`, `dhw_since_ts`, `dhw_seen_applied`, `dhw_released_by`).
+The curve store is restored **before** the first main poll so the capacity
+override is registered before the issue sync; while the pump holds the shifted
+pair the coordinator derives `tap_water_capacity_target` from the original
+pair and suppresses the unmapped-pair issue. A pair changed by the app or the
+pump after ours was seen releases the override (`external_change`) instead of
+fighting it; a cloud poll still reporting the old pair is not an external
+change. An unwritable transport releases the override, logs a warning and
+keeps the original pair persisted for a later writable cycle. The extra-DHW
+pair and `dhw_mode` are never touched.
+
 The diagnostics' curve block carries `away` (`enabled`, `lowering_c`,
 `effective_target_c`, `suspended_by`, `ended_ts`, `return_ts`, and the learnt
 `warmup_hours` / `warmup_source` / `warmup_duration_capped`; the learnt tables
 are `warmup_capacity` (p95 of hourly peaks), `warmup_rate` (observed room K/h)
-and their stamp `warmup_capacity_ts` at the curve-block top level). No summary field and no
-schema change: this is local regulation state.
+and their stamp `warmup_capacity_ts` at the curve-block top level, plus the DHW
+fields `dhw_lowering_c`, `dhw_original_pair`, `dhw_applied_pair`,
+`dhw_since_ts`, `dhw_suspended_by`, `dhw_restore_pending`, `dhw_seen_applied`
+and `dhw_released_by`). No summary field and no schema change: this is local
+regulation state.
 
 ### Internal gains (opt-in)
 

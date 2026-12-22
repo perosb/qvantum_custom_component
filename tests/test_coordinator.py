@@ -1661,6 +1661,43 @@ class TestDeriveTapWaterCapacity:
                 f"Expected capacity {expected} for start={start} stop={stop}"
             )
 
+    def test_away_dhw_override_keeps_capacity_and_suppresses_the_issue(self):
+        """A lowered pair written by the away hold is not an unmapped pair."""
+        coordinator = self._make_coordinator()
+        coordinator.set_tap_water_pair_override((55, 70), (50, 65))
+        values = {
+            "tap_water_capacity_target": None,
+            "tap_water_start": 50,
+            "tap_water_stop": 65,
+        }
+        coordinator._derive_tap_water_capacity(values)
+        assert values["tap_water_capacity_target"] == 4
+        assert coordinator._tap_water_capacity_mismatch is None
+        assert coordinator.tap_water_capacity_pair(values) == (55, 70)
+        with patch.object(
+            coordinator_module.ir, "async_create_issue"
+        ) as create_issue, patch.object(
+            coordinator_module.ir, "async_delete_issue"
+        ):
+            coordinator._async_sync_tap_water_capacity_issue()
+        create_issue.assert_not_called()
+
+        # A different pair is still judged normally (override no longer matches).
+        other = {
+            "tap_water_capacity_target": None,
+            "tap_water_start": 54,
+            "tap_water_stop": 69,
+        }
+        coordinator._derive_tap_water_capacity(other)
+        assert coordinator._tap_water_capacity_mismatch == {
+            "kind": "unmapped",
+            "start": 54,
+            "stop": 69,
+        }
+
+        coordinator.set_tap_water_pair_override(None)
+        assert coordinator.tap_water_capacity_pair(values) == (50, 65)
+
     def test_no_override_when_already_set(self):
         """Existing tap_water_capacity_target is not overwritten."""
         coordinator = self._make_coordinator()

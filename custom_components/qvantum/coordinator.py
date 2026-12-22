@@ -345,6 +345,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self.extra_dhw = extra_dhw
         self._config_entry = config_entry
         self._device = None
+        # Away DHW lowering borrows the tap-water pair: while the pump holds
+        # our shifted pair, the capacity is derived from the original pair so
+        # the entity neither reads unknown nor raises the unmapped repair issue.
+        self._tap_water_pair_override: dict[str, tuple[int, int]] | None = None
         self._sw_version_refreshed_at: float | None = None
         self._last_heatingenergy: float | None = None
         self._last_heatingenergy_time: datetime | None = None
@@ -571,6 +575,89 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         return await async_apply_extra_tap_water(
             self.client, self.extra_dhw, device_id, minutes
         )
+
+    @property
+    def tap_water_pair_override(self) -> dict[str, tuple[int, int]] | None:
+        """The away-DHW pair override in effect, for entity attributes."""
+        override = getattr(self, "_tap_water_pair_override", None)
+        if not override:
+            return None
+        return {
+            "original_pair": override["original_pair"],
+            "applied_pair": override["applied_pair"],
+        }
+
+    def tap_water_capacity_pair(
+        self, values: dict[str, Any] | None = None
+    ) -> tuple[Any, Any]:
+        """The pair the capacity level is judged against.
+
+        Normally the pair the pump reports. While the adaptive curve's away
+        hold is lowering it, the borrowed original pair is what the level and
+        the repair-issue check describe: the user did not change capacity.
+        """
+        data = getattr(self, "data", None)
+        source = (
+            data.get("values")
+            if values is None and isinstance(data, dict)
+            else values
+        )
+        source = source if isinstance(source, dict) else {}
+        pair = (source.get("tap_water_start"), source.get("tap_water_stop"))
+        override = getattr(self, "_tap_water_pair_override", None)
+        if override and pair == override.get("applied_pair"):
+            return override["original_pair"]
+        return pair
+
+    def set_tap_water_pair_override(
+        self,
+        original_pair: tuple[int, int] | None,
+        applied_pair: tuple[int, int] | None = None,
+    ) -> None:
+        """Register (or clear) the away-DHW pair override and re-sync the issue."""
+        if original_pair is None or applied_pair is None:
+            self._tap_water_pair_override = None
+        else:
+            self._tap_water_pair_override = {
+                "original_pair": (int(original_pair[0]), int(original_pair[1])),
+                "applied_pair": (int(applied_pair[0]), int(applied_pair[1])),
+            }
+        data = getattr(self, "data", None)
+        data = data if isinstance(data, dict) else None
+        values = data.get("values") if data is not None else None
+        if isinstance(values, dict):
+            self._derive_tap_water_capacity(values)
+            self._async_sync_tap_water_capacity_issue()
+
+    async def async_set_tap_water(self, start: int, stop: int) -> bool:
+        """Write the normal tap-water pair on the active transport.
+
+        Returns True only when the transport confirmed the write; the
+        optimistic update is applied only then (the cloud poll can lag a PATCH).
+        """
+        device_id = self.device_id
+        if not device_id:
+            _LOGGER.warning("Tap-water write skipped: no pump device id")
+            return False
+        try:
+            response = await self.client.set_tap_water(
+                device_id, start=int(start), stop=int(stop)
+            )
+        except Exception as err:
+            _LOGGER.warning("Tap-water write %s/%s failed: %s", start, stop, err)
+            return False
+        if not result_applied(response):
+            _LOGGER.warning("Tap-water write %s/%s was not applied: %s", start, stop, response)
+            return False
+        await handle_setting_update_response(
+            response,
+            self,
+            "values",
+            "tap_water_start",
+            int(start),
+            extra_updates={"tap_water_stop": int(stop)},
+        )
+        return True
 
     async def async_write_metric(self, device_id: str, metric_key: str, value: Any):
         """Write a holding field by canonical name (Modbus only)."""
@@ -1755,9 +1842,18 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         tap_start = values.get("tap_water_start")
         tap_stop = values.get("tap_water_stop")
         reported = values.get("tap_water_capacity_target")
+        override = getattr(self, "_tap_water_pair_override", None)
+        override_matches = bool(
+            override and (tap_start, tap_stop) == override.get("applied_pair")
+        )
         capacity = None
-        if tap_start is not None and tap_stop is not None:
-            capacity = TAP_WATER_CAPACITY_MAPPINGS.get((tap_start, tap_stop))
+        capacity_pair = (
+            override["original_pair"]
+            if override_matches
+            else (tap_start, tap_stop)
+        )
+        if capacity_pair[0] is not None and capacity_pair[1] is not None:
+            capacity = TAP_WATER_CAPACITY_MAPPINGS.get(capacity_pair)
         # Keep the transport's own label when there is one. When there is none
         # (Modbus) the key is filled in anyway — with None for an unmapped pair,
         # so the entity is created and can report `unknown` instead of vanishing.
@@ -1779,7 +1875,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # between.
         mismatch = None
         pair_known = tap_start is not None and tap_stop is not None
-        if capacity is None and pair_known and pair_is_numeric:
+        if capacity is None and pair_known and pair_is_numeric and not override_matches:
             # A pair that is not a number is not a level either, but nothing can
             # be said about which one it is close to — no issue for that.
             mismatch = {"kind": "unmapped", "start": tap_start, "stop": tap_stop}

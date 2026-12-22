@@ -861,6 +861,9 @@
       },
       "room_sensor_offset": {
         "name": "Offset senzoru místnosti: {sensor}"
+      },
+      "adaptive_curve_away_dhw_lowering": {
+        "name": "Adaptivní topná křivka: snížení TUV pryč"
       }
     },
     "climate": {
