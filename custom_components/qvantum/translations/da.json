@@ -861,6 +861,9 @@
       },
       "room_sensor_offset": {
         "name": "Offset for rumsensor: {sensor}"
+      },
+      "adaptive_curve_away_dhw_lowering": {
+        "name": "Adaptiv varmekurve: sænkning varmtvand væk"
       }
     },
     "climate": {

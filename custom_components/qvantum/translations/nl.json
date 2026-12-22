@@ -861,6 +861,9 @@
       },
       "room_sensor_offset": {
         "name": "Ruimsensor-offset: {sensor}"
+      },
+      "adaptive_curve_away_dhw_lowering": {
+        "name": "Adaptieve stooklijn: warmwaterverlaging bij afwezigheid"
       }
     },
     "climate": {

@@ -3037,3 +3037,30 @@ def test_internal_gain_profile_round_trips_through_state() -> None:
     )
     assert restored == profile
     assert internal_gain_profile_from_state({"bad": "state"}) is None
+
+
+def test_away_dhw_pair_preserves_width_and_respects_the_datasheet_range() -> None:
+    from custom_components.qvantum.heating_curve import (
+        away_dhw_pair,
+        clamp_away_dhw_lowering,
+    )
+
+    assert away_dhw_pair(55, 70, 5) == (50, 65)
+    # Same shift both ends: width preserved; the datasheet range is 20-80 C,
+    # not the UI's own 50 C floor.
+    assert away_dhw_pair(52, 58, 10) == (42, 48)
+    # Stop 76 leaves only 4 K before the 80 C ceiling.
+    assert away_dhw_pair(55, 76, 10) == (51, 72)
+    # Start 30 leaves exactly 10 K above the 20 C floor.
+    assert away_dhw_pair(30, 40, 10) == (20, 30)
+    # At the floor there is no room; invalid pairs and zero lowering are off.
+    assert away_dhw_pair(20, 30, 5) is None
+    assert away_dhw_pair(55, 70, 0) is None
+    assert away_dhw_pair(55, 55, 5) is None
+    assert away_dhw_pair(None, 70, 5) is None
+
+    assert clamp_away_dhw_lowering(3.4) == 3.0
+    assert clamp_away_dhw_lowering(14) == 10.0
+    assert clamp_away_dhw_lowering(-1) == 0.0
+    assert clamp_away_dhw_lowering(None) == 0.0
+    assert clamp_away_dhw_lowering(float("nan")) == 0.0

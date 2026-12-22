@@ -2307,6 +2307,55 @@ AWAY_WARMUP_MAX_HOURS = 72.0
 #: constant may drive a warm-up lead (the fit accepts three without a
 #: significance test).
 AWAY_WARMUP_MIN_EPISODES = 5
+#: Away DHW lowering: how many kelvin the tap-water start/stop pair is shifted
+#: down while the away hold is active (0-10 K, 1 K steps, default 0 = off).
+#: The datasheet range (MODBUS_HOLDING_RANGE holding 56/57) is 20-80 C; the
+#: pair keeps its band width and is clamped to that range, never to the UI's
+#: own 50 C floor (TAP_WATER_TEMP_MIN is an integration clamp, not the spec).
+AWAY_DHW_LOWERING_MIN_C = 0.0
+AWAY_DHW_LOWERING_MAX_C = 10.0
+AWAY_DHW_LOWERING_STEP_C = 1.0
+AWAY_DHW_DEFAULT_LOWERING_C = 0.0
+AWAY_DHW_SETPOINT_MIN_C = 20.0
+AWAY_DHW_SETPOINT_MAX_C = 80.0
+
+
+def clamp_away_dhw_lowering(value: object) -> float:
+    """Clamp the away DHW lowering to 0-10 K and snap it to the 1 K step."""
+    numeric = finite(value)
+    if numeric is None:
+        return AWAY_DHW_DEFAULT_LOWERING_C
+    clamped = max(AWAY_DHW_LOWERING_MIN_C, min(AWAY_DHW_LOWERING_MAX_C, numeric))
+    snapped = round(clamped / AWAY_DHW_LOWERING_STEP_C) * AWAY_DHW_LOWERING_STEP_C
+    return round(snapped, 3) + 0.0
+
+
+def away_dhw_pair(
+    start_c: object,
+    stop_c: object,
+    lowering_c: object,
+) -> tuple[int, int] | None:
+    """The tap-water pair lowered by ``lowering_c`` while the away hold is on.
+
+    Both ends shift by the same amount so the band width is preserved and
+    ``start < stop`` holds by construction. The shift is limited by the
+    datasheet's 20-80 C range: ``d <= start - 20`` and ``d <= 80 - stop``.
+    Returns ``None`` when lowering is off, the pair is missing/invalid, or no
+    room remains inside the range.
+    """
+    start = finite(start_c)
+    stop = finite(stop_c)
+    lowering = clamp_away_dhw_lowering(lowering_c)
+    if start is None or stop is None or start >= stop or lowering <= 0.0:
+        return None
+    delta = min(
+        lowering,
+        start - AWAY_DHW_SETPOINT_MIN_C,
+        AWAY_DHW_SETPOINT_MAX_C - stop,
+    )
+    if delta <= 0.0:
+        return None
+    return int(round(start - delta)), int(round(stop - delta))
 
 
 @dataclass(frozen=True)

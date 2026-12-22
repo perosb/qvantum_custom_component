@@ -1612,6 +1612,75 @@ class TestQvantumCurveAwayLoweringNumber:
             asyncio.run(entity.async_set_native_value(5.0))
 
 
+class TestQvantumCurveAwayDhwLoweringNumber:
+    """The away DHW lowering number is local curve state (0 = off)."""
+
+    def test_reads_and_sets_the_curve_away_dhw_lowering(self, mock_device):
+        from homeassistant.exceptions import HomeAssistantError
+
+        from custom_components.qvantum.number import (
+            QvantumCurveAwayDhwLoweringNumber,
+        )
+
+        curve = MagicMock()
+        curve.away_dhw_lowering_c = 5.0
+        curve.writable = True
+        curve.active = True
+        curve.last_update_success = True
+        curve.async_add_listener = MagicMock(return_value=lambda: None)
+        curve.async_set_away_dhw_lowering = AsyncMock()
+
+        entity = QvantumCurveAwayDhwLoweringNumber(curve, mock_device)
+        assert entity.native_value == pytest.approx(5.0)
+        assert entity.native_min_value == pytest.approx(0.0)
+        assert entity.native_max_value == pytest.approx(10.0)
+        assert entity.native_step == pytest.approx(1.0)
+        assert entity._attr_unique_id == (
+            "qvantum_number_adaptive_curve_away_dhw_lowering_test_device_123"
+        )
+        assert entity.suggested_object_id == "adaptive_curve_away_dhw_lowering"
+        assert entity.available is True
+        asyncio.run(entity.async_set_native_value(3.0))
+        curve.async_set_away_dhw_lowering.assert_awaited_once_with(3.0)
+
+        entity.hass = MagicMock()
+        entity.async_write_ha_state = MagicMock()
+        entity._handle_curve_update()
+        entity.async_write_ha_state.assert_called_once()
+
+        curve.writable = False
+        assert entity.available is False
+        with pytest.raises(HomeAssistantError):
+            asyncio.run(entity.async_set_native_value(5.0))
+
+    def test_capacity_entity_uses_the_away_override_pair(self, mock_device):
+        from custom_components.qvantum.number import QvantumNumberEntity
+
+        coordinator = MagicMock()
+        coordinator.tap_water_pair_override = {
+            "original_pair": (55, 70),
+            "applied_pair": (50, 65),
+        }
+        coordinator.data = {
+            "device": {"id": "test_device_123"},
+            "values": {
+                "tap_water_start": 50,
+                "tap_water_stop": 65,
+                "tap_water_capacity_target": None,
+            },
+        }
+        entity = QvantumNumberEntity(
+            coordinator, "tap_water_capacity_target", 1, 7, 1, mock_device
+        )
+        assert entity.native_value == 4
+        attrs = entity.extra_state_attributes
+        assert attrs["start_stop_pair"] == [50, 65]
+        assert attrs["pair_mapped"] is True
+        assert attrs["away_original_pair"] == [55, 70]
+        assert attrs["away_applied_pair"] == [50, 65]
+        assert attrs["away_dhw_lowering_k"] == 5
+
+
 class TestQvantumRoomSensorOffsetNumber:
     """Per-sensor room offsets are number entities writing the entry options."""
 

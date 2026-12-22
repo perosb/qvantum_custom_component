@@ -861,6 +861,9 @@
       },
       "room_sensor_offset": {
         "name": "Room sensor offset: {sensor}"
+      },
+      "adaptive_curve_away_dhw_lowering": {
+        "name": "Adaptive heating curve: away DHW lowering"
       }
     },
     "climate": {

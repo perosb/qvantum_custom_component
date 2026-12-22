@@ -68,10 +68,12 @@ from .heating_curve import (
     InternalGainProfile,
     PumpRoomReading,
     _room_compensation_fit,
+    away_dhw_pair,
     away_is_holding,
     away_warmup_lead_from_rate,
     away_warmup_lead_hours,
     bt2_fallback_c,
+    clamp_away_dhw_lowering,
     clamp_away_lowering,
     comfort_degree_hours,
     compute_curve,
@@ -1165,6 +1167,24 @@ def _model_from_state(state: Any) -> SolarModel | None:
         return None
 
 
+def _away_dhw_pair(value: Any) -> tuple[int, int] | None:
+    """Parse a persisted or reported tap-water pair; invalid shapes are None."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    start = finite(value[0])
+    stop = finite(value[1])
+    if start is None or stop is None or start >= stop:
+        return None
+    return int(round(start)), int(round(stop))
+
+
+def _away_dhw_pair_state(pair: tuple[int, int] | None) -> list[int] | None:
+    """JSON-safe form of a tap-water pair for the persisted curve state."""
+    if pair is None:
+        return None
+    return [int(pair[0]), int(pair[1])]
+
+
 class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
     """Shadow curve computation for one Qvantum entry."""
 
@@ -1342,6 +1362,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._away: dict[str, Any] = {
             "enabled": False,
             "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+            "dhw_lowering_c": 0.0,
+            "dhw_original_pair": None,
+            "dhw_applied_pair": None,
+            "dhw_since_ts": None,
+            "dhw_seen_applied": False,
+            "dhw_released_by": None,
             "ended_ts": None,
             "return_ts": None,
             "started_ts": None,
@@ -1349,6 +1375,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         #: Last computed effective away target and why it was suspended (dump).
         self._away_effective_target_c: float | None = None
         self._away_suspended_by: str | None = None
+        self._away_dhw_suspended_by: str | None = None
         #: Learned warm-up lead for the away return (hours) and its source.
         self._away_warmup_hours: float | None = None
         self._away_warmup_source: str | None = None
@@ -1773,6 +1800,26 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "ended_ts": getattr(self, "_away", {}).get("ended_ts"),
                 "return_ts": getattr(self, "_away", {}).get("return_ts"),
                 "started_ts": getattr(self, "_away", {}).get("started_ts"),
+                "dhw_lowering_c": clamp_away_dhw_lowering(
+                    getattr(self, "_away", {}).get("dhw_lowering_c")
+                ),
+                "dhw_original_pair": _away_dhw_pair_state(
+                    _away_dhw_pair(
+                        getattr(self, "_away", {}).get("dhw_original_pair")
+                    )
+                ),
+                "dhw_applied_pair": _away_dhw_pair_state(
+                    _away_dhw_pair(
+                        getattr(self, "_away", {}).get("dhw_applied_pair")
+                    )
+                ),
+                "dhw_since_ts": getattr(self, "_away", {}).get("dhw_since_ts"),
+                "dhw_seen_applied": bool(
+                    getattr(self, "_away", {}).get("dhw_seen_applied", False)
+                ),
+                "dhw_released_by": getattr(self, "_away", {}).get(
+                    "dhw_released_by"
+                ),
             },
             "warmup_capacity": {
                 str(bucket): value
@@ -2230,6 +2277,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 self._away = {
                     "enabled": False,
                     "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                    "dhw_lowering_c": 0.0,
+                    "dhw_original_pair": None,
+                    "dhw_applied_pair": None,
+                    "dhw_since_ts": None,
+                    "dhw_seen_applied": False,
+                    "dhw_released_by": None,
                     "ended_ts": None,
                 }
             self._away["enabled"] = bool(away_state.get("enabled", False))
@@ -2239,6 +2292,24 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._away["ended_ts"] = finite(away_state.get("ended_ts"))
             self._away["return_ts"] = finite(away_state.get("return_ts"))
             self._away["started_ts"] = finite(away_state.get("started_ts"))
+            self._away["dhw_lowering_c"] = clamp_away_dhw_lowering(
+                away_state.get("dhw_lowering_c")
+            )
+            self._away["dhw_original_pair"] = _away_dhw_pair_state(
+                _away_dhw_pair(away_state.get("dhw_original_pair"))
+            )
+            self._away["dhw_applied_pair"] = _away_dhw_pair_state(
+                _away_dhw_pair(away_state.get("dhw_applied_pair"))
+            )
+            self._away["dhw_since_ts"] = finite(away_state.get("dhw_since_ts"))
+            self._away["dhw_seen_applied"] = bool(
+                away_state.get("dhw_seen_applied", False)
+            )
+            released = away_state.get("dhw_released_by")
+            self._away["dhw_released_by"] = (
+                str(released) if isinstance(released, str) else None
+            )
+        self._register_tap_water_override()
         terms = data.get("terms")
         if isinstance(terms, dict):
             for key in (
@@ -2382,6 +2453,305 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             ),
         }
 
+    def _register_tap_water_override(self) -> None:
+        """Tell the main coordinator which shifted pair describes the capacity."""
+        away = getattr(self, "_away", None)
+        main = getattr(self, "_main", None)
+        setter = getattr(main, "set_tap_water_pair_override", None)
+        if not callable(setter):
+            return
+        original = (
+            _away_dhw_pair(away.get("dhw_original_pair"))
+            if isinstance(away, dict)
+            else None
+        )
+        applied = (
+            _away_dhw_pair(away.get("dhw_applied_pair"))
+            if isinstance(away, dict)
+            else None
+        )
+        try:
+            if original is not None and applied is not None:
+                setter(original, applied)
+            else:
+                setter(None, None)
+        except Exception:
+            _LOGGER.debug("Tap-water pair override sync failed", exc_info=True)
+
+    @property
+    def away_dhw_lowering_c(self) -> float:
+        """Configured away DHW lowering in kelvin (0-10, 1 K steps; 0 = off)."""
+        return clamp_away_dhw_lowering(
+            getattr(self, "_away", {}).get("dhw_lowering_c")
+        )
+
+    @property
+    def away_dhw_restore_pending(self) -> bool:
+        """True while the pump still holds a pair written by the away hold."""
+        away = getattr(self, "_away", None)
+        return bool(
+            isinstance(away, dict)
+            and _away_dhw_pair(away.get("dhw_original_pair")) is not None
+        )
+
+    async def _async_write_tap_pair(self, pair: tuple[int, int]) -> bool:
+        """Write the normal tap-water pair through the main coordinator."""
+        writer = getattr(self._main, "async_set_tap_water", None)
+        if not callable(writer):
+            return False
+        try:
+            response = writer(int(pair[0]), int(pair[1]))
+            if hasattr(response, "__await__"):
+                response = await response
+            return bool(response)
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            _LOGGER.warning("Away DHW pair write %s failed: %s", pair, err)
+            return False
+
+    async def _async_sync_away_dhw(
+        self,
+        *,
+        holding: bool,
+        vacation_on: bool,
+        values: dict,
+        now_ts: float,
+    ) -> None:
+        """Shift and restore the DHW pair while the away hold writes.
+
+        State machine, not an in-memory toggle: the original pair is persisted
+        so a reload/restart restores it even after ``return_ts`` passed while
+        the integration was down. External changes win: once our shifted pair
+        has been seen, a third pair releases the override instead of fighting
+        the app.
+        """
+        away = getattr(self, "_away", None)
+        if not isinstance(away, dict):
+            return
+        main = getattr(self, "_main", None)
+        setter = getattr(main, "set_tap_water_pair_override", None)
+        persist = False
+        previous_state = getattr(self, "_away_dhw_suspended_by", None)
+
+        def override(original, applied):
+            if callable(setter):
+                try:
+                    setter(original, applied)
+                except Exception:
+                    _LOGGER.debug("Tap-water pair override sync failed", exc_info=True)
+
+        def clear_state(released_by=None):
+            nonlocal persist
+            away["dhw_original_pair"] = None
+            away["dhw_applied_pair"] = None
+            away["dhw_since_ts"] = None
+            away["dhw_seen_applied"] = False
+            away["dhw_released_by"] = released_by
+            persist = True
+
+        def warn_once(state: str, message: str, *args) -> None:
+            if previous_state != state:
+                _LOGGER.warning(message, *args)
+
+        d = clamp_away_dhw_lowering(away.get("dhw_lowering_c"))
+        original = _away_dhw_pair(away.get("dhw_original_pair"))
+        applied = _away_dhw_pair(away.get("dhw_applied_pair"))
+        pump = _away_dhw_pair(
+            (values.get("tap_water_start"), values.get("tap_water_stop"))
+        )
+        active_hold = bool(holding and self.active and not vacation_on)
+        writable = bool(getattr(self, "writable", False))
+        state = None
+
+        async def finish() -> None:
+            nonlocal state
+            self._away_dhw_suspended_by = state
+            if persist:
+                await self._async_persist()
+
+        # ---- no active lowering: restore what the hold borrowed ----
+        if not active_hold or d <= 0.0:
+            if away.get("dhw_released_by") is not None:
+                away["dhw_released_by"] = None
+                persist = True
+            if original is None:
+                override(None, None)
+                await finish()
+                return
+            if not writable:
+                override(None, None)
+                state = "not_writable"
+                warn_once(
+                    "not_writable",
+                    "Away DHW lowering cannot restore %s: transport is not writable",
+                    original,
+                )
+                await finish()
+                return
+            if pump is None:
+                state = "no_pair"
+                await finish()
+                return
+            if pump == original:
+                override(None, None)
+                clear_state()
+                await finish()
+                return
+            if applied is not None and pump == applied:
+                if await self._async_write_tap_pair(original):
+                    override(None, None)
+                    clear_state()
+                else:
+                    state = "restore_failed"
+                    warn_once(
+                        "restore_failed",
+                        "Could not restore the tap-water pair %s after away",
+                        original,
+                    )
+                await finish()
+                return
+            if away.get("dhw_seen_applied"):
+                override(None, None)
+                clear_state()
+                state = "external_change"
+                await finish()
+                return
+            await finish()
+            return
+
+        # ---- active hold ----
+        if away.get("dhw_released_by") == "external_change":
+            override(None, None)
+            state = "external_change"
+            await finish()
+            return
+
+        if (
+            original is not None
+            and applied is not None
+            and pump is not None
+            and pump not in (original, applied)
+            and away.get("dhw_seen_applied")
+        ):
+            override(None, None)
+            away["dhw_original_pair"] = None
+            away["dhw_applied_pair"] = None
+            away["dhw_since_ts"] = None
+            away["dhw_seen_applied"] = False
+            away["dhw_released_by"] = "external_change"
+            persist = True
+            state = "external_change"
+            await finish()
+            return
+
+        if pump is None:
+            state = "no_pair"
+            await finish()
+            return
+
+        if not writable:
+            if original is not None:
+                override(None, None)
+            state = "not_writable"
+            warn_once(
+                "not_writable",
+                "Away DHW lowering is configured but the transport cannot write",
+            )
+            if original is not None:
+                persist = True
+            await finish()
+            return
+
+        if original is not None:
+            if pump == applied and away.get("dhw_seen_applied") is False:
+                away["dhw_seen_applied"] = True
+                persist = True
+            desired = away_dhw_pair(original[0], original[1], d)
+            if desired is None:
+                # No room inside the datasheet range: restore the original.
+                if applied is not None and pump == applied:
+                    if await self._async_write_tap_pair(original):
+                        override(None, None)
+                        clear_state()
+                    else:
+                        state = "restore_failed"
+                elif pump == original:
+                    override(None, None)
+                    clear_state()
+                else:
+                    state = "bounds"
+                await finish()
+                return
+            if pump == desired and applied == desired:
+                override(original, desired)
+                state = None
+                await finish()
+                return
+            override(original, desired)
+            if await self._async_write_tap_pair(desired):
+                if applied != desired:
+                    away["dhw_applied_pair"] = _away_dhw_pair_state(desired)
+                    if away.get("dhw_since_ts") is None:
+                        away["dhw_since_ts"] = float(now_ts)
+                    persist = True
+                away["dhw_seen_applied"] = True
+                override(original, desired)
+                state = None
+            else:
+                if applied is not None:
+                    override(original, applied)
+                else:
+                    override(None, None)
+                state = "write_failed"
+                warn_once(
+                    "write_failed",
+                    "Could not lower the tap-water pair to %s while away",
+                    desired,
+                )
+            await finish()
+            return
+
+        # No borrow yet: compute the shifted pair and write it.
+        desired = away_dhw_pair(pump[0], pump[1], d)
+        if desired is None:
+            state = "no_room"
+            await finish()
+            return
+        override(pump, desired)
+        if await self._async_write_tap_pair(desired):
+            away["dhw_original_pair"] = _away_dhw_pair_state(pump)
+            away["dhw_applied_pair"] = _away_dhw_pair_state(desired)
+            away["dhw_since_ts"] = float(now_ts)
+            away["dhw_seen_applied"] = True
+            away["dhw_released_by"] = None
+            persist = True
+            override(pump, desired)
+            state = None
+        else:
+            override(None, None)
+            state = "write_failed"
+            warn_once(
+                "write_failed",
+                "Could not lower the tap-water pair to %s while away",
+                desired,
+            )
+        await finish()
+
+    async def _async_release_away_dhw(self) -> None:
+        """Restore the borrowed DHW pair when the hold or curve ends."""
+        try:
+            await self._async_sync_away_dhw(
+                holding=False,
+                vacation_on=False,
+                values=self._main_values(),
+                now_ts=dt_util.utcnow().timestamp(),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.debug("Away DHW restore failed", exc_info=True)
+
     @property
     def away_enabled(self) -> bool:
         """True while the away hold is switched on (local curve state)."""
@@ -2410,6 +2780,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             away = {
                 "enabled": False,
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                "dhw_lowering_c": 0.0,
+                "dhw_original_pair": None,
+                "dhw_applied_pair": None,
+                "dhw_since_ts": None,
+                "dhw_seen_applied": False,
+                "dhw_released_by": None,
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -2421,11 +2797,43 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         away["enabled"] = wanted
         if wanted:
             away["started_ts"] = dt_util.utcnow().timestamp()
+            away["dhw_released_by"] = None
         else:
             away["ended_ts"] = dt_util.utcnow().timestamp()
             away["return_ts"] = None
             away["started_ts"] = None
         await self._async_persist()
+        if not wanted:
+            await self._async_release_away_dhw()
+        self.async_update_listeners()
+        refresh = getattr(self, "async_request_refresh", None)
+        if callable(refresh):
+            try:
+                await refresh()
+            except Exception:
+                _LOGGER.debug("Curve refresh after away change failed", exc_info=True)
+
+    async def async_set_away_dhw_lowering(self, value: float) -> None:
+        """Set the away DHW lowering (0-10 K), persist and apply next cycle."""
+        away = getattr(self, "_away", None)
+        if not isinstance(away, dict):
+            self._away = away = {
+                "enabled": False,
+                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                "ended_ts": None,
+                "return_ts": None,
+                "started_ts": None,
+                "dhw_lowering_c": 0.0,
+                "dhw_original_pair": None,
+                "dhw_applied_pair": None,
+                "dhw_since_ts": None,
+                "dhw_seen_applied": False,
+                "dhw_released_by": None,
+            }
+        away["dhw_lowering_c"] = clamp_away_dhw_lowering(value)
+        await self._async_persist()
+        if away["dhw_lowering_c"] <= 0.0:
+            await self._async_release_away_dhw()
         self.async_update_listeners()
         refresh = getattr(self, "async_request_refresh", None)
         if callable(refresh):
@@ -2441,6 +2849,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             away = {
                 "enabled": False,
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                "dhw_lowering_c": 0.0,
+                "dhw_original_pair": None,
+                "dhw_applied_pair": None,
+                "dhw_since_ts": None,
+                "dhw_seen_applied": False,
+                "dhw_released_by": None,
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -2468,6 +2882,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             away = {
                 "enabled": False,
                 "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+                "dhw_lowering_c": 0.0,
+                "dhw_original_pair": None,
+                "dhw_applied_pair": None,
+                "dhw_since_ts": None,
+                "dhw_seen_applied": False,
+                "dhw_released_by": None,
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -2728,6 +3148,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 self._revert_pending = True
         elif was_active:
             self._revert_pending = True
+        await self._async_release_away_dhw()
         await self._async_persist()
         self.async_update_listeners()
 
@@ -5162,6 +5583,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 self._away_suspended_by = None
         else:
             self._away_suspended_by = None
+        await self._async_sync_away_dhw(
+            holding=holding,
+            vacation_on=vacation_on,
+            values=values,
+            now_ts=float(now_ts),
+        )
         room_values = (
             values
             if away_target is None

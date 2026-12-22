@@ -969,7 +969,16 @@ The rules that must not drift:
   `cannot_recover` when T∞ cannot reach the target), else
   `AWAY_RETURN_WARMUP_HOURS` = 2 h; clamped 1–72 h and to half the hold
   duration; `suspended_by = return_warmup`; the hold ends once the return time
-  passes.
+  passes. The opt-in DHW number `adaptive_curve_away_dhw_lowering` (0–10 K,
+  default 0 = off) shifts `tap_water_start`/`stop` by the same `d` while the
+  hold is active, bounded by the datasheet 20–80 °C range (`d ≤ start − 20`,
+  `d ≤ 80 − stop`, never the 50 °C UI floor), and restores the original pair on
+  every hold end/reversion/removal via persisted `away.dhw_*` state; the
+  coordinator override is registered before the write **and before the first
+  main poll** (curve restore moved ahead of `async_config_entry_first_refresh`)
+  so `tap_water_capacity_target` derives from the original pair and the
+  unmapped issue is suppressed; external changes win, unwritable transports
+  release the override and keep the original persisted.
 - Writes are **masked and hysteretic**, never "whatever changed": only knots the
   forecast (or the measured outdoor reading) can reach, plus a 0.75 K dead band
   per knot, and the table is validated as what the pump will **end up** with.

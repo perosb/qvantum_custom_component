@@ -861,6 +861,9 @@
       },
       "room_sensor_offset": {
         "name": "Szobaszenzor offset: {sensor}"
+      },
+      "adaptive_curve_away_dhw_lowering": {
+        "name": "Adaptív fűtési görbe: használati melegvíz-csökkentés távollétkor"
       }
     },
     "climate": {

@@ -50,7 +50,12 @@ from .const import (
     modbus_link_settings,
 )
 from .coordinator import QvantumDataUpdateCoordinator, resolve_transport
-from .curve_coordinator import QvantumCurveCoordinator, async_curve_needs_revert
+from .curve_coordinator import (
+    STORAGE_VERSION,
+    QvantumCurveCoordinator,
+    async_curve_needs_revert,
+    curve_store_key,
+)
 from .efficiency_coordinator import QvantumEfficiencyCoordinator
 from .extra_dhw import ExtraDhwTimer
 from .maintenance_coordinator import QvantumMaintenanceCoordinator
@@ -341,6 +346,13 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
     coordinator = QvantumDataUpdateCoordinator(
         hass, config_entry, client=client, extra_dhw=extra_dhw
     )
+    # Restore the curve state before the first main poll: an active away hold
+    # persists the borrowed tap-water pair, and the first poll derives the
+    # capacity level and syncs the unmapped-pair issue. Registering the pair
+    # override first is what keeps that poll from raising a false repair issue
+    # (and from reading the capacity as unknown) while the hold is in effect.
+    curve_coordinator = QvantumCurveCoordinator(hass, config_entry, coordinator)
+    await curve_coordinator.async_restore()
     await coordinator.async_restore_dhw_state()
     await coordinator.async_restore_cop_state()
     await coordinator.async_config_entry_first_refresh()
@@ -384,8 +396,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
     # holding registers, the cloud via /commands once the account is elevated.
     # It never blocks setup: the update method degrades to a blocker snapshot on
     # any failure.
-    curve_coordinator = QvantumCurveCoordinator(hass, config_entry, coordinator)
-    await curve_coordinator.async_restore()
     # Its first refresh waits: `writable` asks `write_access`, and on the cloud
     # that needs the maintenance coordinator's access level. Refreshing here
     # would read "not writable" and revert a restored active curve with
@@ -902,6 +912,126 @@ async def async_remove_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
     except Exception as err:
         _LOGGER.debug("Could not drop telemetry state: %s", err)
     await _async_hand_back_curve(hass, config_entry, reason="removing")
+    try:
+        await _async_restore_away_dhw_on_removal(hass, config_entry, reason="removing")
+    except Exception as err:
+        _LOGGER.debug("Could not restore the away DHW pair on removal: %s", err)
+
+
+async def _async_restore_away_dhw_on_removal(
+    hass: HomeAssistant, config_entry: ConfigEntry, *, reason: str
+) -> bool:
+    """Give the pump's original tap-water pair back when the entry is removed.
+
+    The live coordinator restores it when it reverts the curve while loaded;
+    after an unload nothing is left to own the pair, so the persisted original
+    is written through a fresh client, like the Auto-curve hand-back.
+    """
+    runtime = getattr(config_entry, "runtime_data", None)
+    curve = getattr(runtime, "curve_coordinator", None)
+    if isinstance(curve, QvantumCurveCoordinator) and _qvantum_entry_is_active(
+        config_entry
+    ):
+        # A loaded entry owns a live coordinator and its control lock. Reverting
+        # through it restores the pair without racing a second client for the
+        # pump's single TCP slot (same reason as _async_hand_back_curve).
+        had_pair = bool(getattr(curve, "away_dhw_restore_pending", False))
+        try:
+            await curve._async_release_away_dhw()
+        except Exception as err:
+            _LOGGER.warning(
+                "Could not restore the away DHW pair while %s %s: %s",
+                reason,
+                config_entry.entry_id,
+                err,
+            )
+            return False
+        if getattr(curve, "away_dhw_restore_pending", False):
+            return False
+        return had_pair
+
+    from homeassistant.helpers.storage import Store
+
+    store = Store(hass, STORAGE_VERSION, curve_store_key(config_entry.entry_id))
+    try:
+        data = await store.async_load()
+    except Exception as err:
+        _LOGGER.debug("Could not read curve state for removal: %s", err)
+        return False
+    away = data.get("away") if isinstance(data, dict) else None
+    pair = away.get("dhw_original_pair") if isinstance(away, dict) else None
+    if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+        return False
+    try:
+        start, stop = int(pair[0]), int(pair[1])
+    except (TypeError, ValueError):
+        return False
+    if start >= stop:
+        return False
+    main = getattr(runtime, "coordinator", None)
+    device_id = getattr(main, "device_id", None) if main is not None else None
+    device_id = device_id or config_entry.unique_id
+    if not device_id:
+        return False
+    transport = resolve_transport(config_entry)
+    if transport == TRANSPORT_CLOUD:
+        username = config_entry.data.get(CONF_USERNAME)
+        password = config_entry.data.get(CONF_PASSWORD)
+        if not (username and password):
+            return False
+        client = QvantumCloudClient(
+            username,
+            password,
+            user_agent=(
+                f"Home Assistant/{MAJOR_VERSION}.{MINOR_VERSION}.{PATCH_VERSION} "
+                f"Qvantum/{VERSION}"
+            ),
+            session=async_get_clientsession(hass),
+        )
+        try:
+            response = await client.set_tap_water(
+                device_id, start=start, stop=stop
+            )
+        finally:
+            try:
+                await client.close()
+            except Exception:
+                _LOGGER.debug("Could not close the cloud client", exc_info=True)
+    else:
+        if not _modbus_write_enabled(config_entry):
+            return False
+        async with _async_temporary_modbus_unit(hass, config_entry) as unit:
+            if unit is None:
+                return False
+            client = QvantumModbusClient(unit, writable=True)
+            try:
+                response = await client.set_tap_water(
+                    device_id, start=start, stop=stop
+                )
+            finally:
+                await client.close()
+    if not result_applied(response):
+        _LOGGER.warning(
+            "Away DHW pair was not restored before %s %s: %s",
+            reason,
+            config_entry.entry_id,
+            response,
+        )
+        return False
+    away["dhw_original_pair"] = None
+    away["dhw_applied_pair"] = None
+    away["dhw_since_ts"] = None
+    away["dhw_seen_applied"] = False
+    away["dhw_released_by"] = None
+    await store.async_save(data)
+    _LOGGER.info(
+        "Away DHW pair restored to %s/%s before %s %s",
+        start,
+        stop,
+        reason,
+        config_entry.entry_id,
+    )
+    return True
 
 
 async def _async_hand_back_curve_cloud(
