@@ -659,6 +659,39 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         )
         return True
 
+    async def async_set_indoor_temperature_offset(self, value: int) -> bool:
+        """Write the heating-curve parallel offset (holding 15).
+
+        Shared by the number entity and the away hold; returns True only when
+        the transport confirmed the write, so the optimistic values update is
+        applied only then.
+        """
+        device_id = self.device_id
+        if not device_id:
+            _LOGGER.warning("Indoor offset write skipped: no pump device id")
+            return False
+        offset = int(round(float(value)))
+        try:
+            response = await self.client.set_indoor_temperature_offset(
+                device_id, offset
+            )
+        except Exception as err:
+            _LOGGER.warning("Indoor offset write %s failed: %s", offset, err)
+            return False
+        if not result_applied(response):
+            _LOGGER.warning(
+                "Indoor offset write %s was not applied: %s", offset, response
+            )
+            return False
+        await handle_setting_update_response(
+            response,
+            self,
+            "values",
+            "indoor_temperature_offset",
+            offset,
+        )
+        return True
+
     async def async_write_metric(self, device_id: str, metric_key: str, value: Any):
         """Write a holding field by canonical name (Modbus only)."""
         if not isinstance(self.client, QvantumModbusClient):

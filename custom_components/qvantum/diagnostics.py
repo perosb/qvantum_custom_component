@@ -1203,6 +1203,48 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             )
             if isinstance(getattr(coordinator, "_away", None), dict)
             else None,
+            "offset_original_c": getattr(coordinator, "_away", {}).get(
+                "offset_original_c"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
+            "offset_applied_c": getattr(coordinator, "_away", {}).get(
+                "offset_applied_c"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
+            "offset_delta_c": getattr(coordinator, "_away", {}).get(
+                "offset_delta_c"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
+            "offset_actual_room_lowering_c": getattr(
+                coordinator, "_away_offset_actual_lowering_c", None
+            ),
+            "offset_limited_by": getattr(
+                coordinator, "_away_offset_limited_by", None
+            ),
+            "offset_since_ts": getattr(coordinator, "_away", {}).get(
+                "offset_since_ts"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
+            "offset_suspended_by": getattr(
+                coordinator, "_away_offset_suspended_by", None
+            ),
+            "offset_restore_pending": bool(
+                getattr(coordinator, "away_offset_restore_pending", False)
+            ),
+            "offset_seen_applied": bool(
+                getattr(coordinator, "_away", {}).get("offset_seen_applied", False)
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else False,
+            "offset_released_by": getattr(coordinator, "_away", {}).get(
+                "offset_released_by"
+            )
+            if isinstance(getattr(coordinator, "_away", None), dict)
+            else None,
         },
         # The bounded write journal: which knot moved, when, from what to what
         # and which driver did it.

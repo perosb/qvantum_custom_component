@@ -7043,3 +7043,53 @@ class TestAirDeltaMean:
 
         assert values["air_delta_mean_k"] == pytest.approx(34.0, rel=0.05)
 
+
+
+class TestSetIndoorTemperatureOffset:
+    """The shared holding-15 write helper used by climate numbers and away."""
+
+    def _coordinator(self):
+        with patch(
+            "homeassistant.helpers.update_coordinator.DataUpdateCoordinator.__init__",
+            return_value=None,
+        ):
+            coordinator = QvantumDataUpdateCoordinator(
+                MagicMock(), MagicMock(), client=make_client_mock()
+            )
+        coordinator._device = {"id": "test_device_123"}
+        coordinator.data = {"values": {"indoor_temperature_offset": 0}}
+        coordinator.async_set_updated_data = MagicMock()
+        return coordinator
+
+    @pytest.mark.asyncio
+    async def test_writes_and_applies_optimistically_only_when_confirmed(self):
+        coordinator = self._coordinator()
+        coordinator.client.set_indoor_temperature_offset = AsyncMock(
+            return_value={"status": "APPLIED"}
+        )
+        assert await coordinator.async_set_indoor_temperature_offset(-4) is True
+        coordinator.client.set_indoor_temperature_offset.assert_awaited_once_with(
+            "test_device_123", -4
+        )
+        assert coordinator.data["values"]["indoor_temperature_offset"] == -4
+        coordinator.async_set_updated_data.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_non_dict_response_is_not_a_confirmation(self):
+        coordinator = self._coordinator()
+        coordinator.client.set_indoor_temperature_offset = AsyncMock(
+            return_value=MagicMock()
+        )
+        assert await coordinator.async_set_indoor_temperature_offset(-4) is False
+        assert coordinator.data["values"]["indoor_temperature_offset"] == 0
+
+    @pytest.mark.asyncio
+    async def test_missing_device_id_and_transport_error_return_false(self):
+        coordinator = self._coordinator()
+        coordinator._device = None
+        assert await coordinator.async_set_indoor_temperature_offset(-4) is False
+        coordinator = self._coordinator()
+        coordinator.client.set_indoor_temperature_offset = AsyncMock(
+            side_effect=RuntimeError("boom")
+        )
+        assert await coordinator.async_set_indoor_temperature_offset(-4) is False

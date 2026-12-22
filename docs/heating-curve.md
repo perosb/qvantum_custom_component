@@ -1144,9 +1144,10 @@ unidentifiable coefficient still applies nothing.
 
 **One writer:** disable Home Assistant automations that write the curve offset
 (holding 15) while the switch is on, otherwise solar gain is applied twice.
-Reversion (active → shadow) writes holding 22 back to Auto but does **not**
-restore the parallel offset; leave the offset-writing automations off until
-they are deliberately re-enabled.
+Reversion (active → shadow) writes holding 22 back to Auto and, as the one
+exception, restores a parallel offset borrowed by the away hold; it does not
+otherwise carry or restore a user's offset; leave the offset-writing
+automations off until they are deliberately re-enabled.
 
 **Removing the integration** reverts holding 22 to Auto, so the pump is not
 left on a User-defined table with nothing to supervise it (the same guard that
@@ -1249,7 +1250,9 @@ refused or reverted is not journaled (the revert counters own that).
 ### Away hold
 
 The curve can hold the house a little lower while it is empty **without
-touching the pump's setpoint or vacation mode**. Two local entities carry it:
+touching the pump's room target (holding 12) or vacation mode**; the physical
+actuator is the pump's heating-curve parallel offset (holding 15). Two local
+entities carry it:
 the switch `adaptive_curve_away_mode` and the number
 `adaptive_curve_away_lowering` (1–6 K in 0.5 K steps, default 2 K). Both are
 persisted in the curve store and **created on Modbus only**; they are offered
@@ -1263,9 +1266,32 @@ leftover registry entries. A cloud state carried over from an earlier release
 is forced off in `async_restore` (`enabled = False`, `ended_ts` set,
 `return_ts`/`started_ts` cleared, persisted) so it cannot keep acting
 invisibly; a borrowed DHW pair in that state is kept until the first cycle (or
-removal) restores it. The room-target hold writes nothing to the pump; the
-opt-in DHW lowering below is the one part that writes a pump setting while it
-is active.
+removal) restores it. The room target (holding 12) is never written; the
+parallel-offset actuator and the opt-in DHW lowering are the parts that write
+pump settings while the hold is active.
+
+**Parallel-offset actuator.** While the hold is active the coordinator borrows
+the pump's `indoor_temperature_offset` (holding 15, int16 scale 1.0, range
+−9…+9 °C; negative lowers the curve — `curve_offset_total` input 37 =
+`cal_heat_temp − table(BT1)` measured −2.5 when the table gave 36.2 and
+`cal_heat_temp` 33.6). The offset shift is
+`delta = lowering × (f + h_est)`, where `f` is the pump's `room_comp_factor`
+when `SensorMode.allows_target_temperature(sensor_mode)` (BT2 or external
+sensor; 0 otherwise) and `h_est = |curve_slope(points, outdoor)|` is the local
+heating-curve slope standing in for house feedback: equilibrium room lowering
+is `delta / (f + h)`, not `delta / f`. Holding 15 is whole degrees, so
+`applied = clamp(round(original − delta), −9, 9)`; the estimated actual room
+lowering `(original − applied) / (f + h_est)` and `offset_limited_by = "range"`
+are reported when the range saturates. A missing/invalid factor while room
+compensation is active falls back to the conservative **0.5**; `f + h_est ≤ 0`
+suspends with `no_gain_model`. Modes 0/2/3 get `f = 0` and `delta = lowering ×
+h_est` (the offset is written; whether firmware applies the room term there is
+not measured). An external offset change after ours was seen releases the
+override (`external_change`), an unwritable transport keeps the original
+persisted, restore happens on return/warm-up, switch off, vacation, shadow
+reversion (the one exception to the parallel-offset rule below), reload/restart
+and entry removal. Curve activation zeroes holding 15, so an active away hold
+re-borrows 0 after activation.
 
 The mechanism is one substitution: while away is on (and the pump's own
 `vacation_mode` is off), the curve uses an **effective target**
@@ -1342,8 +1368,11 @@ are `warmup_capacity` (p95 of hourly peaks), `warmup_rate` (observed room K/h)
 and their stamp `warmup_capacity_ts` at the curve-block top level, plus the DHW
 fields `dhw_lowering_c`, `dhw_original_pair`, `dhw_applied_pair`,
 `dhw_since_ts`, `dhw_suspended_by`, `dhw_restore_pending`, `dhw_seen_applied`
-and `dhw_released_by`). No summary field and no schema change: this is local
-regulation state.
+and `dhw_released_by`; offset fields `offset_original_c`, `offset_applied_c`,
+`offset_delta_c`, `offset_actual_room_lowering_c`, `offset_limited_by`,
+`offset_since_ts`, `offset_suspended_by`, `offset_restore_pending`,
+`offset_seen_applied`, `offset_released_by`). No summary field and no schema
+change: this is local regulation state.
 
 ### Internal gains (opt-in)
 

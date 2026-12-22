@@ -1875,7 +1875,7 @@ class TestAwayDhwRestoreOnRemoval:
 
     @pytest.mark.asyncio
     async def test_modbus_removal_restores_the_original_pair(self, hass):
-        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+        from custom_components.qvantum import _async_restore_away_on_removal
 
         entry = self._entry()
         store = self._store()
@@ -1898,7 +1898,7 @@ class TestAwayDhwRestoreOnRemoval:
                 return_value=client,
             ),
         ):
-            assert await _async_restore_away_dhw_on_removal(
+            assert await _async_restore_away_on_removal(
                 hass, entry, reason="removing"
             )
 
@@ -1914,7 +1914,7 @@ class TestAwayDhwRestoreOnRemoval:
     async def test_cloud_removal_uses_a_fresh_client_and_failure_keeps_state(
         self, hass
     ):
-        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+        from custom_components.qvantum import _async_restore_away_on_removal
 
         entry = self._entry(cloud=True)
         store = self._store()
@@ -1934,7 +1934,7 @@ class TestAwayDhwRestoreOnRemoval:
                 return_value=MagicMock(),
             ),
         ):
-            assert await _async_restore_away_dhw_on_removal(
+            assert await _async_restore_away_on_removal(
                 hass, entry, reason="removing"
             )
         client.set_tap_water.assert_awaited_once_with(
@@ -1956,26 +1956,26 @@ class TestAwayDhwRestoreOnRemoval:
                 return_value=MagicMock(),
             ),
         ):
-            assert not await _async_restore_away_dhw_on_removal(
+            assert not await _async_restore_away_on_removal(
                 hass, entry, reason="removing"
             )
         store.async_save.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_missing_or_invalid_store_state_is_a_noop(self, hass):
-        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+        from custom_components.qvantum import _async_restore_away_on_removal
 
         entry = self._entry()
         store = MagicMock()
         store.async_load = AsyncMock(return_value={"away": {}})
         with patch("homeassistant.helpers.storage.Store", return_value=store):
-            assert not await _async_restore_away_dhw_on_removal(
+            assert not await _async_restore_away_on_removal(
                 hass, entry, reason="removing"
             )
         store = MagicMock()
         store.async_load = AsyncMock(return_value={"away": {"dhw_original_pair": [60, 55]}})
         with patch("homeassistant.helpers.storage.Store", return_value=store):
-            assert not await _async_restore_away_dhw_on_removal(
+            assert not await _async_restore_away_on_removal(
                 hass, entry, reason="removing"
             )
 
@@ -1984,7 +1984,7 @@ class TestAwayDhwRestoreOnRemoval:
     async def test_loaded_entry_restores_through_the_live_coordinator(self, hass):
         from homeassistant.config_entries import ConfigEntryState
 
-        from custom_components.qvantum import _async_restore_away_dhw_on_removal
+        from custom_components.qvantum import _async_restore_away_on_removal
         from custom_components.qvantum.curve_coordinator import (
             QvantumCurveCoordinator,
         )
@@ -1993,11 +1993,13 @@ class TestAwayDhwRestoreOnRemoval:
         entry.state = ConfigEntryState.LOADED
         curve = MagicMock(spec=QvantumCurveCoordinator)
         curve.away_dhw_restore_pending = True
+        curve.away_offset_restore_pending = False
 
         async def _release():
             curve.away_dhw_restore_pending = False
 
         curve._async_release_away_dhw = AsyncMock(side_effect=_release)
+        curve._async_release_away_offset = AsyncMock()
         entry.runtime_data = MagicMock()
         entry.runtime_data.curve_coordinator = curve
         with (
@@ -2007,10 +2009,61 @@ class TestAwayDhwRestoreOnRemoval:
             ) as temporary,
             patch("custom_components.qvantum.QvantumModbusClient") as client_cls,
         ):
-            assert await _async_restore_away_dhw_on_removal(
+            assert await _async_restore_away_on_removal(
                 hass, entry, reason="removing"
             )
         curve._async_release_away_dhw.assert_awaited_once()
+        curve._async_release_away_offset.assert_awaited_once()
         store_cls.assert_not_called()
         temporary.assert_not_called()
         client_cls.assert_not_called()
+
+
+    @pytest.mark.asyncio
+    async def test_modbus_removal_restores_a_borrowed_curve_offset(self, hass):
+        from custom_components.qvantum import _async_restore_away_on_removal
+
+        entry = self._entry()
+        store = MagicMock()
+        store.async_load = AsyncMock(
+            return_value={
+                "away": {
+                    "offset_original_c": -2,
+                    "offset_applied_c": -7,
+                    "offset_seen_applied": True,
+                }
+            }
+        )
+        store.async_save = AsyncMock()
+        client = MagicMock()
+        client.set_indoor_temperature_offset = AsyncMock(
+            return_value={"status": "APPLIED"}
+        )
+        client.close = AsyncMock()
+
+        @asynccontextmanager
+        async def unit(_hass, _entry):
+            yield MagicMock()
+
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit",
+                new=unit,
+            ),
+            patch(
+                "custom_components.qvantum.QvantumModbusClient",
+                return_value=client,
+            ),
+        ):
+            assert await _async_restore_away_on_removal(
+                hass, entry, reason="removing"
+            )
+
+        client.set_indoor_temperature_offset.assert_awaited_once_with(
+            entry.unique_id, -2
+        )
+        saved = store.async_save.call_args.args[0]
+        assert saved["away"]["offset_original_c"] is None
+        assert saved["away"]["offset_applied_c"] is None
+        client.close.assert_awaited_once()

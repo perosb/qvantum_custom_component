@@ -285,10 +285,10 @@ class QvantumNumberEntity(QvantumEntity, NumberEntity):
                         "tap_water_stop": pair[1],
                     }
             case "indoor_temperature_offset":
-                coordinator_update_value = int(value)
-                response = await self.coordinator.client.set_indoor_temperature_offset(
-                    self._hpid, coordinator_update_value
-                )
+                # Shared helper: same write + optimistic update as the away
+                # hold's parallel-offset actuator.
+                await self.coordinator.async_set_indoor_temperature_offset(int(value))
+                return
             case "tap_water_stop":
                 coordinator_update_value = int(value)
                 ensure_tap_water_start_below_stop(

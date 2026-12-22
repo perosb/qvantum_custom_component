@@ -913,19 +913,19 @@ async def async_remove_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
         _LOGGER.debug("Could not drop telemetry state: %s", err)
     await _async_hand_back_curve(hass, config_entry, reason="removing")
     try:
-        await _async_restore_away_dhw_on_removal(hass, config_entry, reason="removing")
+        await _async_restore_away_on_removal(hass, config_entry, reason="removing")
     except Exception as err:
-        _LOGGER.debug("Could not restore the away DHW pair on removal: %s", err)
+        _LOGGER.debug("Could not restore away-borrowed settings on removal: %s", err)
 
 
-async def _async_restore_away_dhw_on_removal(
+async def _async_restore_away_on_removal(
     hass: HomeAssistant, config_entry: ConfigEntry, *, reason: str
 ) -> bool:
-    """Give the pump's original tap-water pair back when the entry is removed.
+    """Give the pump's borrowed DHW pair and curve offset back on removal.
 
-    The live coordinator restores it when it reverts the curve while loaded;
-    after an unload nothing is left to own the pair, so the persisted original
-    is written through a fresh client, like the Auto-curve hand-back.
+    The live coordinator restores them when it reverts the curve while loaded;
+    after an unload nothing is left to own them, so the persisted originals are
+    written through a fresh client, like the Auto-curve hand-back.
     """
     runtime = getattr(config_entry, "runtime_data", None)
     curve = getattr(runtime, "curve_coordinator", None)
@@ -933,22 +933,28 @@ async def _async_restore_away_dhw_on_removal(
         config_entry
     ):
         # A loaded entry owns a live coordinator and its control lock. Reverting
-        # through it restores the pair without racing a second client for the
+        # through it restores both without racing a second client for the
         # pump's single TCP slot (same reason as _async_hand_back_curve).
-        had_pair = bool(getattr(curve, "away_dhw_restore_pending", False))
+        had_dhw = bool(getattr(curve, "away_dhw_restore_pending", False))
+        had_offset = bool(getattr(curve, "away_offset_restore_pending", False))
         try:
             await curve._async_release_away_dhw()
+            await curve._async_release_away_offset()
         except Exception as err:
             _LOGGER.warning(
-                "Could not restore the away DHW pair while %s %s: %s",
+                "Could not restore the away settings while %s %s: %s",
                 reason,
                 config_entry.entry_id,
                 err,
             )
             return False
-        if getattr(curve, "away_dhw_restore_pending", False):
+        still_pending = bool(
+            getattr(curve, "away_dhw_restore_pending", False)
+            or getattr(curve, "away_offset_restore_pending", False)
+        )
+        if still_pending:
             return False
-        return had_pair
+        return had_dhw or had_offset
 
     from homeassistant.helpers.storage import Store
 
@@ -959,14 +965,22 @@ async def _async_restore_away_dhw_on_removal(
         _LOGGER.debug("Could not read curve state for removal: %s", err)
         return False
     away = data.get("away") if isinstance(data, dict) else None
-    pair = away.get("dhw_original_pair") if isinstance(away, dict) else None
-    if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+    if not isinstance(away, dict):
         return False
-    try:
-        start, stop = int(pair[0]), int(pair[1])
-    except (TypeError, ValueError):
-        return False
-    if start >= stop:
+    raw_pair = away.get("dhw_original_pair")
+    pair: tuple[int, int] | None = None
+    if isinstance(raw_pair, (list, tuple)) and len(raw_pair) == 2:
+        try:
+            start, stop = int(raw_pair[0]), int(raw_pair[1])
+        except (TypeError, ValueError):
+            start, stop = 0, 0
+        if start < stop:
+            pair = (start, stop)
+    raw_offset = away.get("offset_original_c")
+    offset: int | None = None
+    if isinstance(raw_offset, (int, float)) and not isinstance(raw_offset, bool):
+        offset = int(round(float(raw_offset)))
+    if pair is None and offset is None:
         return False
     main = getattr(runtime, "coordinator", None)
     device_id = getattr(main, "device_id", None) if main is not None else None
@@ -979,7 +993,7 @@ async def _async_restore_away_dhw_on_removal(
         password = config_entry.data.get(CONF_PASSWORD)
         if not (username and password):
             return False
-        client = QvantumCloudClient(
+        client: QvantumCloudClient | QvantumModbusClient = QvantumCloudClient(
             username,
             password,
             user_agent=(
@@ -988,48 +1002,80 @@ async def _async_restore_away_dhw_on_removal(
             ),
             session=async_get_clientsession(hass),
         )
-        try:
-            response = await client.set_tap_water(
-                device_id, start=start, stop=stop
-            )
-        finally:
-            try:
-                await client.close()
-            except Exception:
-                _LOGGER.debug("Could not close the cloud client", exc_info=True)
+        unit_context = None
     else:
         if not _modbus_write_enabled(config_entry):
             return False
-        async with _async_temporary_modbus_unit(hass, config_entry) as unit:
-            if unit is None:
-                return False
-            client = QvantumModbusClient(unit, writable=True)
-            try:
+        unit_context = _async_temporary_modbus_unit(hass, config_entry)
+        client = None  # type: ignore[assignment]
+    restored_pair = False
+    restored_offset = False
+    try:
+        if unit_context is not None:
+            async with unit_context as unit:
+                if unit is None:
+                    return False
+                client = QvantumModbusClient(unit, writable=True)
+                if pair is not None:
+                    response = await client.set_tap_water(
+                        device_id, start=pair[0], stop=pair[1]
+                    )
+                    restored_pair = bool(result_applied(response))
+                if offset is not None:
+                    response = await client.set_indoor_temperature_offset(
+                        device_id, offset
+                    )
+                    restored_offset = bool(result_applied(response))
+        else:
+            if pair is not None:
                 response = await client.set_tap_water(
-                    device_id, start=start, stop=stop
+                    device_id, start=pair[0], stop=pair[1]
                 )
-            finally:
-                await client.close()
-    if not result_applied(response):
+                restored_pair = bool(result_applied(response))
+            if offset is not None:
+                response = await client.set_indoor_temperature_offset(
+                    device_id, offset
+                )
+                restored_offset = bool(result_applied(response))
+    finally:
+        try:
+            await client.close()
+        except Exception:
+            _LOGGER.debug("Could not close the removal client", exc_info=True)
+    if not restored_pair and pair is not None:
         _LOGGER.warning(
-            "Away DHW pair was not restored before %s %s: %s",
+            "Away DHW pair was not restored before %s %s",
             reason,
             config_entry.entry_id,
-            response,
         )
+    if not restored_offset and offset is not None:
+        _LOGGER.warning(
+            "Away curve offset was not restored before %s %s",
+            reason,
+            config_entry.entry_id,
+        )
+    if not restored_pair and not restored_offset:
         return False
-    away["dhw_original_pair"] = None
-    away["dhw_applied_pair"] = None
-    away["dhw_since_ts"] = None
-    away["dhw_seen_applied"] = False
-    away["dhw_released_by"] = None
+    if restored_pair:
+        away["dhw_original_pair"] = None
+        away["dhw_applied_pair"] = None
+        away["dhw_since_ts"] = None
+        away["dhw_seen_applied"] = False
+        away["dhw_released_by"] = None
+    if restored_offset:
+        away["offset_original_c"] = None
+        away["offset_applied_c"] = None
+        away["offset_delta_c"] = None
+        away["offset_since_ts"] = None
+        away["offset_seen_applied"] = False
+        away["offset_released_by"] = None
     await store.async_save(data)
     _LOGGER.info(
-        "Away DHW pair restored to %s/%s before %s %s",
-        start,
-        stop,
+        "Away-borrowed settings restored before %s %s (pair=%s offset=%s)",
         reason,
         config_entry.entry_id,
+        restored_pair,
+        restored_offset,
     )
     return True
 
