@@ -24,6 +24,7 @@ from .const import (
 from .coordinator import (
     QvantumDataUpdateCoordinator,
     handle_setting_update_response,
+    is_cloud,
     is_full_payload,
 )
 from .curve_coordinator import QvantumCurveCoordinator
@@ -148,14 +149,19 @@ async def async_setup_entry(
     allowed_number_metrics = {f"number_{metric}" for metric in NUMBER_CONFIG}
     curve_coordinator = getattr(config_entry.runtime_data, "curve_coordinator", None)
     if isinstance(curve_coordinator, QvantumCurveCoordinator):
-        sensors.append(
-            QvantumCurveAwayLoweringNumber(curve_coordinator, device)
-        )
-        allowed_number_metrics.add("number_adaptive_curve_away_lowering")
-        sensors.append(
-            QvantumCurveAwayDhwLoweringNumber(curve_coordinator, device)
-        )
-        allowed_number_metrics.add("number_adaptive_curve_away_dhw_lowering")
+        # Away is Modbus-only: the cloud uses the pump's own vacation_mode
+        # switch instead (see switch.py).
+        if not is_cloud(coordinator):
+            sensors.append(
+                QvantumCurveAwayLoweringNumber(curve_coordinator, device)
+            )
+            allowed_number_metrics.add("number_adaptive_curve_away_lowering")
+            sensors.append(
+                QvantumCurveAwayDhwLoweringNumber(curve_coordinator, device)
+            )
+            allowed_number_metrics.add(
+                "number_adaptive_curve_away_dhw_lowering"
+            )
     room_sensors = getattr(coordinator, "external_room_temp_entities", None)
     if getattr(coordinator, "modbus_enabled", False) and isinstance(
         room_sensors, list

@@ -1252,12 +1252,20 @@ The curve can hold the house a little lower while it is empty **without
 touching the pump's setpoint or vacation mode**. Two local entities carry it:
 the switch `adaptive_curve_away_mode` and the number
 `adaptive_curve_away_lowering` (1–6 K in 0.5 K steps, default 2 K). Both are
-persisted in the curve store and created on either transport, and are offered
+persisted in the curve store and **created on Modbus only**; they are offered
 (available) only while the curve's transport can write **and the curve is
 active** — otherwise the hold cannot act (`suspended_by: inactive` in
-diagnostics while enabled in shadow). The room-target hold writes nothing to
-the pump; the opt-in DHW lowering below is the one part that writes a pump
-setting while it is active.
+diagnostics while enabled in shadow). On **cloud**, the pump's own writable
+`vacation_mode` switch (already in the switch platform, no elevated write
+access needed) is the vacation mechanism instead; away entities, away return
+and the DHW lowering number do not exist there, and cleanup removes any
+leftover registry entries. A cloud state carried over from an earlier release
+is forced off in `async_restore` (`enabled = False`, `ended_ts` set,
+`return_ts`/`started_ts` cleared, persisted) so it cannot keep acting
+invisibly; a borrowed DHW pair in that state is kept until the first cycle (or
+removal) restores it. The room-target hold writes nothing to the pump; the
+opt-in DHW lowering below is the one part that writes a pump setting while it
+is active.
 
 The mechanism is one substitution: while away is on (and the pump's own
 `vacation_mode` is off), the curve uses an **effective target**

@@ -46,6 +46,7 @@ from .const import (
 from .coordinator import (
     QvantumDataUpdateCoordinator,
     handle_setting_update_response,
+    is_cloud,
     write_access,
 )
 from .heating_curve import (
@@ -2309,6 +2310,21 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._away["dhw_released_by"] = (
                 str(released) if isinstance(released, str) else None
             )
+        # Away is Modbus-only: cloud uses the pump's own vacation_mode switch.
+        # A state carried over from an earlier release must not keep acting
+        # invisibly once its entities are gone. Force it off, but keep the
+        # borrowed DHW pair so the override is registered before the first poll
+        # and the first cycle restores it (or a later removal writes it back).
+        if (
+            is_cloud(self._main)
+            and isinstance(getattr(self, "_away", None), dict)
+            and bool(self._away.get("enabled", False))
+        ):
+            self._away["enabled"] = False
+            self._away["ended_ts"] = dt_util.utcnow().timestamp()
+            self._away["return_ts"] = None
+            self._away["started_ts"] = None
+            await self._async_persist()
         self._register_tap_water_override()
         terms = data.get("terms")
         if isinstance(terms, dict):
