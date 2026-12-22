@@ -266,6 +266,7 @@ def make_coordinator(*, values=None, settings=None, store=None):
     coordinator._mode = "shadow"
     coordinator._revert_pending = False
     coordinator._control_lock = asyncio.Lock()
+    coordinator._away_lock = asyncio.Lock()
     coordinator._terms = {"cop_feedback": False, "precharge": False, "wind": False}
     coordinator._cop_reference = {}
     coordinator._cop_samples = {}

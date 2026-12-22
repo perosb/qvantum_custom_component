@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -65,6 +66,56 @@ def _active(values, *, lowering=2.0):
     coordinator._away = _away(lowering)
     coordinator._baseline = dict(SLOPE_BASELINE)
     return coordinator
+
+
+async def test_release_during_inflight_offset_write_restores_the_original() -> None:
+    """A switch-off racing an in-flight offset write must not orphan it."""
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": 2.0,
+        "indoor_temperature_offset": -8,
+    }
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["offset_original_c"] = 0.0
+    coordinator._away["offset_applied_c"] = -8.0
+    coordinator._away["offset_delta_c"] = 8.0
+    coordinator._away["offset_seen_applied"] = True
+    coordinator.async_request_refresh = AsyncMock()
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    live = coordinator._main.data["values"]
+
+    async def _write(value):
+        if value == -9:
+            started.set()
+            await gate.wait()
+        live["indoor_temperature_offset"] = value
+        return True
+
+    coordinator._main.async_set_indoor_temperature_offset = AsyncMock(
+        side_effect=_write
+    )
+    sync = asyncio.create_task(
+        coordinator._async_sync_away_offset(
+            holding=True,
+            vacation_on=False,
+            values=live,
+            now_ts=1000.0,
+        )
+    )
+    await started.wait()
+    switch_off = asyncio.create_task(coordinator.async_set_away(False))
+    await asyncio.sleep(0)
+    gate.set()
+    await asyncio.wait_for(asyncio.gather(sync, switch_off), timeout=2)
+
+    away = coordinator._away
+    assert away["offset_original_c"] is None
+    assert away["offset_applied_c"] is None
+    assert coordinator.away_offset_restore_pending is False
+    assert coordinator._main.async_set_indoor_temperature_offset.await_args_list[-1] == call(0)
 
 
 async def test_away_offset_applies_house_feedback_and_restores() -> None:
@@ -587,3 +638,26 @@ async def test_shrinking_delta_below_resolution_writes_original_back() -> None:
     )
     coordinator._main.async_set_indoor_temperature_offset.assert_awaited_once_with(0)
     assert coordinator._away_offset_actual_lowering_c == pytest.approx(0.0)
+
+
+async def test_stale_holding_flag_after_switch_off_does_not_re_borrow_the_offset() -> None:
+    """The offset machine follows the same rule as the DHW pair."""
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": 2.0,
+        "indoor_temperature_offset": -8,
+    }
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["enabled"] = False
+    coordinator._away["offset_original_c"] = None
+    coordinator._away["offset_applied_c"] = None
+    coordinator.async_request_refresh = AsyncMock()
+
+    await coordinator._async_sync_away_offset(
+        holding=True, vacation_on=False, values=None, now_ts=1000.0
+    )
+
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away["offset_original_c"] is None

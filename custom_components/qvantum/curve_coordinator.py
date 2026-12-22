@@ -1513,6 +1513,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._mode = "shadow"
         self._revert_pending = False
         self._control_lock = asyncio.Lock()
+        # Serialises the away actuator's read-await-write cycles; see
+        # ``_away_actuator_lock`` for the lock ordering.
+        self._away_lock = asyncio.Lock()
         # Counters for the pooled summary: totals since ``since`` plus the set
         # of days the cold/warm end was actually exercised. Counts, not series:
         # the pool needs "how often", never "when exactly".
@@ -2696,7 +2699,56 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             _LOGGER.warning("Away DHW pair write %s failed: %s", pair, err)
             return False
 
+    def _away_actuator_lock(self) -> asyncio.Lock:
+        """The lock serialising the away actuator's read-await-write cycles.
+
+        ``__init__`` creates it, and a coordinator built without ``__init__``
+        (the test harness) gets it on first use. The syncs read the persisted
+        ``away`` state, await a pump write and then persist the outcome; a
+        release running in between would clear the original pair the sync is
+        about to book as applied, leaving the pump shifted with no pending
+        restore. ``_async_revert`` calls the release helpers while holding
+        ``_control_lock``, so the only nesting order is
+        ``_control_lock`` -> ``_away_lock``.
+        """
+        lock = getattr(self, "_away_lock", None)
+        if lock is None:
+            lock = self._away_lock = asyncio.Lock()
+        return lock
+
     async def _async_sync_away_dhw(
+        self,
+        *,
+        holding: bool,
+        vacation_on: bool,
+        values: dict | None,
+        now_ts: float,
+    ) -> None:
+        """Run the DHW away state machine under the actuator lock.
+
+        ``values`` is re-read inside the lock when ``None``: a release that
+        waited for an in-flight sync must judge the pump from what that sync
+        just wrote, not from the pair captured before it.
+        """
+        async with self._away_actuator_lock():
+            if values is None:
+                values = self._main_values()
+            # ``holding`` and ``vacation_on`` were computed before this lock
+            # (the poll path even before the warm-up await): a hold switched
+            # off in between must not be re-applied from the stale flag, and
+            # a vacation switch must be seen fresh.
+            away = getattr(self, "_away", None)
+            if not isinstance(away, dict) or not bool(away.get("enabled", False)):
+                holding = False
+            vacation_on = vacation_on or _vacation_mode_on(values)
+            await self._async_sync_away_dhw_locked(
+                holding=holding,
+                vacation_on=vacation_on,
+                values=values,
+                now_ts=now_ts,
+            )
+
+    async def _async_sync_away_dhw_locked(
         self,
         *,
         holding: bool,
@@ -2930,7 +2982,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             await self._async_sync_away_dhw(
                 holding=False,
                 vacation_on=False,
-                values=self._main_values(),
+                values=None,
                 now_ts=dt_util.utcnow().timestamp(),
             )
         except asyncio.CancelledError:
@@ -2991,6 +3043,33 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         return factor, slope
 
     async def _async_sync_away_offset(
+        self,
+        *,
+        holding: bool,
+        vacation_on: bool,
+        values: Mapping[str, Any] | None,
+        now_ts: float,
+    ) -> None:
+        """Run the offset away state machine under the actuator lock.
+
+        Same rule as the DHW sync: ``values`` is re-read inside the lock when
+        ``None``, so a release judges the pump from the latest payload.
+        """
+        async with self._away_actuator_lock():
+            if values is None:
+                values = self._main_values()
+            away = getattr(self, "_away", None)
+            if not isinstance(away, dict) or not bool(away.get("enabled", False)):
+                holding = False
+            vacation_on = vacation_on or _vacation_mode_on(values)
+            await self._async_sync_away_offset_locked(
+                holding=holding,
+                vacation_on=vacation_on,
+                values=values,
+                now_ts=now_ts,
+            )
+
+    async def _async_sync_away_offset_locked(
         self,
         *,
         holding: bool,
@@ -3175,7 +3254,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             await self._async_sync_away_offset(
                 holding=False,
                 vacation_on=False,
-                values=self._main_values(),
+                values=None,
                 now_ts=dt_util.utcnow().timestamp(),
             )
         except asyncio.CancelledError:
@@ -6021,13 +6100,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         await self._async_sync_away_dhw(
             holding=holding,
             vacation_on=vacation_on,
-            values=values,
+            # Re-read under the actuator lock: the poll's values may have been
+            # replaced while the warm-up lead above was awaited.
+            values=None,
             now_ts=float(now_ts),
         )
         await self._async_sync_away_offset(
             holding=holding,
             vacation_on=vacation_on,
-            values=values,
+            values=None,
             now_ts=float(now_ts),
         )
         room_values = (

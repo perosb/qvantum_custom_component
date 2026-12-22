@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -86,6 +87,106 @@ async def test_away_lowers_the_pair_and_restores_it_on_return() -> None:
     assert coordinator._main.set_tap_water_pair_override.call_args_list[-1] == call(
         None, None
     )
+
+
+async def test_release_during_inflight_write_restores_the_original_pair() -> None:
+    """A switch-off racing an in-flight sync must not orphan the pair.
+
+    The sync awaits a pump write before it books ``dhw_applied_pair`` and
+    ``dhw_seen_applied``. Without the actuator lock a release ran during that
+    await, cleared ``dhw_original_pair`` and restored the pump; the sync then
+    resumed and persisted the applied pair with no original left, so
+    ``away_dhw_restore_pending`` was False and the pump stayed lowered.
+    """
+    values = {**VALUES, "tap_water_start": 50, "tap_water_stop": 65}
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["dhw_original_pair"] = [55, 70]
+    coordinator._away["dhw_applied_pair"] = [50, 65]
+    coordinator._away["dhw_seen_applied"] = True
+    coordinator.async_request_refresh = AsyncMock()
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    live = coordinator._main.data["values"]
+
+    async def _write(start, stop):
+        coordinator._order.append(("write", start, stop))
+        if (start, stop) == (52, 67):
+            started.set()
+            await gate.wait()
+        # The real coordinator updates the shared values optimistically, so a
+        # release waiting on the lock reads the pair the sync just wrote.
+        live["tap_water_start"] = start
+        live["tap_water_stop"] = stop
+        return True
+
+    coordinator._main.async_set_tap_water = AsyncMock(side_effect=_write)
+
+    sync = asyncio.create_task(
+        coordinator._async_sync_away_dhw(
+            holding=True,
+            vacation_on=False,
+            values=live,
+            now_ts=1000.0,
+        )
+    )
+    await started.wait()
+    switch_off = asyncio.create_task(coordinator.async_set_away(False))
+    await asyncio.sleep(0)
+    gate.set()
+    await asyncio.wait_for(asyncio.gather(sync, switch_off), timeout=2)
+
+    away = coordinator._away
+    assert away["enabled"] is False
+    assert away["dhw_original_pair"] is None
+    assert away["dhw_applied_pair"] is None
+    assert coordinator.away_dhw_restore_pending is False
+    assert coordinator._main.async_set_tap_water.await_args_list[-1] == call(55, 70)
+
+
+async def test_revert_waits_for_the_away_lock_without_deadlock() -> None:
+    """A revert under ``_control_lock`` waits for an in-flight sync and finishes."""
+    values = {**VALUES, "tap_water_start": 50, "tap_water_stop": 65}
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["dhw_original_pair"] = [55, 70]
+    coordinator._away["dhw_applied_pair"] = [50, 65]
+    coordinator._away["dhw_seen_applied"] = True
+    coordinator.async_request_refresh = AsyncMock()
+    coordinator._main.client.set_curve_type_heating = AsyncMock(
+        return_value={"status": "APPLIED"}
+    )
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    live = coordinator._main.data["values"]
+
+    async def _write(start, stop):
+        if (start, stop) == (52, 67):
+            started.set()
+            await gate.wait()
+        live["tap_water_start"] = start
+        live["tap_water_stop"] = stop
+        return True
+
+    coordinator._main.async_set_tap_water = AsyncMock(side_effect=_write)
+
+    sync = asyncio.create_task(
+        coordinator._async_sync_away_dhw(
+            holding=True,
+            vacation_on=False,
+            values=live,
+            now_ts=1000.0,
+        )
+    )
+    await started.wait()
+    revert = asyncio.create_task(coordinator.async_set_control_mode("shadow"))
+    await asyncio.sleep(0)
+    gate.set()
+    await asyncio.wait_for(asyncio.gather(sync, revert), timeout=2)
+
+    assert coordinator._mode == "shadow"
+    assert coordinator._away["dhw_original_pair"] is None
+    assert coordinator._away["dhw_applied_pair"] is None
+    assert coordinator.away_dhw_restore_pending is False
+    assert coordinator._main.async_set_tap_water.await_args_list[-1] == call(55, 70)
 
 
 async def test_bounds_follow_the_datasheet_range_not_the_ui_floor() -> None:
@@ -339,3 +440,27 @@ async def test_write_exception_is_swallowed_into_failed_state() -> None:
         holding=True, vacation_on=False, values=values, now_ts=1100.0
     )
     coordinator._main.async_set_tap_water.assert_not_awaited()
+
+
+async def test_stale_holding_flag_after_switch_off_does_not_re_lower() -> None:
+    """A holding flag computed before the lock cannot re-apply a switched-off hold.
+
+    The poll path computes ``holding`` before the actuator lock (and, with a
+    return time set, before an await in the warm-up lead). A switch-off in
+    that window restored the pair and cleared the original; the stale flag
+    must not make the sync treat the pump's current pair as a fresh original.
+    """
+    values = {**VALUES, "tap_water_start": 50, "tap_water_stop": 65}
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["enabled"] = False
+    coordinator._away["dhw_original_pair"] = None
+    coordinator._away["dhw_applied_pair"] = None
+    coordinator.async_request_refresh = AsyncMock()
+
+    await coordinator._async_sync_away_dhw(
+        holding=True, vacation_on=False, values=None, now_ts=1000.0
+    )
+
+    coordinator._main.async_set_tap_water.assert_not_awaited()
+    assert coordinator._away["dhw_original_pair"] is None
+    assert coordinator._away["dhw_applied_pair"] is None
