@@ -388,6 +388,17 @@ DEFAULT_DISABLED_HTTP_METRICS = [
     "inputcurrent3",
     "picpin_mask",
     "tap_water_cap",
+    # Binary sensors the cloud `/values` payload may not answer: the Modbus
+    # inputs exist (40/67/71/87/168/169) and are fetched there, but the curated
+    # cloud list is unverified for these names. Disabled by default so the
+    # entity exists as an opt-in registry entry instead of sitting in the
+    # fetch-universe loop (not fetched -> no entity -> never fetched).
+    "unit_state",
+    "time_to_defrost",
+    "compressor_blocked",
+    "freeze_protection_active",
+    "wifi_connected",
+    "cloud_connected",
 ]
 
 DEFAULT_DISABLED_MODBUS_METRICS = [
@@ -410,6 +421,8 @@ DEFAULT_DISABLED_MODBUS_METRICS = [
     "additionreleased",
     "unit_state",
     "compressor_blocked_sec",
+    # No Modbus input register carries it (it is a cloud/settings flag).
+    "cooling_enabled",
 ]
 
 # Metrics that must always be fetched regardless of entity enablement (HTTP and Modbus).

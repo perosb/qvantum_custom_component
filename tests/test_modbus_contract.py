@@ -78,15 +78,16 @@ class TestModbusContract:
         ``energy_prices_available`` (input 166): the sensor never appeared, on a
         pump that answered the whole 150-175 block.
 
-        Only keys that are actually input registers are checked: relay bits and
-        derived flags are computed, not polled.
+        Only keys that are actually polled are checked: relay bits are computed,
+        not polled, and ``alarm_active`` is derived from ``active_alarms``.
         """
         fetch = set(DEFAULT_ENABLED_MODBUS_METRICS) | set(REQUIRED_MODBUS_METRICS)
         exposed = set(BINARY_SENSOR_NAMES) | set(MODBUS_ONLY_BINARY_SENSORS)
+        derived = {"alarm_active"}
         missing = sorted(
             key
             for key in exposed
-            if key in MODBUS_INPUT_REGISTER_MAP
+            if key not in derived
             and key not in DEFAULT_DISABLED_MODBUS_METRICS
             and key not in fetch
         )
