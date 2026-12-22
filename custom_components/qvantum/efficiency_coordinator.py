@@ -21,6 +21,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -559,13 +560,20 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
         return self._solar_forecast.covers(now_ts)
 
     async def _async_update_data(self) -> EfficiencySnapshot:
-        """Never fail: degrade to the last good snapshot on any error."""
+        """Degrade on expected data failures; let programming errors surface.
+
+        A missing forecast, a recorder timeout or a storage error yields the
+        last good snapshot (or an empty one), so analytics never block the
+        heat-pump poll. Anything else propagates: Home Assistant logs it and
+        marks the coordinator failed, so the entities read unavailable instead
+        of presenting a frozen snapshot as current.
+        """
         try:
             return await self._async_compute_snapshot()
         except asyncio.CancelledError:
             raise
-        except Exception as err:
-            _LOGGER.debug("Efficiency update failed: %s", err)
+        except (OpenMeteoError, TimeoutError, OSError, HomeAssistantError) as err:
+            _LOGGER.warning("Efficiency update degraded: %s", err, exc_info=True)
             return self.data or EfficiencySnapshot()
 
     async def _async_compute_snapshot(self) -> EfficiencySnapshot:

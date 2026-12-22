@@ -2900,7 +2900,7 @@ async def test_update_data_degrades_on_failure() -> None:
     coordinator = make_coordinator()
 
     async def boom():
-        raise RuntimeError("boom")
+        raise HomeAssistantError("boom")
 
     coordinator._async_compute_snapshot = boom
 
@@ -2908,6 +2908,19 @@ async def test_update_data_degrades_on_failure() -> None:
 
     assert snapshot.blocker == "baseline"
     assert snapshot.points == {}
+
+
+async def test_update_data_propagates_unexpected_errors() -> None:
+    """A programming error must not hide behind a frozen snapshot."""
+    coordinator = make_coordinator()
+
+    async def boom():
+        raise RuntimeError("defect")
+
+    coordinator._async_compute_snapshot = boom
+
+    with pytest.raises(RuntimeError, match="defect"):
+        await coordinator._async_update_data()
 
 
 async def test_update_data_returns_last_good_snapshot_on_failure() -> None:
@@ -2920,7 +2933,7 @@ async def test_update_data_returns_last_good_snapshot_on_failure() -> None:
     coordinator.data = await coordinator._async_update_data()
 
     async def boom():
-        raise RuntimeError("boom")
+        raise OSError("store")
 
     coordinator._async_compute_snapshot = boom
     snapshot = await coordinator._async_update_data()

@@ -71,7 +71,13 @@ docs/releases/<tag>.md       # generated per-release notes + README.md index
 `maintenance_coordinator`, `device`, `client`, `extra_dhw` (Modbus only),
 `curve_coordinator` and `efficiency_coordinator` (both
 transports), Modbus host/port/unit. Platforms read `runtime_data.coordinator`
-and `device`.
+and `device`. The two analytics coordinators degrade to the last good snapshot
+only on expected data failures (`OpenMeteoError`, `TimeoutError`, `OSError`,
+`HomeAssistantError` — missing forecast, recorder, storage); any other exception
+propagates so Home Assistant marks the coordinator failed and the entities read
+unavailable instead of showing a frozen snapshot as current. The main
+coordinator's own `UpdateFailed` is re-raised untouched, not re-wrapped as an
+API error.
 
 Writes: shared ones go through `QvantumClient` on `coordinator.client`;
 cloud-only / Modbus-only ones through coordinator helpers

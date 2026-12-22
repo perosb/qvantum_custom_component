@@ -441,6 +441,17 @@ class TestUpdateData:
             with pytest.raises(asyncio.CancelledError):
                 await coordinator._async_update_data()
 
+    async def test_unexpected_error_propagates(self):
+        """A programming error must not hide behind a frozen snapshot."""
+        coordinator = make_coordinator()
+        with patch.object(
+            coordinator,
+            "_async_compute_snapshot",
+            AsyncMock(side_effect=RuntimeError("defect")),
+        ):
+            with pytest.raises(RuntimeError, match="defect"):
+                await coordinator._async_update_data()
+
 
 class TestBuildingMetrics:
     @staticmethod
