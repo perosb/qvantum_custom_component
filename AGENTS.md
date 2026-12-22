@@ -954,8 +954,11 @@ The rules that must not drift:
   `hours_under`, `hours_total`) are exported as `curve.comfort` in summary
   schema 32; raw K·h and the night/day split stay local (regime-relative).
 - The **away hold** (`adaptive_curve_away_mode` + `adaptive_curve_away_lowering`,
-  local curve state created on both transports and offered only while the curve
-  can write and is active, never writes the pump's setpoint) is one
+  local curve state **Modbus-only** — cloud uses the pump's writable
+  `vacation_mode` switch, no away entities are created there and a persisted
+  cloud away state is forced off in `async_restore` while any borrowed DHW pair
+  is still restored — and offered only while the curve can write and is active,
+  never writes the pump's setpoint) is one
   effective-target substitution: `min(target, max(target − lowering, 16 °C))`
   flows through the cap, load term, room error and comfort window; the regime
   path clears the margin window and resets the integral; the hold acts only

@@ -10,7 +10,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import MyConfigEntry
-from .coordinator import QvantumDataUpdateCoordinator
+from .coordinator import QvantumDataUpdateCoordinator, is_cloud
 from .curve_coordinator import QvantumCurveCoordinator
 from .entity import QvantumEntity, cleanup_disabled_entities
 
@@ -27,12 +27,21 @@ async def async_setup_entry(
     device: DeviceInfo = config_entry.runtime_data.device
     curve_coordinator = getattr(config_entry.runtime_data, "curve_coordinator", None)
     if isinstance(curve_coordinator, QvantumCurveCoordinator):
-        async_add_entities(
-            [QvantumCurveAwayReturnEntity(coordinator, curve_coordinator, device)]
-        )
-        cleanup_disabled_entities(
-            hass, coordinator, {"adaptive_curve_away_return"}, "datetime"
-        )
+        allowed = {"adaptive_curve_away_return"}
+        # Away is Modbus-only on cloud (the pump's own vacation_mode is the
+        # cloud mechanism); the empty allowed set lets cleanup remove the old
+        # cloud entity registry entries from releases that created them.
+        if is_cloud(coordinator):
+            allowed = set()
+        else:
+            async_add_entities(
+                [
+                    QvantumCurveAwayReturnEntity(
+                        coordinator, curve_coordinator, device
+                    )
+                ]
+            )
+        cleanup_disabled_entities(hass, coordinator, allowed, "datetime")
 
 
 class QvantumCurveAwayReturnEntity(QvantumEntity, DateTimeEntity):

@@ -53,10 +53,14 @@ async def async_setup_entry(
             QvantumCurveControlSwitch(coordinator, curve_coordinator, device)
         )
         switch_metrics.add("adaptive_curve_control")
-        sensors.append(
-            QvantumCurveAwaySwitch(coordinator, curve_coordinator, device)
-        )
-        switch_metrics.add("adaptive_curve_away_mode")
+        # Away is local curve regulation for Modbus, which cannot write the
+        # pump's read-only vacation_mode (input 170). Cloud uses the pump's own
+        # writable vacation_mode switch above instead; no second away switch.
+        if not is_cloud(coordinator):
+            sensors.append(
+                QvantumCurveAwaySwitch(coordinator, curve_coordinator, device)
+            )
+            switch_metrics.add("adaptive_curve_away_mode")
 
     finalize_platform_setup(
         hass,

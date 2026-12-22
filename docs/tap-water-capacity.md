@@ -41,9 +41,12 @@ the state and never part of an issue text.
 all** — no level exists, and the entity reports `unknown` with the pair and
 `nearest_capacity` as attributes.
 
-**One exception:** while the adaptive curve's away hold is lowering the pair
-(`adaptive_curve_away_dhw_lowering` > 0 and the hold active), the curve
-coordinator registers an override on the main coordinator. When the reported
+**One exception (Modbus only):** while the adaptive curve's away hold is
+lowering the pair (`adaptive_curve_away_dhw_lowering` > 0 and the hold active),
+the curve coordinator registers an override on the main coordinator. On cloud
+the away entities are not created (the pump's own `vacation_mode` switch is the
+cloud mechanism); a restored old cloud state is forced off and its borrowed
+pair restored. When the reported
 pair equals our shifted `applied_pair`, the capacity is derived from the
 borrowed `original_pair` (state, attributes and issue check) and no unmapped
 issue is raised; the entity's attributes also carry `away_original_pair`,
