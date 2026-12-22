@@ -370,10 +370,18 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
         device_data = _coordinator_device(coordinator)
 
     if not _has_required_device(device_data, require_metadata=require_metadata):
-        _LOGGER.error(
-            "No device data found when setting up Qvantum integration, failure"
+        _LOGGER.warning(
+            "Device identity still missing after two refresh attempts; "
+            "asking Home Assistant to retry setup"
         )
-        return False
+        if extra_dhw is not None:
+            # A retry builds a new timer from the persisted deadline; the
+            # callback armed above would otherwise keep writing through the
+            # released Modbus unit.
+            extra_dhw.cancel(clear_store=False)
+        raise ConfigEntryNotReady(
+            "Device identity missing after two refresh attempts"
+        )
 
     device_metadata = device_data.get("device_metadata") or {}
     device = DeviceInfo(
