@@ -974,6 +974,36 @@ class TestIntegrationSetup:
         hass.config_entries.async_forward_entry_setups.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_async_setup_entry_modbus_not_ready_cancels_extra_dhw_timer(
+        self, hass, mock_config_entry, mock_api, mock_coordinator
+    ):
+        """The extra-DHW callback armed before the identity check is cancelled."""
+        mock_config_entry.options = {"modbus_tcp": True}
+        mock_coordinator.data = {"device": {}, "values": {}}
+        mock_coordinator.async_config_entry_first_refresh = AsyncMock()
+        mock_coordinator.async_restore_dhw_state = AsyncMock()
+        mock_coordinator.async_restore_cop_state = AsyncMock()
+        timer = MagicMock()
+
+        with (
+            patch(
+                "custom_components.qvantum._async_modbus_unit", return_value=MagicMock()
+            ),
+            patch(
+                "custom_components.qvantum.QvantumModbusClient", return_value=mock_api
+            ),
+            patch(
+                "custom_components.qvantum.QvantumDataUpdateCoordinator",
+                return_value=mock_coordinator,
+            ),
+            patch("custom_components.qvantum.ExtraDhwTimer", return_value=timer),
+        ):
+            with pytest.raises(ConfigEntryNotReady, match="Device identity"):
+                await async_setup_entry(hass, mock_config_entry)
+
+        timer.cancel.assert_called_once_with(clear_store=False)
+
+    @pytest.mark.asyncio
     async def test_async_setup_entry_modbus_skips_maintenance_coordinator(
         self, hass, mock_config_entry, mock_api, mock_coordinator
     ):
