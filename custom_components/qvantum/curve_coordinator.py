@@ -19,7 +19,7 @@ import asyncio
 import logging
 import math
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -632,6 +632,210 @@ def _restored_stamp(
         return current
     stamp = finite(raw)
     return stamp if stamp is not None else current
+
+
+_UNSET = object()
+
+
+@dataclass(frozen=True)
+class _PersistedScalar:
+    """One scalar store field: how to write it and how to restore it.
+
+    ``decode`` returns ``_UNSET`` to leave the attribute untouched (the
+    absent-vs-null rules live there); ``after`` runs once a value was restored,
+    for fields that also flip a transient flag.
+    """
+
+    key: str
+    attr: str
+    decode: Callable[[Any, str, Mapping[str, Any]], Any]
+    encode: Callable[[Any], Any] | None = None
+    after: Callable[[Any, Any], None] | None = None
+
+
+def _optional_finite(lo: float | None = None, hi: float | None = None):
+    """A finite number clamped to ``[lo, hi]``; absent or corrupt leaves it."""
+
+    def decode(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+        value = finite(data.get(key))
+        if value is None:
+            return _UNSET
+        if lo is not None:
+            value = max(lo, value)
+        if hi is not None:
+            value = min(hi, value)
+        return value
+
+    return decode
+
+
+def _finite_or_none(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+    """A finite number, or ``None`` — an absent key clears the field."""
+    return finite(data.get(key))
+
+
+def _non_negative_or_none(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+    value = finite(data.get(key))
+    return value if value is not None and value >= 0.0 else None
+
+
+def _string_or_none(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+    value = data.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _bool_if_present(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+    value = data.get(key)
+    return value if isinstance(value, bool) else _UNSET
+
+
+def _bool_default_false(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+    return bool(data.get(key, False))
+
+
+def _indoor_metric_or_unset(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+    value = data.get(key)
+    return str(value) if value in INDOOR_METRIC_KEYS else _UNSET
+
+
+def _stamp_decoder(attr: str):
+    """``_restored_stamp`` bound to one attribute (absent keeps it, null clears)."""
+
+    def decode(self: Any, key: str, data: Mapping[str, Any]) -> Any:
+        return _restored_stamp(data, key, getattr(self, attr, None))
+
+    return decode
+
+
+def _room_integral_decode(_self: Any, key: str, data: Mapping[str, Any]) -> Any:
+    integral = finite(data.get(key))
+    if integral is None:
+        return _UNSET
+    return max(-ROOM_INTEGRAL_MAX_C, min(0.0, integral))
+
+
+#: Every scalar top-level store field: the one place its key, attribute and
+#: restore codec are declared. ``_state_payload`` and ``async_restore`` both
+#: walk this table, so a new scalar cannot be written without being read back.
+#: Order matters where a later field depends on an earlier one:
+#: ``trim_residual_ts`` precedes the ``last_trim_ts`` residue, and
+#: ``room_gain`` precedes the ``room_gain_from_factor`` seed.
+_PERSISTED_SCALARS: tuple[_PersistedScalar, ...] = (
+    _PersistedScalar("calibrated_at", "_calibrated_at", _string_or_none),
+    _PersistedScalar("calibrated_ts", "_last_calibration_ts", _optional_finite()),
+    _PersistedScalar("calibration_ok", "_last_calibration_ok", _bool_if_present),
+    _PersistedScalar(
+        "last_baseline_learn_ts", "_last_baseline_learn_ts", _optional_finite()
+    ),
+    _PersistedScalar("last_active_ts", "_last_active_ts", _optional_finite()),
+    _PersistedScalar("active_since_ts", "_active_since_ts", _optional_finite()),
+    _PersistedScalar(
+        "room_gain_factor_since_ts", "_room_gain_factor_since_ts", _optional_finite()
+    ),
+    _PersistedScalar(
+        "ready_issue_declined",
+        "_ready_issue_declined",
+        _bool_default_false,
+        encode=lambda self: bool(getattr(self, "_ready_issue_declined", False)),
+    ),
+    _PersistedScalar(
+        "ready_since_ts", "_ready_since_ts", _stamp_decoder("_ready_since_ts")
+    ),
+    _PersistedScalar(
+        "wind_issue_declined",
+        "_wind_issue_declined",
+        _bool_default_false,
+        encode=lambda self: bool(getattr(self, "_wind_issue_declined", False)),
+    ),
+    _PersistedScalar(
+        "wind_since_ts", "_wind_since_ts", _stamp_decoder("_wind_since_ts")
+    ),
+    _PersistedScalar("trim_residual_ts", "_trim_residual_ts", _optional_finite()),
+    _PersistedScalar("room_gain", "_room_gain", _optional_finite(0.0, ROOM_GAIN_MAX_C)),
+    _PersistedScalar(
+        "room_gain_source", "_room_gain_source", _indoor_metric_or_unset
+    ),
+    _PersistedScalar(
+        "room_gain_from_factor", "_room_gain_from_factor", _bool_default_false
+    ),
+    _PersistedScalar(
+        "room_gain_fitted", "_room_gain_fitted", _optional_finite(0.0, ROOM_GAIN_MAX_C)
+    ),
+    _PersistedScalar(
+        "room_gain_fitted_source", "_room_gain_fitted_source", _indoor_metric_or_unset
+    ),
+    _PersistedScalar(
+        "room_gain_fitted_t_stat",
+        "_room_gain_fitted_t_stat",
+        _non_negative_or_none,
+    ),
+    _PersistedScalar(
+        "room_gain_fitted_r2", "_room_gain_fitted_r2", _optional_finite(0.0, 1.0)
+    ),
+    _PersistedScalar(
+        "room_gain_fitted_std_err",
+        "_room_gain_fitted_std_err",
+        _non_negative_or_none,
+    ),
+    _PersistedScalar(
+        "room_gain_fitted_measured_at",
+        "_room_gain_fitted_measured_at",
+        _finite_or_none,
+    ),
+    _PersistedScalar(
+        "indoor_margins_target", "_indoor_margins_target", _optional_finite()
+    ),
+    _PersistedScalar(
+        "room_integral",
+        "_room_integral",
+        _room_integral_decode,
+        encode=lambda self: getattr(self, "_room_integral", 0.0),
+        after=lambda coordinator, _value: setattr(
+            coordinator, "_room_integral_restore_pending", True
+        ),
+    ),
+    _PersistedScalar("room_integral_ts", "_room_integral_ts", _optional_finite()),
+    _PersistedScalar("warmup_capacity_ts", "_warmup_capacity_ts", _finite_or_none),
+)
+
+#: Structured blocks with their own named codecs, written and restored
+#: explicitly (the table covers the scalar fields only).
+_PERSISTED_BLOCKS: frozenset[str] = frozenset(
+    {
+        "baseline",
+        "baseline_auto",
+        "temp_compensation_curve",
+        "model",
+        "daily_model",
+        "active_segments",
+        "trims",
+        "trim_cap_since",
+        "trim_evidence",
+        "trim_residual",
+        "trim_seed",
+        "baseline_stats",
+        "room_gain_active",
+        "indoor_margins",
+        "counters",
+        "cop_reference",
+        "cop_samples",
+        "internal_gain",
+        "terms",
+        "away",
+        "warmup_capacity",
+        "warmup_rate",
+        "write_journal",
+    }
+)
+
+#: Store keys with a restore rule that is not one attribute -> one value.
+_RESTORE_RESIDUE: dict[str, str] = {
+    "trim_span_low_c": "_trim_span is one tuple split over two keys with a low <= high guard",
+    "trim_span_high_c": "_trim_span is one tuple split over two keys with a low <= high guard",
+    "last_trim_ts": "present-null is a deliberate reset; absent falls back to trim_residual_ts",
+    "mode": "restored only when a baseline restored; active without a baseline latches revert_pending",
+    "revert_pending": "derived from the stored mode and the restored baseline",
+}
 
 
 def signal_blocker(
@@ -1818,178 +2022,148 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         return self._session
 
     def _state_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "baseline": dict(self._baseline) if self._baseline else None,
             "baseline_auto": self._baseline_auto,
             "temp_compensation_curve": self._curve_23,
             "model": _model_to_state(self._model),
             "daily_model": _daily_to_state(self._daily_model),
-            "calibrated_at": self._calibrated_at,
-            "calibrated_ts": self._last_calibration_ts,
-            "calibration_ok": self._last_calibration_ok,
-            # Every throttle that gates a write or a statistics fetch is
-            # persisted with the state it gates: a stamp that resets on every
-            # restart turns a ``X hours`` cadence into "once per boot".
-            "last_baseline_learn_ts": self._last_baseline_learn_ts,
-            "last_active_ts": self._last_active_ts,
-            "active_since_ts": self._active_since_ts,
-            "active_segments": [
-                [start, end] for start, end in getattr(self, "_active_segments", [])
-            ],
-            # The other floor of the active-hour window: a change in the pump's
-            # own room term starts it over, so hours from two regimes never mix.
-            "room_gain_factor_since_ts": self._room_gain_factor_since_ts,
-            "trims": dict(self._trims),
-            "trim_cap_since": dict(getattr(self, "_trim_cap_since", None) or {}),
-            "ready_issue_declined": bool(
-                getattr(self, "_ready_issue_declined", False)
-            ),
-            # The streak the decline belongs to: without its stamp a restart
-            # resets the day-long hysteresis even though the decline itself
-            # was persisted, and a renewed streak could ask again.
-            "ready_since_ts": getattr(self, "_ready_since_ts", None),
-            "wind_issue_declined": bool(
-                getattr(self, "_wind_issue_declined", False)
-            ),
-            "wind_since_ts": getattr(self, "_wind_since_ts", None),
-            "trim_evidence": dict(self._trim_evidence),
-            "trim_span_low_c": (
-                None
-                if getattr(self, "_trim_span", None) is None
-                else self._trim_span[0]
-            ),
-            "trim_span_high_c": (
-                None
-                if getattr(self, "_trim_span", None) is None
-                else self._trim_span[1]
-            ),
-            "trim_residual": dict(getattr(self, "_trim_residual", None) or {}),
-            "trim_residual_ts": getattr(self, "_trim_residual_ts", None),
-            # When the trim update last *ran*, which is what the cadence gate
-            # reads -- not when a trim last changed: a point pinned on
-            # ``TRIM_MAX_C`` changes nothing for weeks. Stamped on the attempt,
-            # because the throttle exists to bound the recorder reads.
-            "last_trim_ts": getattr(self, "_last_trim_ts", None),
-            "trim_seed": (
-                {
-                    "trims": dict(self._trim_seed),
-                    "baseline": dict(self._trim_seed_baseline or {}),
-                    "at": self._trim_seed_ts,
-                }
-                if self._trim_seed and self._trim_seed_baseline
-                else None
-            ),
-            "baseline_stats": self._baseline_stats,
-            "room_gain": self._room_gain,
-            "room_gain_source": self._room_gain_source,
-            "room_gain_from_factor": self._room_gain_from_factor,
-            "room_gain_fitted": self._room_gain_fitted,
-            "room_gain_fitted_source": self._room_gain_fitted_source,
-            "room_gain_fitted_t_stat": getattr(
-                self, "_room_gain_fitted_t_stat", None
-            ),
-            "room_gain_fitted_r2": getattr(self, "_room_gain_fitted_r2", None),
-            "room_gain_fitted_std_err": getattr(
-                self, "_room_gain_fitted_std_err", None
-            ),
-            "room_gain_fitted_measured_at": getattr(
-                self, "_room_gain_fitted_measured_at", None
-            ),
-            "room_gain_active": _active_gain_to_state(self._room_gain_active),
-            # ``_room_gain_active_ts`` is deliberately *not* persisted: the
-            # throttle bounds steady-state work, and a reload is the natural
-            # moment to measure again — a persisted stamp made a fixed build
-            # wait up to six hours before its first attempt.
-            "indoor_margins": [[ts, margin] for ts, margin in self._indoor_margins],
-            "indoor_margins_target": getattr(self, "_indoor_margins_target", None),
-            # The integral and the stamp its next step is measured from. The
-            # catch-up after a restart is bounded by the caller, not here.
-            "room_integral": getattr(self, "_room_integral", 0.0),
-            "room_integral_ts": getattr(self, "_room_integral_ts", None),
-            "mode": self._mode,
-            "revert_pending": self._revert_pending,
-            "counters": self._counters,
-            "cop_reference": {
-                str(bucket): value for bucket, value in self._cop_reference.items()
-            },
-            "cop_samples": {
-                str(bucket): count for bucket, count in self._cop_samples.items()
-            },
-            "internal_gain": internal_gain_profile_to_state(
-                getattr(self, "_internal_gain", None)
-            ),
-            "terms": dict(self._terms),
-            "away": {
-                "enabled": bool(getattr(self, "_away", {}).get("enabled", False)),
-                "lowering_c": clamp_away_lowering(
-                    getattr(self, "_away", {}).get("lowering_c")
-                ),
-                "ended_ts": getattr(self, "_away", {}).get("ended_ts"),
-                "return_ts": getattr(self, "_away", {}).get("return_ts"),
-                "started_ts": getattr(self, "_away", {}).get("started_ts"),
-                "dhw_lowering_c": clamp_away_dhw_lowering(
-                    getattr(self, "_away", {}).get("dhw_lowering_c")
-                ),
-                "dhw_original_pair": _away_dhw_pair_state(
-                    _away_dhw_pair(
-                        getattr(self, "_away", {}).get("dhw_original_pair")
-                    )
-                ),
-                "dhw_applied_pair": _away_dhw_pair_state(
-                    _away_dhw_pair(
-                        getattr(self, "_away", {}).get("dhw_applied_pair")
-                    )
-                ),
-                "dhw_since_ts": getattr(self, "_away", {}).get("dhw_since_ts"),
-                "dhw_seen_applied": bool(
-                    getattr(self, "_away", {}).get("dhw_seen_applied", False)
-                ),
-                "dhw_released_by": getattr(self, "_away", {}).get(
-                    "dhw_released_by"
-                ),
-                "offset_original_c": getattr(self, "_away", {}).get(
-                    "offset_original_c"
-                ),
-                "offset_applied_c": getattr(self, "_away", {}).get(
-                    "offset_applied_c"
-                ),
-                "offset_delta_c": getattr(self, "_away", {}).get(
-                    "offset_delta_c"
-                ),
-                "offset_since_ts": getattr(self, "_away", {}).get(
-                    "offset_since_ts"
-                ),
-                "offset_seen_applied": bool(
-                    getattr(self, "_away", {}).get("offset_seen_applied", False)
-                ),
-                "offset_released_by": getattr(self, "_away", {}).get(
-                    "offset_released_by"
-                ),
-                "intervals": _prune_away_intervals(
-                    _away_intervals_from_state(
-                        getattr(self, "_away", {}).get("intervals"),
-                        enabled=bool(
-                            getattr(self, "_away", {}).get("enabled", False)
-                        ),
-                        ended_ts=getattr(self, "_away", {}).get("ended_ts"),
-                        now_ts=dt_util.utcnow().timestamp(),
-                    ),
-                    dt_util.utcnow().timestamp(),
-                ),
-            },
-            "warmup_capacity": {
-                str(bucket): value
-                for bucket, value in getattr(self, "_warmup_capacity", {}).items()
-            },
-            "warmup_capacity_ts": getattr(self, "_warmup_capacity_ts", None),
-            "warmup_rate": {
-                str(bucket): value
-                for bucket, value in getattr(self, "_warmup_rate", {}).items()
-            },
-            "write_journal": [dict(entry) for entry in self._write_journal]
-            if getattr(self, "_write_journal", None)
-            else [],
         }
+        for scalar in _PERSISTED_SCALARS:
+            payload[scalar.key] = (
+                scalar.encode(self)
+                if scalar.encode is not None
+                else getattr(self, scalar.attr, None)
+            )
+        payload.update(
+            {
+                "active_segments": [
+                    [start, end] for start, end in getattr(self, "_active_segments", [])
+                ],
+                "trims": dict(self._trims),
+                "trim_cap_since": dict(getattr(self, "_trim_cap_since", None) or {}),
+                "trim_evidence": dict(self._trim_evidence),
+                "trim_span_low_c": (
+                    None
+                    if getattr(self, "_trim_span", None) is None
+                    else self._trim_span[0]
+                ),
+                "trim_span_high_c": (
+                    None
+                    if getattr(self, "_trim_span", None) is None
+                    else self._trim_span[1]
+                ),
+                "trim_residual": dict(getattr(self, "_trim_residual", None) or {}),
+                # When the trim update last *ran*, which is what the cadence gate
+                # reads -- not when a trim last changed: a point pinned on
+                # ``TRIM_MAX_C`` changes nothing for weeks. Stamped on the attempt,
+                # because the throttle exists to bound the recorder reads.
+                "last_trim_ts": getattr(self, "_last_trim_ts", None),
+                "trim_seed": (
+                    {
+                        "trims": dict(self._trim_seed),
+                        "baseline": dict(self._trim_seed_baseline or {}),
+                        "at": self._trim_seed_ts,
+                    }
+                    if self._trim_seed and self._trim_seed_baseline
+                    else None
+                ),
+                "baseline_stats": self._baseline_stats,
+                "room_gain_active": _active_gain_to_state(self._room_gain_active),
+                # ``_room_gain_active_ts`` is deliberately *not* persisted: the
+                # throttle bounds steady-state work, and a reload is the natural
+                # moment to measure again — a persisted stamp made a fixed build
+                # wait up to six hours before its first attempt.
+                "indoor_margins": [
+                    [ts, margin] for ts, margin in self._indoor_margins
+                ],
+                "mode": self._mode,
+                "revert_pending": self._revert_pending,
+                "counters": self._counters,
+                "cop_reference": {
+                    str(bucket): value
+                    for bucket, value in self._cop_reference.items()
+                },
+                "cop_samples": {
+                    str(bucket): count
+                    for bucket, count in self._cop_samples.items()
+                },
+                "internal_gain": internal_gain_profile_to_state(
+                    getattr(self, "_internal_gain", None)
+                ),
+                "terms": dict(self._terms),
+                "away": {
+                    "enabled": bool(getattr(self, "_away", {}).get("enabled", False)),
+                    "lowering_c": clamp_away_lowering(
+                        getattr(self, "_away", {}).get("lowering_c")
+                    ),
+                    "ended_ts": getattr(self, "_away", {}).get("ended_ts"),
+                    "return_ts": getattr(self, "_away", {}).get("return_ts"),
+                    "started_ts": getattr(self, "_away", {}).get("started_ts"),
+                    "dhw_lowering_c": clamp_away_dhw_lowering(
+                        getattr(self, "_away", {}).get("dhw_lowering_c")
+                    ),
+                    "dhw_original_pair": _away_dhw_pair_state(
+                        _away_dhw_pair(
+                            getattr(self, "_away", {}).get("dhw_original_pair")
+                        )
+                    ),
+                    "dhw_applied_pair": _away_dhw_pair_state(
+                        _away_dhw_pair(
+                            getattr(self, "_away", {}).get("dhw_applied_pair")
+                        )
+                    ),
+                    "dhw_since_ts": getattr(self, "_away", {}).get("dhw_since_ts"),
+                    "dhw_seen_applied": bool(
+                        getattr(self, "_away", {}).get("dhw_seen_applied", False)
+                    ),
+                    "dhw_released_by": getattr(self, "_away", {}).get(
+                        "dhw_released_by"
+                    ),
+                    "offset_original_c": getattr(self, "_away", {}).get(
+                        "offset_original_c"
+                    ),
+                    "offset_applied_c": getattr(self, "_away", {}).get(
+                        "offset_applied_c"
+                    ),
+                    "offset_delta_c": getattr(self, "_away", {}).get(
+                        "offset_delta_c"
+                    ),
+                    "offset_since_ts": getattr(self, "_away", {}).get(
+                        "offset_since_ts"
+                    ),
+                    "offset_seen_applied": bool(
+                        getattr(self, "_away", {}).get("offset_seen_applied", False)
+                    ),
+                    "offset_released_by": getattr(self, "_away", {}).get(
+                        "offset_released_by"
+                    ),
+                    "intervals": _prune_away_intervals(
+                        _away_intervals_from_state(
+                            getattr(self, "_away", {}).get("intervals"),
+                            enabled=bool(
+                                getattr(self, "_away", {}).get("enabled", False)
+                            ),
+                            ended_ts=getattr(self, "_away", {}).get("ended_ts"),
+                            now_ts=dt_util.utcnow().timestamp(),
+                        ),
+                        dt_util.utcnow().timestamp(),
+                    ),
+                },
+                "warmup_capacity": {
+                    str(bucket): value
+                    for bucket, value in getattr(self, "_warmup_capacity", {}).items()
+                },
+                "warmup_rate": {
+                    str(bucket): value
+                    for bucket, value in getattr(self, "_warmup_rate", {}).items()
+                },
+                "write_journal": [dict(entry) for entry in self._write_journal]
+                if getattr(self, "_write_journal", None)
+                else [],
+            }
+        )
+        return payload
 
     def _segments(self) -> list[tuple[float, float | None]]:
         """The segment list, created on first use.
@@ -2159,23 +2333,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     self._curve_23 = int(curve_23)
         self._model = _model_from_state(data.get("model"))
         self._daily_model = _daily_from_state(data.get("daily_model"))
-        calibrated_at = data.get("calibrated_at")
-        self._calibrated_at = calibrated_at if isinstance(calibrated_at, str) else None
-        calibrated_ts = finite(data.get("calibrated_ts"))
-        if calibrated_ts is not None:
-            self._last_calibration_ts = calibrated_ts
-        calibration_ok = data.get("calibration_ok")
-        if isinstance(calibration_ok, bool):
-            self._last_calibration_ok = calibration_ok
-        baseline_learn_ts = finite(data.get("last_baseline_learn_ts"))
-        if baseline_learn_ts is not None:
-            self._last_baseline_learn_ts = baseline_learn_ts
-        last_active_ts = finite(data.get("last_active_ts"))
-        if last_active_ts is not None:
-            self._last_active_ts = last_active_ts
-        active_since_ts = finite(data.get("active_since_ts"))
-        if active_since_ts is not None:
-            self._active_since_ts = active_since_ts
+        for scalar in _PERSISTED_SCALARS:
+            value = scalar.decode(self, scalar.key, data)
+            if value is _UNSET:
+                continue
+            setattr(self, scalar.attr, value)
+            if scalar.after is not None:
+                scalar.after(self, value)
+        active_since_ts = getattr(self, "_active_since_ts", None)
+        last_active_ts = getattr(self, "_last_active_ts", None)
         # Segment history beside the pair. A malformed entry is dropped,
         # never fatal; with no usable list the pair migrates to one segment
         # (open when the stored mode was active, closed at last_active_ts
@@ -2206,23 +2372,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 self._active_segments = []
         else:
             self._active_segments = []
-        factor_since_ts = finite(data.get("room_gain_factor_since_ts"))
-        if factor_since_ts is not None:
-            self._room_gain_factor_since_ts = factor_since_ts
         trims = data.get("trims")
         if isinstance(trims, dict):
             for key, value in trims.items():
                 clamped = _restored_number(value, -TRIM_MAX_C, TRIM_MAX_C)
                 if key in CURVE_KEYS and clamped is not None:
                     self._trims[key] = clamped
-        self._ready_issue_declined = bool(data.get("ready_issue_declined", False))
-        self._ready_since_ts = _restored_stamp(
-            data, "ready_since_ts", getattr(self, "_ready_since_ts", None)
-        )
-        self._wind_issue_declined = bool(data.get("wind_issue_declined", False))
-        self._wind_since_ts = _restored_stamp(
-            data, "wind_since_ts", getattr(self, "_wind_since_ts", None)
-        )
         cap_since = data.get("trim_cap_since")
         if isinstance(cap_since, dict):
             if not isinstance(getattr(self, "_trim_cap_since", None), dict):
@@ -2257,9 +2412,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 value_c = finite(value)
                 if key in CURVE_KEYS and value_c is not None:
                     self._trim_residual[key] = value_c
-        residual_ts = finite(data.get("trim_residual_ts"))
-        if residual_ts is not None:
-            self._trim_residual_ts = residual_ts
         # The cadence gate. Restored rather than left ``None``: a missing stamp
         # made the first cycle after every restart run a trim step, on top of
         # the restored trims and with a residual fitted over the same window
@@ -2329,37 +2481,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "max_c": finite(stats.get("max_c")),
                 "corrected": bool(stats.get("corrected", False)),
             }
-        room_gain = _restored_number(data.get("room_gain"), 0.0, ROOM_GAIN_MAX_C)
-        if room_gain is not None:
-            self._room_gain = room_gain
-        room_gain_source = data.get("room_gain_source")
-        if room_gain_source in INDOOR_METRIC_KEYS:
-            self._room_gain_source = str(room_gain_source)
-        self._room_gain_from_factor = bool(data.get("room_gain_from_factor", False))
-        room_gain_fitted = _restored_number(
-            data.get("room_gain_fitted"), 0.0, ROOM_GAIN_MAX_C
-        )
-        if room_gain_fitted is not None:
-            self._room_gain_fitted = room_gain_fitted
-        fitted_source = data.get("room_gain_fitted_source")
-        if fitted_source in INDOOR_METRIC_KEYS:
-            self._room_gain_fitted_source = str(fitted_source)
-        fitted_t = finite(data.get("room_gain_fitted_t_stat"))
-        self._room_gain_fitted_t_stat = (
-            fitted_t if fitted_t is not None and fitted_t >= 0.0 else None
-        )
-        self._room_gain_fitted_r2 = _restored_number(
-            data.get("room_gain_fitted_r2"), 0.0, 1.0
-        )
-        fitted_se = finite(data.get("room_gain_fitted_std_err"))
-        self._room_gain_fitted_std_err = (
-            fitted_se if fitted_se is not None and fitted_se >= 0.0 else None
-        )
-        # A store written before the stamp existed restores it as None (gain
-        # and evidence kept, age unknown) rather than dating the fit now.
-        self._room_gain_fitted_measured_at = finite(
-            data.get("room_gain_fitted_measured_at")
-        )
         self._room_gain_active = _active_gain_from_state(data.get("room_gain_active"))
         # Seed the last-seen factor from the gain the store says was applied. The
         # applied gain *is* the pump's factor whenever it came from one, so the
@@ -2367,19 +2488,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         # old value instead of treating the new one as the first observation.
         if self._room_gain_from_factor and self._room_gain is not None:
             self._room_gain_factor_last = self._room_gain
-        integral = finite(data.get("room_integral"))
-        if integral is not None:
-            self._room_integral = max(-ROOM_INTEGRAL_MAX_C, min(0.0, integral))
-            # A restored value may not act on time nobody observed: the first
-            # cycle stamps the clock, then the bounded catch-up applies to gaps
-            # inside the running session.
-            self._room_integral_restore_pending = True
-        integral_ts = finite(data.get("room_integral_ts"))
-        if integral_ts is not None:
-            self._room_integral_ts = integral_ts
-        margins_target = finite(data.get("indoor_margins_target"))
-        if margins_target is not None:
-            self._indoor_margins_target = margins_target
         margins = data.get("indoor_margins")
         if isinstance(margins, list):
             for item in margins:
@@ -2524,7 +2632,6 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 if value is not None and value > 0.0:
                     restored_capacity[bucket] = value
             self._warmup_capacity = restored_capacity
-        self._warmup_capacity_ts = finite(data.get("warmup_capacity_ts"))
         rate_state = data.get("warmup_rate")
         if isinstance(rate_state, dict):
             restored_rate: dict[int, float] = {}
