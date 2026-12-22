@@ -2067,3 +2067,73 @@ class TestAwayDhwRestoreOnRemoval:
         assert saved["away"]["offset_original_c"] is None
         assert saved["away"]["offset_applied_c"] is None
         client.close.assert_awaited_once()
+
+
+    @pytest.mark.asyncio
+    async def test_invalid_pair_still_restores_offset_and_handles_missing_unit(self, hass):
+        from custom_components.qvantum import _async_restore_away_on_removal
+
+        entry = self._entry()
+        store = MagicMock()
+        store.async_load = AsyncMock(
+            return_value={
+                "away": {
+                    "dhw_original_pair": ["not-a-number", "70"],
+                    "offset_original_c": -3,
+                }
+            }
+        )
+        store.async_save = AsyncMock()
+        client = MagicMock()
+        client.set_indoor_temperature_offset = AsyncMock(
+            return_value={"status": "APPLIED"}
+        )
+        client.close = AsyncMock(side_effect=RuntimeError("close failed"))
+
+        @asynccontextmanager
+        async def unit(_hass, _entry):
+            yield MagicMock()
+
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit",
+                new=unit,
+            ),
+            patch(
+                "custom_components.qvantum.QvantumModbusClient",
+                return_value=client,
+            ),
+        ):
+            assert await _async_restore_away_on_removal(
+                hass, entry, reason="removing"
+            )
+        client.set_indoor_temperature_offset.assert_awaited_once_with(
+            entry.unique_id, -3
+        )
+        client.set_tap_water.assert_not_called()
+        saved = store.async_save.call_args.args[0]
+        assert saved["away"]["offset_original_c"] is None
+
+        # Missing unit on the temporary Modbus path is a clean False.
+        store = MagicMock()
+        store.async_load = AsyncMock(
+            return_value={"away": {"offset_original_c": -3}}
+        )
+        store.async_save = AsyncMock()
+
+        @asynccontextmanager
+        async def none_unit(_hass, _entry):
+            yield None
+
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit",
+                new=none_unit,
+            ),
+        ):
+            assert not await _async_restore_away_on_removal(
+                hass, entry, reason="removing"
+            )
+        store.async_save.assert_not_awaited()

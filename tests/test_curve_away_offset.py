@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from test_curve_coordinator import (
@@ -13,7 +13,11 @@ from test_curve_coordinator import (
 )
 
 from custom_components.qvantum import curve_coordinator as cc
-from custom_components.qvantum.heating_curve import away_offset_applied, away_offset_delta
+from custom_components.qvantum.heating_curve import (
+    away_offset_actual_lowering,
+    away_offset_applied,
+    away_offset_delta,
+)
 
 # Around 0 C the curve slope is -2 K/K (70 at -10, 50 at 0, 30 at +10):
 # the house-feedback estimate h_est = abs(slope) = 2.
@@ -347,3 +351,192 @@ def test_offset_pure_math_rounds_to_integers() -> None:
     assert away_offset_applied(-8, 8.0) == -9
     assert away_offset_applied(9, 8.0) == 1
     assert away_offset_applied(None, 8.0) is None
+    assert away_offset_actual_lowering(None, -8, 4.0) is None
+    assert away_offset_actual_lowering(0, -8, 0.0) is None
+
+
+async def test_offset_restore_edge_branches() -> None:
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": 2.0,
+        "indoor_temperature_offset": 50,
+    }
+    # pump missing -> no_offset_reading
+    coordinator = _active(values)
+    coordinator._away["offset_original_c"] = -2.0
+    missing = {**values}
+    missing.pop("indoor_temperature_offset")
+    await coordinator._async_sync_away_offset(
+        holding=False, vacation_on=False, values=missing, now_ts=1000.0
+    )
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away_offset_suspended_by == "no_offset_reading"
+
+    # pump already holds the original -> silent clear, no write
+    values["indoor_temperature_offset"] = -2
+    await coordinator._async_sync_away_offset(
+        holding=False, vacation_on=False, values=values, now_ts=1000.0
+    )
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away["offset_original_c"] is None
+
+    # pump holds applied but restore write fails -> restore_failed, state kept
+    coordinator._away["offset_original_c"] = -2.0
+    coordinator._away["offset_applied_c"] = -5.0
+    values["indoor_temperature_offset"] = -5
+    coordinator._main.async_set_indoor_temperature_offset = AsyncMock(return_value=False)
+    await coordinator._async_sync_away_offset(
+        holding=False, vacation_on=False, values=values, now_ts=1000.0
+    )
+    assert coordinator._away_offset_suspended_by == "restore_failed"
+    assert coordinator._away["offset_original_c"] == pytest.approx(-2.0)
+
+    # third pump value after seen -> external change, no write
+    coordinator._away["offset_seen_applied"] = True
+    values["indoor_temperature_offset"] = -4
+    coordinator._main.async_set_indoor_temperature_offset = AsyncMock(return_value=True)
+    await coordinator._async_sync_away_offset(
+        holding=False, vacation_on=False, values=values, now_ts=1000.0
+    )
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away["offset_released_by"] == "external_change"
+    assert coordinator._away["offset_original_c"] is None
+
+    # third pump value before seen -> leave state for the next cycle
+    coordinator._away["offset_original_c"] = -2.0
+    coordinator._away["offset_applied_c"] = -5.0
+    coordinator._away["offset_seen_applied"] = False
+    coordinator._away["offset_released_by"] = None
+    values["indoor_temperature_offset"] = -4
+    await coordinator._async_sync_away_offset(
+        holding=False, vacation_on=False, values=values, now_ts=1000.0
+    )
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away["offset_original_c"] == pytest.approx(-2.0)
+
+    # A released_by flag is cleared when the hold ends with nothing borrowed.
+    coordinator._away["offset_original_c"] = None
+    coordinator._away["offset_released_by"] = "external_change"
+    await coordinator._async_sync_away_offset(
+        holding=False, vacation_on=False, values=values, now_ts=1000.0
+    )
+    assert coordinator._away["offset_released_by"] is None
+
+
+async def test_offset_active_hold_edge_branches() -> None:
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": 2.0,
+        "indoor_temperature_offset": 0,
+    }
+    # pump missing while active
+    coordinator = _active(values)
+    missing = {**values}
+    missing.pop("indoor_temperature_offset")
+    await coordinator._async_sync_away_offset(
+        holding=True, vacation_on=False, values=missing, now_ts=1000.0
+    )
+    assert coordinator._away_offset_suspended_by == "no_offset_reading"
+
+    # seen=false but pump already holds applied -> marks seen, no write
+    coordinator._away["offset_original_c"] = 0.0
+    coordinator._away["offset_applied_c"] = -8.0
+    coordinator._away["offset_seen_applied"] = False
+    values["indoor_temperature_offset"] = -8
+    await coordinator._async_sync_away_offset(
+        holding=True, vacation_on=False, values=values, now_ts=1000.0
+    )
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away["offset_seen_applied"] is True
+
+    # active but unwritable: no write, not_writable
+    coordinator._away["offset_seen_applied"] = True
+    values["indoor_temperature_offset"] = 0
+    coordinator._main.client.writable = False
+    with patch.object(cc, "write_access", return_value=False):
+        await coordinator._async_sync_away_offset(
+            holding=True, vacation_on=False, values=values, now_ts=1000.0
+        )
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away_offset_suspended_by == "not_writable"
+
+    # Released external on an active cycle stays released.
+    coordinator._main.client.writable = True
+    coordinator._away["offset_original_c"] = None
+    coordinator._away["offset_applied_c"] = None
+    coordinator._away["offset_seen_applied"] = False
+    coordinator._away["offset_released_by"] = "external_change"
+    values["indoor_temperature_offset"] = 0
+    with patch.object(cc, "write_access", return_value=True):
+        await coordinator._async_sync_away_offset(
+            holding=True, vacation_on=False, values=values, now_ts=1000.0
+        )
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away_offset_suspended_by == "external_change"
+
+    # Range saturation with no borrowing possible -> range, no write.
+    values2 = {**values, "indoor_temperature_offset": -9}
+    coordinator2 = _active(values2)
+    await coordinator2._async_sync_away_offset(
+        holding=True, vacation_on=False, values=values2, now_ts=1000.0
+    )
+    coordinator2._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator2._away_offset_suspended_by == "range"
+
+    # Below whole-degree resolution -> below_resolution, no write.
+    values_small = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": None,
+        "indoor_temperature_offset": 0,
+    }
+    coordinator3 = _active(values_small, lowering=1.0)
+    coordinator3._baseline = None
+    await coordinator3._async_sync_away_offset(
+        holding=True, vacation_on=False, values=values_small, now_ts=1000.0
+    )
+    coordinator3._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator3._away_offset_suspended_by == "below_resolution"
+
+    # Write failure keeps no borrowed state and reports write_failed.
+    coordinator4 = _active(values)
+    coordinator4._main.async_set_indoor_temperature_offset = AsyncMock(return_value=False)
+    await coordinator4._async_sync_away_offset(
+        holding=True, vacation_on=False, values=values, now_ts=1000.0
+    )
+    assert coordinator4._away_offset_suspended_by == "write_failed"
+    assert coordinator4._away["offset_original_c"] is None
+
+    # Non-awaitable helper return and transport exception both fail safely.
+    coordinator5 = _active(values)
+    coordinator5._main.async_set_indoor_temperature_offset = MagicMock(return_value=True)
+    assert await coordinator5._async_write_away_offset(-4) is False
+    coordinator5._main.async_set_indoor_temperature_offset = AsyncMock(
+        side_effect=RuntimeError("boom")
+    )
+    assert await coordinator5._async_write_away_offset(-4) is False
+
+
+async def test_offset_gain_fallbacks_and_release_exception() -> None:
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "room_comp_factor": 2.0,
+        "use_operation_sensor": 4,
+    }
+    # sensor_mode absent falls back to use_operation_sensor.
+    coordinator = _active(values)
+    assert coordinator._away_offset_gain(values)[0] == pytest.approx(2.0)
+
+    # curve_slope failure degrades to slope 0 instead of aborting the cycle.
+    with patch.object(cc, "curve_slope", side_effect=RuntimeError("bad")):
+        assert coordinator._away_offset_gain(values)[1] == pytest.approx(0.0)
+
+    # Release helper swallows unexpected errors.
+    coordinator._async_sync_away_offset = AsyncMock(side_effect=RuntimeError("boom"))
+    await coordinator._async_release_away_offset()
