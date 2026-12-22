@@ -2739,6 +2739,14 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         async with self._away_actuator_lock():
             if values is None:
                 values = self._main_values()
+            # ``holding`` and ``vacation_on`` were computed before this lock
+            # (the poll path even before the warm-up await): a hold switched
+            # off in between must not be re-applied from the stale flag, and
+            # a vacation switch must be seen fresh.
+            away = getattr(self, "_away", None)
+            if not isinstance(away, dict) or not bool(away.get("enabled", False)):
+                holding = False
+            vacation_on = vacation_on or _vacation_mode_on(values)
             await self._async_sync_away_dhw_locked(
                 holding=holding,
                 vacation_on=vacation_on,
@@ -3056,6 +3064,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         async with self._away_actuator_lock():
             if values is None:
                 values = self._main_values()
+            away = getattr(self, "_away", None)
+            if not isinstance(away, dict) or not bool(away.get("enabled", False)):
+                holding = False
+            vacation_on = vacation_on or _vacation_mode_on(values)
             await self._async_sync_away_offset_locked(
                 holding=holding,
                 vacation_on=vacation_on,
@@ -6162,13 +6174,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         await self._async_sync_away_dhw(
             holding=holding,
             vacation_on=vacation_on,
-            values=values,
+            # Re-read under the actuator lock: the poll's values may have been
+            # replaced while the warm-up lead above was awaited.
+            values=None,
             now_ts=float(now_ts),
         )
         await self._async_sync_away_offset(
             holding=holding,
             vacation_on=vacation_on,
-            values=values,
+            values=None,
             now_ts=float(now_ts),
         )
         room_values = (

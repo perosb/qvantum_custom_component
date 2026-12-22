@@ -440,3 +440,27 @@ async def test_write_exception_is_swallowed_into_failed_state() -> None:
         holding=True, vacation_on=False, values=values, now_ts=1100.0
     )
     coordinator._main.async_set_tap_water.assert_not_awaited()
+
+
+async def test_stale_holding_flag_after_switch_off_does_not_re_lower() -> None:
+    """A holding flag computed before the lock cannot re-apply a switched-off hold.
+
+    The poll path computes ``holding`` before the actuator lock (and, with a
+    return time set, before an await in the warm-up lead). A switch-off in
+    that window restored the pair and cleared the original; the stale flag
+    must not make the sync treat the pump's current pair as a fresh original.
+    """
+    values = {**VALUES, "tap_water_start": 50, "tap_water_stop": 65}
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["enabled"] = False
+    coordinator._away["dhw_original_pair"] = None
+    coordinator._away["dhw_applied_pair"] = None
+    coordinator.async_request_refresh = AsyncMock()
+
+    await coordinator._async_sync_away_dhw(
+        holding=True, vacation_on=False, values=None, now_ts=1000.0
+    )
+
+    coordinator._main.async_set_tap_water.assert_not_awaited()
+    assert coordinator._away["dhw_original_pair"] is None
+    assert coordinator._away["dhw_applied_pair"] is None

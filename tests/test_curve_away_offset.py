@@ -638,3 +638,26 @@ async def test_shrinking_delta_below_resolution_writes_original_back() -> None:
     )
     coordinator._main.async_set_indoor_temperature_offset.assert_awaited_once_with(0)
     assert coordinator._away_offset_actual_lowering_c == pytest.approx(0.0)
+
+
+async def test_stale_holding_flag_after_switch_off_does_not_re_borrow_the_offset() -> None:
+    """The offset machine follows the same rule as the DHW pair."""
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": 2.0,
+        "indoor_temperature_offset": -8,
+    }
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["enabled"] = False
+    coordinator._away["offset_original_c"] = None
+    coordinator._away["offset_applied_c"] = None
+    coordinator.async_request_refresh = AsyncMock()
+
+    await coordinator._async_sync_away_offset(
+        holding=True, vacation_on=False, values=None, now_ts=1000.0
+    )
+
+    coordinator._main.async_set_indoor_temperature_offset.assert_not_awaited()
+    assert coordinator._away["offset_original_c"] is None
