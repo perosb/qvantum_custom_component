@@ -958,7 +958,7 @@ The rules that must not drift:
   `vacation_mode` switch, no away entities are created there and a persisted
   cloud away state is forced off in `async_restore` while any borrowed DHW pair
   is still restored — and offered only while the curve can write and is active,
-  never writes the pump's setpoint) is one
+  never writes the pump's room target) is one
   effective-target substitution: `min(target, max(target − lowering, 16 °C))`
   flows through the cap, load term, room error and comfort window; the regime
   path clears the margin window and resets the integral; the hold acts only
@@ -981,7 +981,19 @@ The rules that must not drift:
   main poll** (curve restore moved ahead of `async_config_entry_first_refresh`)
   so `tap_water_capacity_target` derives from the original pair and the
   unmapped issue is suppressed; external changes win, unwritable transports
-  release the override and keep the original persisted.
+  release the override and keep the original persisted. The **parallel-offset
+  actuator** borrows holding 15 `indoor_temperature_offset` (−9…+9 °C, negative
+  lowers the curve) instead of the room target: shift
+  `delta = lowering × (f + h_est)` with `f = room_comp_factor` only when
+  `SensorMode.allows_target_temperature(sensor_mode)` (else 0, fallback 0.5
+  when active and missing) and `h_est = |curve_slope(points, outdoor)|`; holding
+  15 is whole degrees so `applied = clamp(round(original − delta), −9, 9)`,
+  reporting estimated room lowering `(original − applied)/(f + h_est)` and
+  `range` saturation; external offset changes release (`external_change`),
+  unwritable keeps the original persisted, activation zeroes holding 15 so an
+  active hold re-borrows 0, and reversion restores the away-borrowed offset via
+  persisted `away.offset_*` state — the room target holding 12 is never
+  written.
 - Writes are **masked and hysteretic**, never "whatever changed": only knots the
   forecast (or the measured outdoor reading) can reach, plus a 0.75 K dead band
   per knot, and the table is validated as what the pump will **end up** with.

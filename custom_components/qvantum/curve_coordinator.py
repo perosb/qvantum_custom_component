@@ -71,6 +71,9 @@ from .heating_curve import (
     _room_compensation_fit,
     away_dhw_pair,
     away_is_holding,
+    away_offset_actual_lowering,
+    away_offset_applied,
+    away_offset_delta,
     away_warmup_lead_from_rate,
     away_warmup_lead_hours,
     bt2_fallback_c,
@@ -80,6 +83,7 @@ from .heating_curve import (
     compute_curve,
     cop_feedback_adjustment_c,
     corrected_baseline,
+    curve_slope,
     effective_away_target,
     effective_supply_bounds,
     fit_internal_gain_profile,
@@ -1369,6 +1373,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "dhw_since_ts": None,
             "dhw_seen_applied": False,
             "dhw_released_by": None,
+            "offset_original_c": None,
+            "offset_applied_c": None,
+            "offset_delta_c": None,
+            "offset_since_ts": None,
+            "offset_seen_applied": False,
+            "offset_released_by": None,
             "ended_ts": None,
             "return_ts": None,
             "started_ts": None,
@@ -1377,6 +1387,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._away_effective_target_c: float | None = None
         self._away_suspended_by: str | None = None
         self._away_dhw_suspended_by: str | None = None
+        self._away_offset_suspended_by: str | None = None
+        self._away_offset_limited_by: str | None = None
+        self._away_offset_actual_lowering_c: float | None = None
         #: Learned warm-up lead for the away return (hours) and its source.
         self._away_warmup_hours: float | None = None
         self._away_warmup_source: str | None = None
@@ -1820,6 +1833,24 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 ),
                 "dhw_released_by": getattr(self, "_away", {}).get(
                     "dhw_released_by"
+                ),
+                "offset_original_c": getattr(self, "_away", {}).get(
+                    "offset_original_c"
+                ),
+                "offset_applied_c": getattr(self, "_away", {}).get(
+                    "offset_applied_c"
+                ),
+                "offset_delta_c": getattr(self, "_away", {}).get(
+                    "offset_delta_c"
+                ),
+                "offset_since_ts": getattr(self, "_away", {}).get(
+                    "offset_since_ts"
+                ),
+                "offset_seen_applied": bool(
+                    getattr(self, "_away", {}).get("offset_seen_applied", False)
+                ),
+                "offset_released_by": getattr(self, "_away", {}).get(
+                    "offset_released_by"
                 ),
             },
             "warmup_capacity": {
@@ -2284,6 +2315,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                     "dhw_since_ts": None,
                     "dhw_seen_applied": False,
                     "dhw_released_by": None,
+                    "offset_original_c": None,
+                    "offset_applied_c": None,
+                    "offset_delta_c": None,
+                    "offset_since_ts": None,
+                    "offset_seen_applied": False,
+                    "offset_released_by": None,
                     "ended_ts": None,
                 }
             self._away["enabled"] = bool(away_state.get("enabled", False))
@@ -2309,6 +2346,25 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             released = away_state.get("dhw_released_by")
             self._away["dhw_released_by"] = (
                 str(released) if isinstance(released, str) else None
+            )
+            self._away["offset_original_c"] = finite(
+                away_state.get("offset_original_c")
+            )
+            self._away["offset_applied_c"] = finite(
+                away_state.get("offset_applied_c")
+            )
+            self._away["offset_delta_c"] = finite(
+                away_state.get("offset_delta_c")
+            )
+            self._away["offset_since_ts"] = finite(
+                away_state.get("offset_since_ts")
+            )
+            self._away["offset_seen_applied"] = bool(
+                away_state.get("offset_seen_applied", False)
+            )
+            offset_released = away_state.get("offset_released_by")
+            self._away["offset_released_by"] = (
+                str(offset_released) if isinstance(offset_released, str) else None
             )
         # Away is Modbus-only: cloud uses the pump's own vacation_mode switch.
         # A state carried over from an earlier release must not keep acting
@@ -2768,6 +2824,260 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         except Exception:
             _LOGGER.debug("Away DHW restore failed", exc_info=True)
 
+    async def _async_write_away_offset(self, value: int) -> bool:
+        """Write the borrowed curve offset through the main coordinator.
+
+        Only an awaitable ``True`` counts: an unspecified test MagicMock is
+        not awaitable and a truthy MagicMock is not a confirmation.
+        """
+        writer = getattr(self._main, "async_set_indoor_temperature_offset", None)
+        if not callable(writer):
+            return False
+        try:
+            response = writer(int(value))
+            if not hasattr(response, "__await__"):
+                return False
+            result = await response
+            return result is True
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            _LOGGER.warning("Away curve offset write %s failed: %s", value, err)
+            return False
+
+    def _away_offset_gain(self, values: Mapping[str, Any]) -> tuple[float, float]:
+        """Room-compensation factor and house-feedback slope for the offset.
+
+        The pump's room compensation is active only in the modes that allow a
+        target (BT2 / external sensor); modes 0/2/3 get factor 0. The house
+        feedback is estimated by the heating curve's local slope at the
+        current outdoor reading.
+        """
+        mode = values.get("sensor_mode")
+        if mode is None:
+            mode = values.get("use_operation_sensor")
+        factor = 0.0
+        if SensorMode.allows_target_temperature(mode):
+            raw = finite(values.get("room_comp_factor"))
+            factor = raw if raw is not None and raw >= 0.0 else 0.5
+        points = (
+            normalize_baseline(self._baseline)
+            if isinstance(getattr(self, "_baseline", None), dict)
+            else None
+        )
+        outdoor = finite(values.get("bt1"))
+        try:
+            slope = (
+                abs(curve_slope(points, outdoor))
+                if points and outdoor is not None
+                else 0.0
+            )
+        except Exception:
+            slope = 0.0
+        return factor, slope
+
+    async def _async_sync_away_offset(
+        self,
+        *,
+        holding: bool,
+        vacation_on: bool,
+        values: Mapping[str, Any],
+        now_ts: float,
+    ) -> None:
+        """Borrow holding 15 (parallel curve offset) while the away hold acts."""
+        away = getattr(self, "_away", None)
+        if not isinstance(away, dict):
+            return
+        persist = False
+        previous_state = getattr(self, "_away_offset_suspended_by", None)
+        state: str | None = None
+        limited: str | None = None
+        actual: float | None = None
+
+        def clear_state(released_by: str | None = None) -> None:
+            nonlocal persist
+            away["offset_original_c"] = None
+            away["offset_applied_c"] = None
+            away["offset_delta_c"] = None
+            away["offset_since_ts"] = None
+            away["offset_seen_applied"] = False
+            away["offset_released_by"] = released_by
+            persist = True
+
+        def warn_once(code: str, message: str, *args: Any) -> None:
+            if previous_state != code:
+                _LOGGER.warning(message, *args)
+
+        original = finite(away.get("offset_original_c"))
+        applied = finite(away.get("offset_applied_c"))
+        pump = finite(values.get("indoor_temperature_offset"))
+        lowering = clamp_away_lowering(away.get("lowering_c"))
+        active_hold = bool(holding and self.active and not vacation_on)
+        writable = bool(getattr(self, "writable", False))
+
+        async def finish() -> None:
+            self._away_offset_suspended_by = state
+            self._away_offset_limited_by = limited
+            self._away_offset_actual_lowering_c = actual
+            if persist:
+                await self._async_persist()
+
+        # ---- not acting: restore any offset we borrowed ----
+        if not active_hold or lowering <= 0.0:
+            if away.get("offset_released_by") is not None:
+                away["offset_released_by"] = None
+                persist = True
+            if original is None:
+                await finish()
+                return
+            if not writable:
+                state = "not_writable"
+                warn_once(
+                    "not_writable",
+                    "Away curve offset cannot restore %s: transport is not writable",
+                    original,
+                )
+                await finish()
+                return
+            if pump is None:
+                state = "no_offset_reading"
+                await finish()
+                return
+            if pump == original:
+                clear_state()
+                await finish()
+                return
+            if applied is not None and pump == applied:
+                if await self._async_write_away_offset(int(round(original))):
+                    clear_state()
+                else:
+                    state = "restore_failed"
+                    warn_once(
+                        "restore_failed",
+                        "Could not restore the curve offset %s after away",
+                        original,
+                    )
+                await finish()
+                return
+            if away.get("offset_seen_applied"):
+                clear_state(released_by="external_change")
+                state = "external_change"
+                await finish()
+                return
+            await finish()
+            return
+
+        # ---- active hold ----
+        if away.get("offset_released_by") == "external_change":
+            state = "external_change"
+            await finish()
+            return
+        if pump is None:
+            state = "no_offset_reading"
+            await finish()
+            return
+        if (
+            original is not None
+            and applied is not None
+            and pump not in (original, applied)
+            and away.get("offset_seen_applied")
+        ):
+            clear_state(released_by="external_change")
+            state = "external_change"
+            await finish()
+            return
+
+        factor, slope = self._away_offset_gain(values)
+        plan = away_offset_delta(lowering, factor, slope)
+        if plan is None:
+            state = "no_gain_model"
+            await finish()
+            return
+        delta, gain = plan
+
+        if original is not None and pump == applied and away.get("offset_seen_applied") is False:
+            away["offset_seen_applied"] = True
+            persist = True
+
+        if not writable:
+            state = "not_writable"
+            warn_once(
+                "not_writable",
+                "Away curve offset is configured but the transport cannot write",
+            )
+            await finish()
+            return
+
+        base = original if original is not None else pump
+        desired_raw = away_offset_applied(base, delta)
+        if desired_raw is None:
+            state = "no_offset_reading"
+            await finish()
+            return
+        unclamped = int(round(base - delta))
+        if unclamped != desired_raw:
+            limited = "range"
+        actual = away_offset_actual_lowering(base, desired_raw, gain)
+        desired = float(desired_raw)
+
+        # Only skip when the pump already holds the desired value: if it
+        # still holds an earlier borrowed offset and the recomputed shift has
+        # shrunk below whole-degree resolution, fall through so the desired
+        # (possibly the original) value is written back.
+        if desired_raw == int(round(base)) and pump == desired_raw:
+            state = "range" if limited else "below_resolution"
+            await finish()
+            return
+
+        if pump == desired and applied == desired:
+            state = None
+            await finish()
+            return
+
+        if await self._async_write_away_offset(desired_raw):
+            if original is None:
+                away["offset_original_c"] = float(pump)
+                away["offset_since_ts"] = float(now_ts)
+            elif away.get("offset_since_ts") is None:
+                away["offset_since_ts"] = float(now_ts)
+            away["offset_applied_c"] = desired
+            away["offset_delta_c"] = float(delta)
+            away["offset_seen_applied"] = True
+            away["offset_released_by"] = None
+            persist = True
+            state = None
+        else:
+            state = "write_failed"
+            warn_once(
+                "write_failed",
+                "Could not lower the curve offset to %s while away",
+                desired_raw,
+            )
+        await finish()
+
+    async def _async_release_away_offset(self) -> None:
+        """Restore the borrowed curve offset when the hold or curve ends."""
+        try:
+            await self._async_sync_away_offset(
+                holding=False,
+                vacation_on=False,
+                values=self._main_values(),
+                now_ts=dt_util.utcnow().timestamp(),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.debug("Away curve offset restore failed", exc_info=True)
+
+    @property
+    def away_offset_restore_pending(self) -> bool:
+        """True while the pump holds a curve offset borrowed by the away hold."""
+        away = getattr(self, "_away", None)
+        return bool(
+            isinstance(away, dict)
+            and finite(away.get("offset_original_c")) is not None
+        )
+
     @property
     def away_enabled(self) -> bool:
         """True while the away hold is switched on (local curve state)."""
@@ -2802,6 +3112,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "dhw_since_ts": None,
                 "dhw_seen_applied": False,
                 "dhw_released_by": None,
+                "offset_original_c": None,
+                "offset_applied_c": None,
+                "offset_delta_c": None,
+                "offset_since_ts": None,
+                "offset_seen_applied": False,
+                "offset_released_by": None,
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -2814,6 +3130,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         if wanted:
             away["started_ts"] = dt_util.utcnow().timestamp()
             away["dhw_released_by"] = None
+            away["offset_released_by"] = None
         else:
             away["ended_ts"] = dt_util.utcnow().timestamp()
             away["return_ts"] = None
@@ -2821,6 +3138,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         await self._async_persist()
         if not wanted:
             await self._async_release_away_dhw()
+            await self._async_release_away_offset()
         self.async_update_listeners()
         refresh = getattr(self, "async_request_refresh", None)
         if callable(refresh):
@@ -2845,6 +3163,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "dhw_since_ts": None,
                 "dhw_seen_applied": False,
                 "dhw_released_by": None,
+                "offset_original_c": None,
+                "offset_applied_c": None,
+                "offset_delta_c": None,
+                "offset_since_ts": None,
+                "offset_seen_applied": False,
+                "offset_released_by": None,
             }
         away["dhw_lowering_c"] = clamp_away_dhw_lowering(value)
         await self._async_persist()
@@ -2871,6 +3195,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "dhw_since_ts": None,
                 "dhw_seen_applied": False,
                 "dhw_released_by": None,
+                "offset_original_c": None,
+                "offset_applied_c": None,
+                "offset_delta_c": None,
+                "offset_since_ts": None,
+                "offset_seen_applied": False,
+                "offset_released_by": None,
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -2904,6 +3234,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "dhw_since_ts": None,
                 "dhw_seen_applied": False,
                 "dhw_released_by": None,
+                "offset_original_c": None,
+                "offset_applied_c": None,
+                "offset_delta_c": None,
+                "offset_since_ts": None,
+                "offset_seen_applied": False,
+                "offset_released_by": None,
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -3040,6 +3376,20 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         await handle_setting_update_response(
             response, self._main, "values", "indoor_temperature_offset", 0
         )
+        away = getattr(self, "_away", None)
+        if (
+            isinstance(away, dict)
+            and away.get("enabled")
+            and finite(away.get("offset_original_c")) is not None
+        ):
+            # Activation zeroed holding 15; the away hold must re-borrow 0
+            # rather than restoring a pre-activation offset later.
+            away["offset_original_c"] = 0.0
+            away["offset_applied_c"] = None
+            away["offset_delta_c"] = None
+            away["offset_since_ts"] = None
+            away["offset_seen_applied"] = False
+            away["offset_released_by"] = None
 
         try:
             readback = await self._async_read_pump_settings()
@@ -3165,6 +3515,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         elif was_active:
             self._revert_pending = True
         await self._async_release_away_dhw()
+        await self._async_release_away_offset()
         await self._async_persist()
         self.async_update_listeners()
 
@@ -5600,6 +5951,12 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         else:
             self._away_suspended_by = None
         await self._async_sync_away_dhw(
+            holding=holding,
+            vacation_on=vacation_on,
+            values=values,
+            now_ts=float(now_ts),
+        )
+        await self._async_sync_away_offset(
             holding=holding,
             vacation_on=vacation_on,
             values=values,

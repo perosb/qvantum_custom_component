@@ -206,6 +206,9 @@ def make_coordinator(*, values=None, settings=None, store=None):
     # Production merges holding-register settings into the values section.
     main.data = {"values": {**(values or {}), **(settings or {})}}
     main.device_id = "test_device_123"
+    # Away offset: an unspecified MagicMock is not awaitable; make the helper
+    # return False so existing away tests never write a pump setting by accident.
+    main.async_set_indoor_temperature_offset = AsyncMock(return_value=False)
     coordinator._main = main
     coordinator._session = MagicMock()
     coordinator._store = store

@@ -553,17 +553,17 @@ class TestQvantumNumberEntity:
             mock_coordinator, "indoor_temperature_offset", -10, 10, 1, mock_device
         )
 
-        # Mock the API response
-        mock_coordinator.client.set_indoor_temperature_offset = AsyncMock(
-            return_value={"status": "APPLIED"}
+        # The entity delegates to the shared coordinator helper (DRY with the
+        # away hold); the helper itself owns the client call and optimistic update.
+        mock_coordinator.async_set_indoor_temperature_offset = AsyncMock(
+            return_value=True
         )
 
         await entity.async_set_native_value(-3.0)
 
-        mock_coordinator.client.set_indoor_temperature_offset.assert_called_once_with(
-            "test_device_123", -3
+        mock_coordinator.async_set_indoor_temperature_offset.assert_awaited_once_with(
+            -3
         )
-        # Note: async_set_updated_data would be called if the API response status was correct
 
     @pytest.mark.asyncio
     async def test_async_set_native_value_tap_water_stop(

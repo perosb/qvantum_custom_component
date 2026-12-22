@@ -2330,6 +2330,57 @@ def clamp_away_dhw_lowering(value: object) -> float:
     return round(snapped, 3) + 0.0
 
 
+AWAY_OFFSET_MIN_C = -9.0
+AWAY_OFFSET_MAX_C = 9.0
+AWAY_OFFSET_FALLBACK_FACTOR = 0.5
+
+
+def away_offset_delta(
+    lowering_c: object,
+    room_comp_factor_c: object,
+    house_slope_c: object,
+) -> tuple[float, float] | None:
+    """Offset change (supply K) and the gain denominator for an away lowering.
+
+    The equilibrium room drop from a curve-offset delta is ``delta / (f + h)``
+    where ``f`` is the pump's room compensation factor and ``h`` the house's
+    supply-vs-room feedback (estimated from the heating curve's local slope).
+    Returns ``delta`` and ``f + h``; ``None`` when either the lowering is off or
+    the denominator is not positive.
+    """
+    lowering = clamp_away_lowering(lowering_c)
+    factor = finite(room_comp_factor_c)
+    slope = finite(house_slope_c)
+    gain = max(0.0, factor or 0.0) + abs(slope or 0.0)
+    if lowering <= 0.0 or gain <= 0.0:
+        return None
+    return lowering * gain, gain
+
+
+def away_offset_applied(original_c: object, delta_c: float) -> int | None:
+    """The whole-degree holding-15 value after subtracting ``delta_c``.
+
+    Holding 15 is int16 scale 1.0, so the practical range is -9..9 C.
+    """
+    original = finite(original_c)
+    if original is None:
+        return None
+    raw = int(round(original - delta_c))
+    return max(int(AWAY_OFFSET_MIN_C), min(int(AWAY_OFFSET_MAX_C), raw))
+
+
+def away_offset_actual_lowering(
+    original_c: object, applied_c: object, gain_c: object
+) -> float | None:
+    """Estimated room lowering from the applied offset change."""
+    original = finite(original_c)
+    applied = finite(applied_c)
+    gain = finite(gain_c)
+    if original is None or applied is None or gain is None or gain <= 0.0:
+        return None
+    return (original - applied) / gain
+
+
 def away_dhw_pair(
     start_c: object,
     stop_c: object,
