@@ -1289,6 +1289,35 @@ def _away_dhw_pair_state(pair: tuple[int, int] | None) -> list[int] | None:
     return [int(pair[0]), int(pair[1])]
 
 
+def _default_away_state() -> dict[str, Any]:
+    """The away hold's initial state, one definition for every creator.
+
+    ``__init__``, the restore fallback and the four setters all build the same
+    dict; a copy that missed a key (``intervals`` was missing from one setter)
+    was only safe because readers use ``.get`` and restore back-fills.
+    """
+    return {
+        "enabled": False,
+        "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
+        "dhw_lowering_c": 0.0,
+        "dhw_original_pair": None,
+        "dhw_applied_pair": None,
+        "dhw_since_ts": None,
+        "dhw_seen_applied": False,
+        "dhw_released_by": None,
+        "offset_original_c": None,
+        "offset_applied_c": None,
+        "offset_delta_c": None,
+        "offset_since_ts": None,
+        "offset_seen_applied": False,
+        "offset_released_by": None,
+        "intervals": [],
+        "ended_ts": None,
+        "return_ts": None,
+        "started_ts": None,
+    }
+
+
 class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
     """Shadow curve computation for one Qvantum entry."""
 
@@ -1463,26 +1492,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         self._comfort_target_since_ts: float | None = None
         #: Away hold: a local target lowering the curve regulates to. Never
         #: written to the pump's setpoint; vacation_mode suspends it.
-        self._away: dict[str, Any] = {
-            "enabled": False,
-            "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
-            "dhw_lowering_c": 0.0,
-            "dhw_original_pair": None,
-            "dhw_applied_pair": None,
-            "dhw_since_ts": None,
-            "dhw_seen_applied": False,
-            "dhw_released_by": None,
-            "offset_original_c": None,
-            "offset_applied_c": None,
-            "offset_delta_c": None,
-            "offset_since_ts": None,
-            "offset_seen_applied": False,
-            "offset_released_by": None,
-            "intervals": [],
-            "ended_ts": None,
-            "return_ts": None,
-            "started_ts": None,
-        }
+        self._away: dict[str, Any] = _default_away_state()
         #: Last computed effective away target and why it was suspended (dump).
         self._away_effective_target_c: float | None = None
         self._away_suspended_by: str | None = None
@@ -2417,23 +2427,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         away_state = data.get("away")
         if isinstance(away_state, dict):
             if not isinstance(getattr(self, "_away", None), dict):
-                self._away = {
-                    "enabled": False,
-                    "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
-                    "dhw_lowering_c": 0.0,
-                    "dhw_original_pair": None,
-                    "dhw_applied_pair": None,
-                    "dhw_since_ts": None,
-                    "dhw_seen_applied": False,
-                    "dhw_released_by": None,
-                    "offset_original_c": None,
-                    "offset_applied_c": None,
-                    "offset_delta_c": None,
-                    "offset_since_ts": None,
-                    "offset_seen_applied": False,
-                    "offset_released_by": None,
-                    "ended_ts": None,
-                }
+                self._away = _default_away_state()
             self._away["enabled"] = bool(away_state.get("enabled", False))
             self._away["lowering_c"] = clamp_away_lowering(
                 away_state.get("lowering_c")
@@ -3223,26 +3217,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """
         away = getattr(self, "_away", None)
         if not isinstance(away, dict):
-            away = {
-                "enabled": False,
-                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
-                "dhw_lowering_c": 0.0,
-                "dhw_original_pair": None,
-                "dhw_applied_pair": None,
-                "dhw_since_ts": None,
-                "dhw_seen_applied": False,
-                "dhw_released_by": None,
-                "offset_original_c": None,
-                "offset_applied_c": None,
-                "offset_delta_c": None,
-                "offset_since_ts": None,
-                "offset_seen_applied": False,
-                "offset_released_by": None,
-                "intervals": [],
-                "ended_ts": None,
-                "return_ts": None,
-                "started_ts": None,
-            }
+            away = _default_away_state()
             self._away = away
         wanted = bool(enabled)
         if wanted == bool(away.get("enabled", False)):
@@ -3276,25 +3251,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """Set the away DHW lowering (0-10 K), persist and apply next cycle."""
         away = getattr(self, "_away", None)
         if not isinstance(away, dict):
-            self._away = away = {
-                "enabled": False,
-                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
-                "ended_ts": None,
-                "return_ts": None,
-                "started_ts": None,
-                "dhw_lowering_c": 0.0,
-                "dhw_original_pair": None,
-                "dhw_applied_pair": None,
-                "dhw_since_ts": None,
-                "dhw_seen_applied": False,
-                "dhw_released_by": None,
-                "offset_original_c": None,
-                "offset_applied_c": None,
-                "offset_delta_c": None,
-                "offset_since_ts": None,
-                "offset_seen_applied": False,
-                "offset_released_by": None,
-            }
+            self._away = away = _default_away_state()
         away["dhw_lowering_c"] = clamp_away_dhw_lowering(value)
         await self._async_persist()
         if away["dhw_lowering_c"] <= 0.0:
@@ -3311,26 +3268,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """Set (or clear) the return time the warm-up and auto-off use."""
         away = getattr(self, "_away", None)
         if not isinstance(away, dict):
-            away = {
-                "enabled": False,
-                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
-                "dhw_lowering_c": 0.0,
-                "dhw_original_pair": None,
-                "dhw_applied_pair": None,
-                "dhw_since_ts": None,
-                "dhw_seen_applied": False,
-                "dhw_released_by": None,
-                "offset_original_c": None,
-                "offset_applied_c": None,
-                "offset_delta_c": None,
-                "offset_since_ts": None,
-                "offset_seen_applied": False,
-                "offset_released_by": None,
-                "intervals": [],
-                "ended_ts": None,
-                "return_ts": None,
-                "started_ts": None,
-            }
+            away = _default_away_state()
             self._away = away
         if value is None:
             away["return_ts"] = None
@@ -3351,26 +3289,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """Set the away lowering in kelvin, clamped and snapped, and persist."""
         away = getattr(self, "_away", None)
         if not isinstance(away, dict):
-            away = {
-                "enabled": False,
-                "lowering_c": float(AWAY_DEFAULT_LOWERING_C),
-                "dhw_lowering_c": 0.0,
-                "dhw_original_pair": None,
-                "dhw_applied_pair": None,
-                "dhw_since_ts": None,
-                "dhw_seen_applied": False,
-                "dhw_released_by": None,
-                "offset_original_c": None,
-                "offset_applied_c": None,
-                "offset_delta_c": None,
-                "offset_since_ts": None,
-                "offset_seen_applied": False,
-                "offset_released_by": None,
-                "intervals": [],
-                "ended_ts": None,
-                "return_ts": None,
-                "started_ts": None,
-            }
+            away = _default_away_state()
             self._away = away
         away["lowering_c"] = clamp_away_lowering(value)
         await self._async_persist()
