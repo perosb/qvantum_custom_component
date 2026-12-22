@@ -2614,18 +2614,23 @@ def comfort_degree_hours(
 
 #: Internal heat gains (cooking, TV, people): a diurnal profile learned from
 #: the installation's own recorder statistics over a rolling 30-day window,
-#: tested in 3-hour blocks with a day-clustered one-sided t-test.
+#: tested per hour of the local day with a day-clustered one-sided t-test.
 INTERNAL_GAIN_WINDOW_DAYS = 30
 INTERNAL_GAIN_MIN_DAYS = 21
 INTERNAL_GAIN_MIN_T = 3.0
-#: Minimum applied supply reduction (room_gain_c * block anomaly) before the
+#: Minimum applied supply reduction (room_gain_c * bucket anomaly) before the
 #: term acts — an amplitude gate on the control, not on room kelvin.
 INTERNAL_GAIN_MIN_APPLIED_C = 0.25
 INTERNAL_GAIN_MAX_C = 1.5
 INTERNAL_GAIN_SOLAR_MAX_GHI_W_M2 = 20.0
 INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS = 48.0
-INTERNAL_GAIN_BLOCK_HOURS = 3
-INTERNAL_GAIN_BLOCKS = 24 // INTERNAL_GAIN_BLOCK_HOURS
+#: Buckets are the hours of the local day, so a gain confined to 19-21 is
+#: applied at its own amplitude in all three hours instead of being diluted by
+#: the quiet hours of a 3-hour block.
+INTERNAL_GAIN_BUCKETS = 24
+#: Hours of lead: the term is clock-driven feed-forward, so the reduction
+#: starts before the learned gain hour (see ``internal_gain_bucket_anomaly``).
+INTERNAL_GAIN_LEAD_HOURS = 1
 #: A day needs this many qualifying heating hours before its own mean can be
 #: subtracted; fewer hours would make the day-centred anomaly noise.
 INTERNAL_GAIN_MIN_DAY_HOURS = 4
@@ -2633,12 +2638,12 @@ INTERNAL_GAIN_MIN_DAY_HOURS = 4
 
 @dataclass(frozen=True)
 class InternalGainProfile:
-    """Diurnal internal-gain profile, in room kelvin per 3-hour block."""
+    """Diurnal internal-gain profile, in room kelvin per hour of the local day."""
 
     valid: bool
     buckets_c: Mapping[int, float] = field(default_factory=dict)
-    block_t: Mapping[int, float] = field(default_factory=dict)
-    block_days: Mapping[int, int] = field(default_factory=dict)
+    bucket_t: Mapping[int, float] = field(default_factory=dict)
+    bucket_days: Mapping[int, int] = field(default_factory=dict)
     sample_days: int = 0
     t_max: float = 0.0
     fitted_at: float = 0.0
@@ -2646,16 +2651,17 @@ class InternalGainProfile:
     notes: str = ""
 
 
-def _day_centred_blocks(
+def _day_centred_buckets(
     hourly_errors: Mapping[int, float],
     hourly_power: Mapping[int, float],
     ghi_by_hour: Mapping[int, float],
     tz: ZoneInfo,
 ) -> tuple[dict[int, list[tuple[int, float]]], int, int]:
-    """Per-block, per-day anomalies from day-centred hourly residuals.
+    """Per-hour, per-day anomalies from day-centred hourly residuals.
 
-    Returns ``(block_samples, qualifying_days, excluded_sunny)`` where each
-    sample is ``(timestamp, anomaly)`` — one anomaly per day per block.
+    Returns ``(bucket_samples, qualifying_days, excluded_sunny)`` where each
+    sample is ``(timestamp, anomaly)`` — one anomaly per day per hour of the
+    local day.
     """
     by_day: dict[str, list[tuple[int, int, float]]] = {}
     excluded_sunny = 0
@@ -2675,7 +2681,7 @@ def _day_centred_blocks(
         local = datetime.fromtimestamp(ts, tz)
         day = local.date().isoformat()
         by_day.setdefault(day, []).append((ts, local.hour, error))
-    block_samples: dict[int, list[tuple[int, float]]] = {}
+    bucket_samples: dict[int, list[tuple[int, float]]] = {}
     qualifying_days = 0
     for day in sorted(by_day):
         rows = by_day[day]
@@ -2683,18 +2689,17 @@ def _day_centred_blocks(
             continue
         qualifying_days += 1
         mean = sum(error for _, _, error in rows) / len(rows)
-        per_block: dict[int, list[float]] = {}
+        per_bucket: dict[int, list[float]] = {}
         for _ts, hour, error in rows:
-            block = (hour // INTERNAL_GAIN_BLOCK_HOURS) * INTERNAL_GAIN_BLOCK_HOURS
-            per_block.setdefault(block, []).append(error - mean)
+            per_bucket.setdefault(hour, []).append(error - mean)
         day_ts = rows[0][0]
-        for block, values in per_block.items():
-            # One anomaly per day per block: the sample unit is the day, so the
+        for bucket, values in per_bucket.items():
+            # One anomaly per day per bucket: the sample unit is the day, so the
             # day-count gate and the day-clustered SE count independent days.
-            block_samples.setdefault(block, []).append(
+            bucket_samples.setdefault(bucket, []).append(
                 (day_ts, sum(values) / len(values))
             )
-    return block_samples, qualifying_days, excluded_sunny
+    return bucket_samples, qualifying_days, excluded_sunny
 
 
 def fit_internal_gain_profile(
@@ -2714,11 +2719,11 @@ def fit_internal_gain_profile(
     archived GHI is at or below 20 W/m² (sunny hours are the solar term's job).
     Each day's own mean residual is subtracted so only within-day structure
     remains; days with fewer than four qualifying hours are skipped. Hours are
-    grouped into eight 3-hour blocks, one anomaly per day per block, and a block
-    acts only when it has at least ``min_days`` days, a day-clustered one-sided
-    t-statistic of at least 3.0, a positive mean in **both** halves of the
-    window. An invalid fit still publishes its numbers and replaces the profile
-    so nothing stale can act.
+    grouped into 24 hourly buckets of the local day, one anomaly per day per
+    hour, and a bucket acts only when it has at least ``min_days`` days, a
+    day-clustered one-sided t-statistic of at least 3.0, a positive mean in
+    **both** halves of the window. An invalid fit still publishes its numbers
+    and replaces the profile so nothing stale can act.
     """
     start = now_ts - window_days * 86400
     window_errors = {
@@ -2728,16 +2733,16 @@ def fit_internal_gain_profile(
         ts: value for ts, value in hourly_power.items() if start <= ts < now_ts
     }
     window_ghi = {ts: value for ts, value in ghi_by_hour.items() if start <= ts < now_ts}
-    block_samples, qualifying_days, excluded_sunny = _day_centred_blocks(
+    bucket_samples, qualifying_days, excluded_sunny = _day_centred_buckets(
         window_errors, window_power, window_ghi, tz
     )
     half = start + window_days * 86400 / 2.0
     buckets: dict[int, float] = {}
-    block_t: dict[int, float] = {}
-    block_days: dict[int, int] = {}
+    bucket_t: dict[int, float] = {}
+    bucket_days: dict[int, int] = {}
     notes_parts: list[str] = []
-    for block in range(0, 24, INTERNAL_GAIN_BLOCK_HOURS):
-        samples = block_samples.get(block, [])
+    for bucket in range(INTERNAL_GAIN_BUCKETS):
+        samples = bucket_samples.get(bucket, [])
         if not samples:
             continue
         anomalies = [value for _, value in samples]
@@ -2750,8 +2755,8 @@ def fit_internal_gain_profile(
         else:
             se = 0.0
         t_stat = mean / se if se > 0.0 else 0.0
-        block_t[block] = round(t_stat, 2)
-        block_days[block] = len(anomalies)
+        bucket_t[bucket] = round(t_stat, 2)
+        bucket_days[bucket] = len(anomalies)
         older_values = [value for ts, value in samples if ts < half]
         recent_values = [value for ts, value in samples if ts >= half]
         older = (
@@ -2769,20 +2774,50 @@ def fit_internal_gain_profile(
             and older > 0.0
             and recent > 0.0
         ):
-            buckets[block] = round(mean, 4)
-            notes_parts.append(f"b{block}:n={len(anomalies)},t={t_stat:.1f}")
+            buckets[bucket] = round(mean, 4)
+            notes_parts.append(f"h{bucket}:n={len(anomalies)},t={t_stat:.1f}")
     valid = bool(buckets)
     return InternalGainProfile(
         valid=valid,
         buckets_c=buckets,
-        block_t=block_t,
-        block_days=block_days,
+        bucket_t=bucket_t,
+        bucket_days=bucket_days,
         sample_days=qualifying_days,
-        t_max=max((abs(value) for value in block_t.values()), default=0.0),
+        t_max=max((abs(value) for value in bucket_t.values()), default=0.0),
         fitted_at=float(now_ts if fitted_at is None else fitted_at),
         ghi_excluded_hours=excluded_sunny,
         notes="; ".join(notes_parts) if notes_parts else f"days={qualifying_days}",
     )
+
+
+def internal_gain_bucket_anomaly(
+    profile: InternalGainProfile | None,
+    *,
+    now_ts: int,
+    tz: ZoneInfo,
+) -> float | None:
+    """The bucket anomaly the term applies at ``now_ts``, lead included.
+
+    The local hour's own bucket, or the next hour's when that is larger: the
+    term is clock-driven feed-forward, so the reduction starts
+    ``INTERNAL_GAIN_LEAD_HOURS`` before the learned gain hour and wraps at
+    midnight. One definition, read by both the adjustment and the snapshot
+    field, so the published bucket and the applied term cannot disagree.
+    """
+    if profile is None:
+        return None
+    hour = datetime.fromtimestamp(now_ts, tz).hour
+    current = finite(profile.buckets_c.get(hour))
+    ahead = finite(
+        profile.buckets_c.get(
+            (hour + INTERNAL_GAIN_LEAD_HOURS) % INTERNAL_GAIN_BUCKETS
+        )
+    )
+    if current is None:
+        return ahead
+    if ahead is None:
+        return current
+    return max(current, ahead)
 
 
 def internal_gain_adjustment_c(
@@ -2793,11 +2828,11 @@ def internal_gain_adjustment_c(
     now_ts: int,
     tz: ZoneInfo,
 ) -> float:
-    """Supply reduction for the current 3-hour block, or 0 when it must not act.
+    """Supply reduction for the current hour (with its one-hour lead), or 0.
 
     One-sided downward, clamped to ``INTERNAL_GAIN_MAX_C``. Refuses: no valid
     profile, a profile older than 48 h, a sunny hour (GHI > 20 W/m²; missing GHI
-    is not evidence of shade), a missing room gain, a negative block, or an
+    is not evidence of shade), a missing room gain, a negative bucket, or an
     applied reduction below ``INTERNAL_GAIN_MIN_APPLIED_C``.
     """
     if profile is None or not profile.valid:
@@ -2811,9 +2846,7 @@ def internal_gain_adjustment_c(
     gain = finite(room_gain_c)
     if gain is None or gain <= 0.0 or gain > ROOM_GAIN_MAX_C:
         return 0.0
-    local_hour = datetime.fromtimestamp(now_ts, tz).hour
-    block = (local_hour // INTERNAL_GAIN_BLOCK_HOURS) * INTERNAL_GAIN_BLOCK_HOURS
-    anomaly = finite(profile.buckets_c.get(block))
+    anomaly = internal_gain_bucket_anomaly(profile, now_ts=now_ts, tz=tz)
     if anomaly is None or anomaly <= 0.0:
         return 0.0
     applied = gain * anomaly
@@ -2827,10 +2860,11 @@ def internal_gain_profile_to_state(profile: InternalGainProfile | None) -> dict 
     if profile is None:
         return None
     return {
+        "kind": "hourly",
         "valid": bool(profile.valid),
         "buckets_c": {str(k): v for k, v in profile.buckets_c.items()},
-        "block_t": {str(k): v for k, v in profile.block_t.items()},
-        "block_days": {str(k): int(v) for k, v in profile.block_days.items()},
+        "bucket_t": {str(k): v for k, v in profile.bucket_t.items()},
+        "bucket_days": {str(k): int(v) for k, v in profile.bucket_days.items()},
         "sample_days": int(profile.sample_days),
         "t_max": float(profile.t_max),
         "fitted_at": float(profile.fitted_at),
@@ -2840,8 +2874,16 @@ def internal_gain_profile_to_state(profile: InternalGainProfile | None) -> dict 
 
 
 def internal_gain_profile_from_state(data: object) -> InternalGainProfile | None:
-    """Parse a stored profile; malformed records are dropped, never guessed."""
+    """Parse a stored profile; malformed records are dropped, never guessed.
+
+    A profile stored before the hourly buckets (no ``"kind": "hourly"``) is
+    dropped, never reinterpreted: its keys 0, 3, … 21 are valid hours under the
+    hourly scheme and would apply at the wrong times. The term stays inert
+    until the next daily calibration refits it.
+    """
     if not isinstance(data, dict):
+        return None
+    if data.get("kind") != "hourly":
         return None
     fitted_at = finite(data.get("fitted_at"))
     if fitted_at is None:
@@ -2852,36 +2894,36 @@ def internal_gain_profile_from_state(data: object) -> InternalGainProfile | None
         if isinstance(raw, dict):
             for key, value in raw.items():
                 try:
-                    block = int(key)
+                    bucket = int(key)
                 except (TypeError, ValueError):
                     continue
                 numeric = finite(value)
-                if block in range(0, 24, INTERNAL_GAIN_BLOCK_HOURS) and numeric is not None:
-                    result[block] = numeric
+                if bucket in range(INTERNAL_GAIN_BUCKETS) and numeric is not None:
+                    result[bucket] = numeric
         return result
 
     buckets = _float_map(data.get("buckets_c"))
-    block_t = _float_map(data.get("block_t"))
-    block_days_raw = data.get("block_days")
-    block_days: dict[int, int] = {}
-    if isinstance(block_days_raw, dict):
-        for key, value in block_days_raw.items():
+    bucket_t = _float_map(data.get("bucket_t"))
+    bucket_days_raw = data.get("bucket_days")
+    bucket_days: dict[int, int] = {}
+    if isinstance(bucket_days_raw, dict):
+        for key, value in bucket_days_raw.items():
             try:
-                block = int(key)
+                bucket = int(key)
             except (TypeError, ValueError):
                 continue
-            if block in range(0, 24, INTERNAL_GAIN_BLOCK_HOURS) and isinstance(
+            if bucket in range(INTERNAL_GAIN_BUCKETS) and isinstance(
                 value, int
             ) and not isinstance(value, bool):
-                block_days[block] = value
+                bucket_days[bucket] = value
     sample_days = data.get("sample_days")
     t_max = finite(data.get("t_max"))
     excluded = data.get("ghi_excluded_hours")
     return InternalGainProfile(
         valid=bool(data.get("valid", False)) and bool(buckets),
         buckets_c={k: v for k, v in buckets.items() if v > 0.0},
-        block_t=block_t,
-        block_days=block_days,
+        bucket_t=bucket_t,
+        bucket_days=bucket_days,
         sample_days=int(sample_days) if isinstance(sample_days, int) and not isinstance(sample_days, bool) else 0,
         t_max=t_max if t_max is not None else 0.0,
         fitted_at=fitted_at,

@@ -95,7 +95,8 @@ set_curve_terms:
         Enable or disable the internal-gain term (opt-in, off by default). It
         lowers the supply in the hours the house reliably gains internal heat
         (cooking, TV, people), learned from the last 30 days of recorder
-        statistics and self-validated per 3-hour block.
+        statistics and self-validated per hour of the local day, applied with
+        a one-hour lead.
       example: true
       selector:
         boolean:

@@ -1032,7 +1032,7 @@
           "curve_wind_term": "Verhoogt de aanvoer zolang een geïdentificeerde windgevoeligheid extra verlies meldt",
           "curve_room_integral_term": "Verlaagt de aanvoertemperatuur zolang de 24-uurs ruimtefout boven zijn dode zone blijft; standaard aan en kan de curve alleen verlagen.",
           "curve_load_term": "Verlaagt de aanvoertemperatuur wanneer het gemeten verwarmingsvermogen achterblijft bij de vraag van het model bij de doel-binnentemperatuur; gemeten en standaard aan, en kan de curve alleen verlagen.",
-          "curve_internal_gain_term": "Opt-in: verlaagt de aanvoertemperatuur in de uren waarin het huis betrouwbaar warmte wint (koken, tv, personen), geleerd uit de laatste 30 dagen recorderstatistiek en lokaal gevalideerd per blok van 3 uur."
+          "curve_internal_gain_term": "Opt-in: verlaagt de aanvoertemperatuur in de uren waarin het huis betrouwbaar warmte wint (koken, tv, personen), geleerd uit de laatste 30 dagen recorderstatistiek en lokaal gevalideerd per uur van de dag met een uur voorloop."
         },
         "description": "Instellingen voor de huidige verbindingsmodus. Gebruik herconfiguratie om te wisselen tussen cloud en Modbus.",
         "title": "Opties"
@@ -1094,7 +1094,7 @@
         },
         "internal_gain": {
           "name": "Interne winsten",
-          "description": "Opt-in: verlaagt de aanvoertemperatuur in de uren waarin het huis betrouwbaar warmte wint (koken, tv, personen), geleerd uit de laatste 30 dagen recorderstatistiek en lokaal gevalideerd per blok van 3 uur."
+          "description": "Opt-in: verlaagt de aanvoertemperatuur in de uren waarin het huis betrouwbaar warmte wint (koken, tv, personen), geleerd uit de laatste 30 dagen recorderstatistiek en lokaal gevalideerd per uur van de dag met een uur voorloop."
         }
       }
     },

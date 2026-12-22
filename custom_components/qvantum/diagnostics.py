@@ -784,11 +784,11 @@ def _curve_internal_gain_diagnostics(profile: Any, now_ts: float) -> dict[str, A
         "buckets_c": {
             str(key): value for key, value in (profile.buckets_c or {}).items()
         },
-        "block_t": {
-            str(key): value for key, value in (profile.block_t or {}).items()
+        "bucket_t": {
+            str(key): value for key, value in (profile.bucket_t or {}).items()
         },
-        "block_days": {
-            str(key): value for key, value in (profile.block_days or {}).items()
+        "bucket_days": {
+            str(key): value for key, value in (profile.bucket_days or {}).items()
         },
         "sample_days": getattr(profile, "sample_days", None),
         "t_max": getattr(profile, "t_max", None),

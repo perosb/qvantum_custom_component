@@ -1032,7 +1032,7 @@
           "curve_wind_term": "Aumenta la impulsión mientras una sensibilidad al viento identificada indique pérdida adicional",
           "curve_room_integral_term": "Reduce la impulsión mientras el error de 24 h de la habitación supera su banda muerta; activo por defecto y solo puede bajar la curva.",
           "curve_load_term": "Reduce la impulsión cuando la potencia calorífica medida queda por debajo de la demanda del modelo a la temperatura interior objetivo; medido y activado por defecto, y solo reduce la curva.",
-          "curve_internal_gain_term": "Opt-in: reduce la impulsión en las horas en que la casa gana calor de forma fiable (cocina, TV, personas), aprendido de los últimos 30 días de estadísticas del recorder y validado localmente por bloque de 3 horas."
+          "curve_internal_gain_term": "Opt-in: reduce la impulsión en las horas en que la casa gana calor de forma fiable (cocina, TV, personas), aprendido de los últimos 30 días de estadísticas del recorder y validado localmente por hora del día con una hora de antelación."
         },
         "description": "Ajustes del modo de conexión actual. Usa reconfigurar para cambiar entre nube y Modbus.",
         "title": "Opciones"
@@ -1094,7 +1094,7 @@
         },
         "internal_gain": {
           "name": "Ganancias internas",
-          "description": "Opt-in: reduce la impulsión en las horas en que la casa gana calor de forma fiable (cocina, TV, personas), aprendido de los últimos 30 días de estadísticas del recorder y validado localmente por bloque de 3 horas."
+          "description": "Opt-in: reduce la impulsión en las horas en que la casa gana calor de forma fiable (cocina, TV, personas), aprendido de los últimos 30 días de estadísticas del recorder y validado localmente por hora del día con una hora de antelación."
         }
       }
     },

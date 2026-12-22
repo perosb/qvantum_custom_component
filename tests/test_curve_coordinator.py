@@ -8194,9 +8194,8 @@ async def test_snapshot_applies_internal_gain_only_when_enabled_and_fresh() -> N
     tz = dt_util.get_default_time_zone()
     now = time.time()
     hour = datetime.fromtimestamp(now, tz).hour
-    block = (hour // 3) * 3
     profile = InternalGainProfile(
-        valid=True, buckets_c={block: 0.5}, fitted_at=now
+        valid=True, buckets_c={hour: 0.5}, fitted_at=now
     )
 
     async def build(*, enabled: bool, ghi: float = 0.0):
@@ -8249,7 +8248,7 @@ async def test_internal_gain_is_skipped_while_away_holds() -> None:
 
     tz = dt_util.get_default_time_zone()
     now = time.time()
-    block = (datetime.fromtimestamp(now, tz).hour // 3) * 3
+    hour = datetime.fromtimestamp(now, tz).hour
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
     coordinator._baseline = dict(BASELINE)
     coordinator._async_calibrate = AsyncMock()
@@ -8258,7 +8257,7 @@ async def test_internal_gain_is_skipped_while_away_holds() -> None:
     coordinator._terms["internal_gain"] = True
     coordinator._room_gain = 2.0
     coordinator._internal_gain = InternalGainProfile(
-        valid=True, buckets_c={block: 0.5}, fitted_at=now
+        valid=True, buckets_c={hour: 0.5}, fitted_at=now
     )
     coordinator._mode = "active"
     coordinator._async_apply_active = AsyncMock()
@@ -8280,14 +8279,14 @@ async def test_internal_gain_profile_persists_restores_and_clears_on_setpoint() 
 
     profile = InternalGainProfile(
         valid=True,
-        buckets_c={18: 0.4},
-        block_t={18: 4.0},
-        block_days={18: 28},
+        buckets_c={19: 0.4},
+        bucket_t={19: 4.0},
+        bucket_days={19: 28},
         sample_days=30,
         t_max=4.0,
         fitted_at=1_799_000_000.0,
         ghi_excluded_hours=3,
-        notes="b18:n=28,t=4.0",
+        notes="h19:n=28,t=4.0",
     )
     coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
     coordinator._internal_gain = profile
