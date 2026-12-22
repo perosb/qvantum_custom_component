@@ -8680,3 +8680,127 @@ async def test_away_default_state_is_one_factory() -> None:
         )
     ]
     assert len(literals) == 1
+
+
+def test_state_payload_top_level_keys_are_all_declared() -> None:
+    """Every persisted top-level key is a scalar, a block or documented residue.
+
+    The scalar table and the structured blocks are the two places a field is
+    declared; a key in neither (or a table row missing from the payload) fails
+    here before it can drift between write and restore.
+    """
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    payload = coordinator._state_payload()
+    declared = (
+        {field.key for field in cc._PERSISTED_SCALARS}
+        | set(cc._PERSISTED_BLOCKS)
+        | set(cc._RESTORE_RESIDUE)
+    )
+
+    assert set(payload) == declared
+    assert len(cc._PERSISTED_SCALARS) == len(
+        {field.key for field in cc._PERSISTED_SCALARS}
+    )
+
+
+async def test_every_persisted_field_round_trips() -> None:
+    """Payload -> restore -> payload is an identity for every persisted field."""
+    now = time.time()
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator._baseline = dict(BASELINE)
+    coordinator._baseline_auto = True
+    coordinator._curve_23 = 12
+    coordinator._calibrated_at = "2026-03-01T00:00:00+00:00"
+    coordinator._last_calibration_ts = now - 100
+    coordinator._last_calibration_ok = True
+    coordinator._last_baseline_learn_ts = now - 90
+    coordinator._last_active_ts = now - 80
+    coordinator._active_since_ts = now - 70
+    coordinator._room_gain_factor_since_ts = now - 60
+    coordinator._ready_issue_declined = True
+    coordinator._ready_since_ts = now - 50
+    coordinator._wind_issue_declined = True
+    coordinator._wind_since_ts = now - 40
+    coordinator._trim_residual_ts = now - 30
+    coordinator._last_trim_ts = now - 20
+    coordinator._room_gain = 4.5
+    coordinator._room_gain_source = "bt2"
+    coordinator._room_gain_from_factor = True
+    coordinator._room_gain_fitted = 4.8
+    coordinator._room_gain_fitted_source = "room_temp_external"
+    coordinator._room_gain_fitted_t_stat = 5.0
+    coordinator._room_gain_fitted_r2 = 0.9
+    coordinator._room_gain_fitted_std_err = 0.2
+    coordinator._room_gain_fitted_measured_at = now - 10
+    coordinator._indoor_margins_target = 21.0
+    coordinator._room_integral = -0.5
+    coordinator._room_integral_ts = now - 5
+    coordinator._warmup_capacity_ts = now - 4
+    coordinator._active_segments = [(now - 200, now - 100)]
+    coordinator._trims = {"curve_0": 0.4}
+    coordinator._trim_cap_since = {"curve_0": now - 300}
+    coordinator._trim_evidence = {"curve_0": 7}
+    coordinator._trim_span = (-5.0, 5.0)
+    coordinator._trim_residual = {"curve_0": 0.2}
+    coordinator._trim_seed = {"curve_0": 0.1}
+    coordinator._trim_seed_baseline = dict(BASELINE)
+    coordinator._trim_seed_ts = now - 400
+    coordinator._baseline_stats = {
+        "hours": 50,
+        "min_c": -5.0,
+        "max_c": 10.0,
+        "corrected": True,
+    }
+    coordinator._room_gain_active = None
+    coordinator._indoor_margins = deque(
+        [(now - 100, 0.1)], maxlen=INDOOR_MARGIN_CYCLES
+    )
+    coordinator._mode = "shadow"
+    coordinator._revert_pending = False
+    coordinator._counters = {
+        "since": "2026-01-01",
+        "reverts": 2,
+        "trim_updates": 3,
+        "clamped_days": ["2026-01-02"],
+        "extrapolated_days": ["2026-01-03"],
+        "extrapolated_semantics": cc.EXTRAPOLATED_DAY_SEMANTICS,
+        "revert_reasons": {"write_failed": 1},
+    }
+    coordinator._cop_reference = {0: 3.1}
+    coordinator._cop_samples = {0: 9}
+    coordinator._terms = {
+        "solar": True,
+        "load": True,
+        "room_integral": True,
+        "cop_feedback": False,
+        "precharge": False,
+        "wind": False,
+        "internal_gain": False,
+    }
+    coordinator._away = cc._default_away_state()
+    coordinator._away["lowering_c"] = 3.0
+    coordinator._away["intervals"] = [[now - 200, now - 100]]
+    coordinator._warmup_capacity = {0: 2500.0}
+    coordinator._warmup_rate = {0: 0.4}
+    coordinator._write_journal = deque(
+        [
+            {
+                "ts": now - 10,
+                "knot": "curve_0",
+                "from_c": 1,
+                "to_c": 2,
+                "delta_c": 1.0,
+                "driver": "trim",
+                "terms": {},
+            }
+        ],
+        maxlen=cc.WRITE_JOURNAL_MAX_ENTRIES,
+    )
+
+    payload = coordinator._state_payload()
+    restored = make_coordinator(
+        values=VALUES, settings=SETTINGS, store=FakeStore(payload)
+    )
+    await restored.async_restore()
+
+    assert restored._state_payload() == payload
