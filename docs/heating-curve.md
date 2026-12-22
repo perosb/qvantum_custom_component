@@ -1359,7 +1359,11 @@ pump after ours was seen releases the override (`external_change`) instead of
 fighting it; a cloud poll still reporting the old pair is not an external
 change. An unwritable transport releases the override, logs a warning and
 keeps the original pair persisted for a later writable cycle. The extra-DHW
-pair and `dhw_mode` are never touched.
+pair and `dhw_mode` are never touched. Both actuator state machines run under
+one dedicated lock: a switch-off, return, vacation or reversion that arrives
+while a pump write is in flight waits for it and then restores from the freshly
+read pair, so a release can never clear the original pair an in-flight sync is
+about to book as applied.
 
 The diagnostics' curve block carries `away` (`enabled`, `lowering_c`,
 `effective_target_c`, `suspended_by`, `ended_ts`, `return_ts`, and the learnt

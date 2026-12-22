@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -65,6 +66,56 @@ def _active(values, *, lowering=2.0):
     coordinator._away = _away(lowering)
     coordinator._baseline = dict(SLOPE_BASELINE)
     return coordinator
+
+
+async def test_release_during_inflight_offset_write_restores_the_original() -> None:
+    """A switch-off racing an in-flight offset write must not orphan it."""
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": 2.0,
+        "indoor_temperature_offset": -8,
+    }
+    coordinator = _active(values, lowering=3.0)
+    coordinator._away["offset_original_c"] = 0.0
+    coordinator._away["offset_applied_c"] = -8.0
+    coordinator._away["offset_delta_c"] = 8.0
+    coordinator._away["offset_seen_applied"] = True
+    coordinator.async_request_refresh = AsyncMock()
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    live = coordinator._main.data["values"]
+
+    async def _write(value):
+        if value == -9:
+            started.set()
+            await gate.wait()
+        live["indoor_temperature_offset"] = value
+        return True
+
+    coordinator._main.async_set_indoor_temperature_offset = AsyncMock(
+        side_effect=_write
+    )
+    sync = asyncio.create_task(
+        coordinator._async_sync_away_offset(
+            holding=True,
+            vacation_on=False,
+            values=live,
+            now_ts=1000.0,
+        )
+    )
+    await started.wait()
+    switch_off = asyncio.create_task(coordinator.async_set_away(False))
+    await asyncio.sleep(0)
+    gate.set()
+    await asyncio.wait_for(asyncio.gather(sync, switch_off), timeout=2)
+
+    away = coordinator._away
+    assert away["offset_original_c"] is None
+    assert away["offset_applied_c"] is None
+    assert coordinator.away_offset_restore_pending is False
+    assert coordinator._main.async_set_indoor_temperature_offset.await_args_list[-1] == call(0)
 
 
 async def test_away_offset_applies_house_feedback_and_restores() -> None:
