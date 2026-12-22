@@ -10,7 +10,7 @@
  * `/local/qvantum-curve-card.js`. No build step, no dependencies.
  */
 
-const CARD_VERSION = "1.0.3";
+const CARD_VERSION = "1.0.4";
 
 /** Outdoor temperature → the ``curve_*`` key the trim layer is keyed by. */
 const trimKey = (outdoor) =>
@@ -125,6 +125,7 @@ const STRINGS = {
     off: "off",
     tLoad: "Load",
     tInternalGain: "Internal gains",
+    noGainProfile: "no valid profile",
     tTrims: "Trims",
     tTotal: "Total",
     outdoorAxis: "Outdoor temperature (°C)",
@@ -181,6 +182,7 @@ const STRINGS = {
     off: "av",
     tLoad: "Last",
     tInternalGain: "Interna laster",
+    noGainProfile: "ingen giltig profil",
     tTrims: "Trimmar",
     tTotal: "Totalt",
     outdoorAxis: "Utetemperatur (°C)",
@@ -192,6 +194,21 @@ const STRINGS = {
     adviceMedian: "median",
     lastWrite: "Senaste skrivning",
   },
+};
+
+/** Chip text for the internal-gain term: enabled but without a valid profile
+ * is not the same state as switched off, and must not read as "off". */
+const internalGainChip = (enabled, valid, value, t) => {
+  if (!enabled) {
+    return { label: `${t.tInternalGain} (${t.off})`, text: "–", idle: true };
+  }
+  const kelvin =
+    value === null || value === undefined ? "–" : `${signed(value)} K`;
+  return {
+    label: t.tInternalGain,
+    text: valid ? kelvin : `${kelvin} · ${t.noGainProfile}`,
+    idle: false,
+  };
 };
 
 const esc = (value) =>
@@ -1106,16 +1123,17 @@ class QvantumCurveCard extends HTMLElement {
               : "",
           )
         : term(`${t.tLoad} (${t.off})`, null, "idle"),
-      a.terms.internal_gain
-        ? term(
-            t.tInternalGain,
-            a.internalGain,
-            "",
-            a.internalGainValid
-              ? ""
-              : `${t.tInternalGain} ${t.off}`,
-          )
-        : term(`${t.tInternalGain} (${t.off})`, null, "idle"),
+      (() => {
+        const gain = internalGainChip(
+          Boolean(a.terms.internal_gain),
+          a.internalGainValid,
+          a.internalGain,
+          t,
+        );
+        return gain.idle
+          ? term(gain.label, null, "idle")
+          : term(gain.label, null, "", gain.text);
+      })(),
       term(t.tTrims, trimNow),
       term(t.tTotal, a.total, "total"),
     ];
@@ -1196,7 +1214,7 @@ if (typeof window !== "undefined") {
   }
 }
 
-export { niceTicks, trimInForce, writeBlockedChip, lastWriteLine };
+export { niceTicks, trimInForce, writeBlockedChip, lastWriteLine, internalGainChip };
 
 console.info(
   `%c QVANTUM-CURVE-CARD %c v${CARD_VERSION} `,

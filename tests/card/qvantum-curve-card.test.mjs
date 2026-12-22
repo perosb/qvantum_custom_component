@@ -21,7 +21,7 @@ const source = readFileSync(
   path.join(here, "../../custom_components/qvantum/www/qvantum-curve-card.js"),
   "utf8",
 );
-const { niceTicks, trimInForce, writeBlockedChip, lastWriteLine } = await import(
+const { niceTicks, trimInForce, writeBlockedChip, lastWriteLine, internalGainChip } = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
 
@@ -115,4 +115,30 @@ test("the last write line names knot, move and driver", () => {
     ),
     "Last write: curve_0 –→43 (shape)",
   );
+});
+
+
+test("an enabled internal-gain term without a valid profile does not read off", () => {
+  const t = {
+    tInternalGain: "Internal gains",
+    off: "off",
+    noGainProfile: "no valid profile",
+  };
+  // Enabled + invalid (away clears the profile and pauses fitting) must not
+  // claim the switch is off, and must still show the kelvin correction.
+  assert.deepEqual(internalGainChip(true, false, 0, t), {
+    label: "Internal gains",
+    text: "+0.0 K · no valid profile",
+    idle: false,
+  });
+  assert.deepEqual(internalGainChip(true, true, -0.3, t), {
+    label: "Internal gains",
+    text: "-0.3 K",
+    idle: false,
+  });
+  assert.deepEqual(internalGainChip(false, true, 0, t), {
+    label: "Internal gains (off)",
+    text: "–",
+    idle: true,
+  });
 });
