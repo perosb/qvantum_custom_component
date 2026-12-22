@@ -2211,6 +2211,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
 
             return result
 
+        except UpdateFailed:
+            # Already a coordinator verdict (device lookup, payload validation).
+            # Re-wrapping it as an API error hid the real reason and attached a
+            # traceback to every ordinary failure.
+            raise
         except APIAuthError as err:
             _LOGGER.error(
                 "Authentication error for device %s: %s",

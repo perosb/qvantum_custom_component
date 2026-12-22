@@ -1612,6 +1612,24 @@ class TestAuthFailureHandling:
         with pytest.raises(UpdateFailed):
             await coordinator.async_update_data()
 
+    @patch("homeassistant.helpers.update_coordinator.DataUpdateCoordinator.__init__")
+    @pytest.mark.asyncio
+    async def test_own_update_failed_is_not_rewrapped_as_api_error(
+        self, mock_super_init, caplog
+    ):
+        """An UpdateFailed from device lookup keeps its message and no traceback."""
+        from homeassistant.helpers.update_coordinator import UpdateFailed
+
+        coordinator = self._make_coordinator(mock_super_init, modbus=False)
+        coordinator._ensure_device = AsyncMock(
+            side_effect=UpdateFailed("No devices found")
+        )
+
+        with pytest.raises(UpdateFailed, match="^No devices found$"):
+            await coordinator.async_update_data()
+
+        assert "Unexpected error fetching data" not in caplog.text
+
 
 class TestDeriveTapWaterCapacity:
     """Tests for _derive_tap_water_capacity."""

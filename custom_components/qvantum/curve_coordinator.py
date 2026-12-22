@@ -3982,13 +3982,20 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         return None if value is None else int(math.floor(value + 0.5))
 
     async def _async_update_data(self) -> CurveSnapshot:
-        """Never fail the coordinator: degrade to the last good snapshot."""
+        """Degrade on expected data failures; let programming errors surface.
+
+        A missing forecast, a recorder timeout or a storage error yields the
+        last good snapshot (or an empty one), so analytics never block the
+        heat-pump poll. Anything else propagates: Home Assistant logs it and
+        marks the coordinator failed, so the entities read unavailable instead
+        of presenting a frozen snapshot as current.
+        """
         try:
             return await self._async_compute_snapshot()
         except asyncio.CancelledError:
             raise
-        except Exception as err:
-            _LOGGER.warning("Curve update failed: %s", err)
+        except (OpenMeteoError, TimeoutError, OSError, HomeAssistantError) as err:
+            _LOGGER.warning("Curve update degraded: %s", err, exc_info=True)
             return self.data or self._empty_snapshot()
 
     def _empty_snapshot(self) -> CurveSnapshot:
