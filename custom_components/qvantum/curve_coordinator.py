@@ -2859,7 +2859,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         factor = 0.0
         if SensorMode.allows_target_temperature(mode):
             raw = finite(values.get("room_comp_factor"))
-            factor = raw if raw is not None and raw > 0.0 else 0.5
+            factor = raw if raw is not None and raw >= 0.0 else 0.5
         points = (
             normalize_baseline(self._baseline)
             if isinstance(getattr(self, "_baseline", None), dict)
@@ -3020,15 +3020,11 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         actual = away_offset_actual_lowering(base, desired_raw, gain)
         desired = float(desired_raw)
 
-        if desired_raw == int(round(base)):
-            if original is None:
-                state = "range" if limited else "below_resolution"
-                await finish()
-                return
-            if applied is not None and pump == applied and desired_raw == int(round(applied)):
-                state = "range" if limited else "below_resolution"
-                await finish()
-                return
+        # Only skip when the pump already holds the desired value: if it
+        # still holds an earlier borrowed offset and the recomputed shift has
+        # shrunk below whole-degree resolution, fall through so the desired
+        # (possibly the original) value is written back.
+        if desired_raw == int(round(base)) and pump == desired_raw:
             state = "range" if limited else "below_resolution"
             await finish()
             return

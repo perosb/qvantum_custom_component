@@ -540,3 +540,50 @@ async def test_offset_gain_fallbacks_and_release_exception() -> None:
     # Release helper swallows unexpected errors.
     coordinator._async_sync_away_offset = AsyncMock(side_effect=RuntimeError("boom"))
     await coordinator._async_release_away_offset()
+
+
+async def test_zero_room_comp_factor_is_not_treated_as_missing() -> None:
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 4,
+        "room_comp_factor": 0.0,
+        "indoor_temperature_offset": 0,
+    }
+    coordinator = _active(values)
+    await coordinator._async_sync_away_offset(
+        holding=True, vacation_on=False, values=values, now_ts=1000.0
+    )
+    # f = 0 (real zero), h = 2 -> delta = 4, not 5 from the 0.5 fallback.
+    coordinator._main.async_set_indoor_temperature_offset.assert_awaited_once_with(-4)
+
+
+async def test_shrinking_delta_below_resolution_writes_original_back() -> None:
+    # Flat warm-end curve (slope 0.4) in sensor mode 0: with lowering 1 K the
+    # recomputed delta rounds to 0 while the pump still holds an earlier -6.
+    flat = {
+        "curve_minus_30": 70,
+        "curve_minus_20": 62,
+        "curve_minus_10": 54,
+        "curve_0": 50,
+        "curve_10": 46,
+        "curve_20": 42,
+        "curve_30": 38,
+    }
+    values = {
+        **VALUES,
+        "bt1": 0.0,
+        "sensor_mode": 0,
+        "room_comp_factor": 2.0,
+        "indoor_temperature_offset": -6,
+    }
+    coordinator = _active(values, lowering=1.0)
+    coordinator._baseline = dict(flat)
+    coordinator._away["offset_original_c"] = 0.0
+    coordinator._away["offset_applied_c"] = -6.0
+    coordinator._away["offset_seen_applied"] = True
+    await coordinator._async_sync_away_offset(
+        holding=True, vacation_on=False, values=values, now_ts=1000.0
+    )
+    coordinator._main.async_set_indoor_temperature_offset.assert_awaited_once_with(0)
+    assert coordinator._away_offset_actual_lowering_c == pytest.approx(0.0)
