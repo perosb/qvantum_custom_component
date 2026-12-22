@@ -8620,3 +8620,50 @@ async def test_calibrate_excludes_away_intervals_and_keeps_pre_away_days() -> No
         await old._async_calibrate(float(now))
         assert old._internal_gain is not None
         assert old._internal_gain.valid is True
+
+
+async def test_away_default_state_is_one_factory() -> None:
+    """Every creator of the away state goes through one factory.
+
+    The default was typed six times with three different key sets; the setter
+    for the DHW lowering missed ``intervals``. One factory plus this guard
+    keeps the copies from drifting again.
+    """
+    import ast
+    import inspect
+
+    defaults = cc._default_away_state()
+    assert defaults["enabled"] is False
+    for setter, args in (
+        ("async_set_away", (True,)),
+        ("async_set_away_dhw_lowering", (2.0,)),
+        ("async_set_away_return", (None,)),
+        ("async_set_away_lowering", (3.0,)),
+    ):
+        coordinator = make_coordinator()
+        coordinator.async_request_refresh = AsyncMock()
+        if hasattr(coordinator, "_away"):
+            del coordinator._away
+        await getattr(coordinator, setter)(*args)
+        assert set(coordinator._away) == set(defaults), setter
+
+    tree = ast.parse(inspect.getsource(cc))
+    literals = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Dict)
+        and {
+            key.value
+            for key in node.keys
+            if isinstance(key, ast.Constant) and isinstance(key.value, str)
+        }
+        >= {"dhw_released_by", "enabled"}
+        and any(
+            isinstance(key, ast.Constant)
+            and key.value == "enabled"
+            and isinstance(value, ast.Constant)
+            and value.value is False
+            for key, value in zip(node.keys, node.values, strict=True)
+        )
+    ]
+    assert len(literals) == 1
