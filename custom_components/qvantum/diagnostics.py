@@ -811,6 +811,30 @@ def _point_names(snapshot: Any, attribute: str) -> list[str]:
     return [str(point) for point in (getattr(snapshot, attribute, None) or ())]
 
 
+def _diag_away_intervals(
+    coordinator: Any, now_ts: float
+) -> list[list[float | None]]:
+    """The persisted away intervals, validated and pruned like the payload."""
+    away = getattr(coordinator, "_away", None)
+    if not isinstance(away, dict):
+        return []
+    from .curve_coordinator import (
+        _away_intervals_from_state,
+        _prune_away_intervals,
+    )
+
+    return _prune_away_intervals(
+        _away_intervals_from_state(
+            away.get("intervals"),
+            enabled=bool(away.get("enabled", False)),
+            ended_ts=away.get("ended_ts"),
+            started_ts=away.get("started_ts"),
+            now_ts=now_ts,
+        ),
+        now_ts,
+    )
+
+
 def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
     """Return adaptive heating-curve state, on either transport.
 
@@ -1245,6 +1269,8 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             )
             if isinstance(getattr(coordinator, "_away", None), dict)
             else None,
+            "intervals": _diag_away_intervals(coordinator, now_ts),
+            "interval_count": len(_diag_away_intervals(coordinator, now_ts)),
         },
         # The bounded write journal: which knot moved, when, from what to what
         # and which driver did it.

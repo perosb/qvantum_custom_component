@@ -56,6 +56,7 @@ from .heating_curve import (
     AWAY_WARMUP_MIN_EPISODES,
     COMFORT_BAND_C,
     INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS,
+    INTERNAL_GAIN_WINDOW_DAYS,
     MAX_SUPPLY_C,
     MIN_SUPPLY_C,
     ROOM_GAIN_MAX_C,
@@ -1172,6 +1173,121 @@ def _model_from_state(state: Any) -> SolarModel | None:
         return None
 
 
+AWAY_INTERVAL_MAX_ENTRIES = 8
+
+
+def _away_intervals_from_state(
+    value: Any,
+    *,
+    enabled: bool,
+    ended_ts: Any,
+    started_ts: Any,
+    now_ts: float,
+) -> list[list[float | None]]:
+    """Validate the persisted away intervals, migrating the legacy state.
+
+    ``value is None`` means the key was absent (a main/pre-release state):
+    migrate ``started_ts``/``ended_ts``. An ended-only legacy state gets the
+    conservative sentinel ``[0.0, ended_ts]`` — the same cut the old
+    ``min_ts = ended_ts`` filter applied, so contaminated away hours never
+    enter the fit on upgrade.
+    """
+    now = finite(now_ts)
+    limit = (now if now is not None else 0.0) + 3600.0
+    enabled_b = bool(enabled)
+    ended = finite(ended_ts)
+    started = finite(started_ts)
+    if value is None:
+        if enabled_b and started is not None and 0.0 <= started <= limit:
+            return [[started, None]]
+        if ended is not None and 0.0 <= ended <= limit:
+            if started is not None and 0.0 <= started < ended:
+                return [[started, ended]]
+            return [[0.0, ended]]
+        return []
+    if not isinstance(value, (list, tuple)):
+        return []
+    closed: list[list[float | None]] = []
+    open_start: float | None = None
+    for item in value:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            continue
+        start = finite(item[0])
+        end = None if item[1] is None else finite(item[1])
+        if start is None or start < 0.0 or start > limit:
+            continue
+        if end is None:
+            if not enabled_b:
+                if ended is not None and ended > start and ended <= limit:
+                    closed.append([start, ended])
+                continue
+            if open_start is None or start > open_start:
+                open_start = start
+            continue
+        if end <= start or end > limit:
+            continue
+        closed.append([start, end])
+    closed.sort(key=lambda item: float(item[0]))
+    result: list[list[float | None]] = list(closed)
+    if open_start is not None:
+        result.append([open_start, None])
+    return result
+
+
+def _prune_away_intervals(
+    intervals: list[list[float | None]], now_ts: float
+) -> list[list[float | None]]:
+    """Keep open intervals and closed ones overlapping the fit window, capped."""
+    now = finite(now_ts)
+    cutoff = (
+        (now if now is not None else 0.0)
+        - (INTERNAL_GAIN_WINDOW_DAYS + 1) * 86400.0
+    )
+    kept = [
+        item
+        for item in intervals
+        if item[1] is None or float(item[1]) >= cutoff
+    ]
+    return kept[-AWAY_INTERVAL_MAX_ENTRIES:]
+
+
+def _close_away_interval(away: dict[str, Any], ended_ts: float) -> None:
+    """Close the open away interval (or synthesize one from ``started_ts``)."""
+    intervals = away.get("intervals")
+    if not isinstance(intervals, list):
+        intervals = []
+        away["intervals"] = intervals
+    closed = False
+    for item in intervals:
+        if (
+            isinstance(item, list)
+            and len(item) == 2
+            and item[1] is None
+        ):
+            start = finite(item[0])
+            if start is not None and start < ended_ts:
+                item[1] = ended_ts
+                closed = True
+    if not closed:
+        start = finite(away.get("started_ts"))
+        if start is not None and start < ended_ts:
+            intervals.append([start, ended_ts])
+    if isinstance(away.get("intervals"), list):
+        away["intervals"] = _prune_away_intervals(
+            away["intervals"], ended_ts
+        )
+
+
+def _open_away_interval(away: dict[str, Any], now_ts: float) -> None:
+    """Append an open interval, closing any stray open one first."""
+    _close_away_interval(away, now_ts)
+    intervals = away.get("intervals")
+    if not isinstance(intervals, list):
+        away["intervals"] = intervals = []
+    intervals.append([now_ts, None])
+    away["intervals"] = _prune_away_intervals(intervals, now_ts)
+
+
 def _away_dhw_pair(value: Any) -> tuple[int, int] | None:
     """Parse a persisted or reported tap-water pair; invalid shapes are None."""
     if not isinstance(value, (list, tuple)) or len(value) != 2:
@@ -1379,6 +1495,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             "offset_since_ts": None,
             "offset_seen_applied": False,
             "offset_released_by": None,
+            "intervals": [],
             "ended_ts": None,
             "return_ts": None,
             "started_ts": None,
@@ -1851,6 +1968,18 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 ),
                 "offset_released_by": getattr(self, "_away", {}).get(
                     "offset_released_by"
+                ),
+                "intervals": _prune_away_intervals(
+                    _away_intervals_from_state(
+                        getattr(self, "_away", {}).get("intervals"),
+                        enabled=bool(
+                            getattr(self, "_away", {}).get("enabled", False)
+                        ),
+                        ended_ts=getattr(self, "_away", {}).get("ended_ts"),
+                        started_ts=getattr(self, "_away", {}).get("started_ts"),
+                        now_ts=dt_util.utcnow().timestamp(),
+                    ),
+                    dt_util.utcnow().timestamp(),
                 ),
             },
             "warmup_capacity": {
@@ -2366,6 +2495,14 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             self._away["offset_released_by"] = (
                 str(offset_released) if isinstance(offset_released, str) else None
             )
+            restore_now = dt_util.utcnow().timestamp()
+            self._away["intervals"] = _away_intervals_from_state(
+                away_state.get("intervals"),
+                enabled=bool(self._away.get("enabled", False)),
+                ended_ts=self._away.get("ended_ts"),
+                started_ts=self._away.get("started_ts"),
+                now_ts=restore_now,
+            )
         # Away is Modbus-only: cloud uses the pump's own vacation_mode switch.
         # A state carried over from an earlier release must not keep acting
         # invisibly once its entities are gone. Force it off, but keep the
@@ -2376,8 +2513,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             and isinstance(getattr(self, "_away", None), dict)
             and bool(self._away.get("enabled", False))
         ):
+            force_end = dt_util.utcnow().timestamp()
             self._away["enabled"] = False
-            self._away["ended_ts"] = dt_util.utcnow().timestamp()
+            self._away["ended_ts"] = force_end
+            _close_away_interval(self._away, force_end)
             self._away["return_ts"] = None
             self._away["started_ts"] = None
             await self._async_persist()
@@ -3118,6 +3257,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "offset_since_ts": None,
                 "offset_seen_applied": False,
                 "offset_released_by": None,
+                "intervals": [],
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -3128,11 +3268,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return
         away["enabled"] = wanted
         if wanted:
-            away["started_ts"] = dt_util.utcnow().timestamp()
+            start_now = dt_util.utcnow().timestamp()
+            away["started_ts"] = start_now
+            _open_away_interval(away, start_now)
             away["dhw_released_by"] = None
             away["offset_released_by"] = None
         else:
-            away["ended_ts"] = dt_util.utcnow().timestamp()
+            end_now = dt_util.utcnow().timestamp()
+            away["ended_ts"] = end_now
+            _close_away_interval(away, end_now)
             away["return_ts"] = None
             away["started_ts"] = None
         await self._async_persist()
@@ -3201,6 +3345,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "offset_since_ts": None,
                 "offset_seen_applied": False,
                 "offset_released_by": None,
+                "intervals": [],
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -3240,6 +3385,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 "offset_since_ts": None,
                 "offset_seen_applied": False,
                 "offset_released_by": None,
+                "intervals": [],
                 "ended_ts": None,
                 "return_ts": None,
                 "started_ts": None,
@@ -4218,21 +4364,36 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             indoor = maps.get("indoor", {})
             power = maps.get("heatingpower", {})
             if target is not None and indoor and power:
-                away_ended = away_state.get("ended_ts")
-                min_ts = None
-                if isinstance(away_ended, (int, float)) and not isinstance(
-                    away_ended, bool
-                ):
-                    min_ts = int(away_ended)
+                intervals = _away_intervals_from_state(
+                    away_state.get("intervals"),
+                    enabled=bool(away_state.get("enabled", False)),
+                    ended_ts=away_state.get("ended_ts"),
+                    started_ts=away_state.get("started_ts"),
+                    now_ts=float(now_ts),
+                )
+                excluded = [
+                    (
+                        float(item[0]),
+                        float(now_ts) if item[1] is None else float(item[1]),
+                    )
+                    for item in intervals
+                    if item[1] is None or float(item[1]) > item[0]
+                ]
+
+                def in_away(ts: int) -> bool:
+                    return any(
+                        start <= ts < end for start, end in excluded
+                    )
+
                 errors = {
                     ts: value - target
                     for ts, value in indoor.items()
-                    if min_ts is None or ts >= min_ts
+                    if not in_away(ts)
                 }
                 power_window = {
                     ts: value
                     for ts, value in power.items()
-                    if min_ts is None or ts >= min_ts
+                    if not in_away(ts)
                 }
                 self._internal_gain = fit_internal_gain_profile(
                     errors,
@@ -5897,6 +6058,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             # The return time passed while the hold was on: end it and persist.
             away_state["enabled"] = False
             away_state["ended_ts"] = float(now_ts)
+            _close_away_interval(away_state, float(now_ts))
             away_state["return_ts"] = None
             away_enabled = False
             self._away = away_state

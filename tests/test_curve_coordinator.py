@@ -8380,3 +8380,254 @@ async def test_calibrate_fits_the_internal_gain_profile_and_away_skips_it() -> N
         }
         await coordinator._async_calibrate(float(now + 3600))
         assert coordinator._internal_gain.fitted_at == 1.0
+
+
+def test_away_interval_state_validation_and_migration() -> None:
+    now = 1_800_000_000.0
+    # Legacy open state: enabled + started_ts.
+    assert cc._away_intervals_from_state(
+        None, enabled=True, ended_ts=None, started_ts=now - 3600, now_ts=now
+    ) == [[now - 3600, None]]
+    # Legacy closed state with both endpoints.
+    assert cc._away_intervals_from_state(
+        None, enabled=False, ended_ts=now - 100, started_ts=now - 500, now_ts=now
+    ) == [[now - 500, now - 100]]
+    # Legacy ended-only state: conservative sentinel equals the old min_ts cut.
+    assert cc._away_intervals_from_state(
+        None, enabled=False, ended_ts=now - 100, started_ts=None, now_ts=now
+    ) == [[0.0, now - 100]]
+    # Legacy started-only without end (crash mid-hold, disabled): documented gap.
+    assert (
+        cc._away_intervals_from_state(
+            None, enabled=False, ended_ts=None, started_ts=now - 100, now_ts=now
+        )
+        == []
+    )
+    # Explicit intervals are authoritative; malformed, negative, future and
+    # inverted entries are dropped; an open interval needs enabled.
+    raw = [
+        [now - 300, now - 100],
+        [now - 50, None],
+        [now + 9999, now + 10000],
+        [now - 100, now - 500],
+        ["bad", now],
+        [now - 700, now - 800],
+    ]
+    assert cc._away_intervals_from_state(
+        raw, enabled=True, ended_ts=None, started_ts=None, now_ts=now
+    ) == [[now - 300, now - 100], [now - 50, None]]
+    assert cc._away_intervals_from_state(
+        raw[:2], enabled=False, ended_ts=now, started_ts=None, now_ts=now
+    ) == [[now - 300, now - 100], [now - 50, now]]
+    # Pruning drops closed intervals older than the fit window and caps at 8.
+    intervals = [[now - 40 * 86400, now - 39 * 86400]] + [
+        [now - i * 86400, now - i * 86400 + 100] for i in range(1, 11)
+    ]
+    pruned = cc._prune_away_intervals(intervals, now)
+    assert len(pruned) == cc.AWAY_INTERVAL_MAX_ENTRIES
+    assert all(item[0] > now - 38 * 86400 for item in pruned)
+
+
+async def test_away_intervals_close_and_persist_on_switch_and_restart() -> None:
+    from datetime import UTC, datetime
+
+    coordinator = make_coordinator(values=VALUES, settings=SETTINGS)
+    coordinator.async_update_listeners = MagicMock()
+    coordinator.async_request_refresh = AsyncMock()
+    t1 = datetime(2026, 12, 20, 10, tzinfo=UTC).timestamp()
+    t2 = datetime(2026, 12, 20, 14, tzinfo=UTC).timestamp()
+    with patch.object(cc.dt_util, "utcnow", return_value=datetime(2026, 12, 20, 10, tzinfo=UTC)):
+        await coordinator.async_set_away(True)
+    assert coordinator._away["intervals"] == [[t1, None]]
+    with patch.object(cc.dt_util, "utcnow", return_value=datetime(2026, 12, 20, 14, tzinfo=UTC)):
+        await coordinator.async_set_away(False)
+    assert coordinator._away["intervals"] == [[t1, t2]]
+    assert coordinator._away["started_ts"] is None
+
+    # A second away appends a second interval; reload during the open hold
+    # resumes it and ending closes it exactly once.
+    t3 = datetime(2026, 12, 21, 8, tzinfo=UTC).timestamp()
+    t4 = datetime(2026, 12, 21, 9, tzinfo=UTC).timestamp()
+    with patch.object(cc.dt_util, "utcnow", return_value=datetime(2026, 12, 21, 8, tzinfo=UTC)):
+        await coordinator.async_set_away(True)
+    assert coordinator._away["intervals"][-1] == [t3, None]
+    payload = coordinator._state_payload()
+    assert payload["away"]["intervals"][-1] == [t3, None]
+
+    class _Store:
+        async def async_load(self):
+            return payload
+
+    restored = make_coordinator(store=_Store())
+    await restored.async_restore()
+    assert restored._away["intervals"] == [[t1, t2], [t3, None]]
+    cc._close_away_interval(restored._away, t4)
+    assert restored._away["intervals"][-1] == [t3, t4]
+
+
+async def test_legacy_end_only_state_migrates_on_restore_and_cloud_force_off() -> None:
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 22, 12, tzinfo=UTC).timestamp()
+    payload = {
+        "away": {
+            "enabled": False,
+            "lowering_c": 2.0,
+            "ended_ts": now - 7200,
+            "started_ts": None,
+        }
+    }
+
+    class _Store:
+        async def async_load(self):
+            return payload
+
+    restored = make_coordinator(store=_Store())
+    restored._main.transport = "modbus"
+    restored._main.set_tap_water_pair_override = MagicMock()
+    await restored.async_restore()
+    assert restored._away["intervals"] == [[0.0, now - 7200]]
+
+    # Cloud force-off closes the open legacy interval before clearing started_ts.
+    payload_cloud = {
+        "away": {
+            "enabled": True,
+            "lowering_c": 2.0,
+            "ended_ts": None,
+            "started_ts": now - 3600,
+            "return_ts": None,
+        }
+    }
+
+    class _CloudStore:
+        async def async_load(self):
+            return payload_cloud
+
+    cloud = make_coordinator(store=_CloudStore())
+    cloud._main.transport = "cloud"
+    cloud._main.set_tap_water_pair_override = MagicMock()
+    with patch.object(cc.dt_util, "utcnow", return_value=datetime(2026, 12, 22, 12, tzinfo=UTC)):
+        await cloud.async_restore()
+    assert cloud.away_enabled is False
+    assert cloud._away["intervals"] == [[now - 3600, now]]
+
+
+def test_curve_diagnostics_carries_nested_away_intervals() -> None:
+    import time
+
+    from custom_components.qvantum.diagnostics import _curve_diagnostics
+
+    now = time.time()
+    intervals = [[now - 300.0, now - 100.0], [now - 50.0, None]]
+    coordinator = make_coordinator()
+    coordinator._away = {"enabled": True, "intervals": intervals}
+    dump = _curve_diagnostics(coordinator)
+    payload = coordinator._state_payload()
+    assert dump["away"]["intervals"] == intervals
+    assert dump["away"]["intervals"] == payload["away"]["intervals"]
+    assert dump["away"]["interval_count"] == 2
+
+
+async def test_calibrate_excludes_away_intervals_and_keeps_pre_away_days() -> None:
+    from datetime import UTC, datetime
+
+    from custom_components.qvantum.heating_curve import INTERNAL_GAIN_WINDOW_DAYS
+
+    now = int(datetime(2026, 12, 22, 12, tzinfo=UTC).timestamp())
+    start = now - INTERNAL_GAIN_WINDOW_DAYS * 86400
+    indoor = {}
+    power = {}
+    ghi = {}
+    for day in range(INTERNAL_GAIN_WINDOW_DAYS):
+        day_start = start + day * 86400
+        for hour in range(24):
+            ts = day_start + hour * 3600
+            if ts >= now:
+                continue
+            power[ts] = 1000.0 if hour <= 21 else 10.0
+            ghi[ts] = 0.0
+            indoor[ts] = 21.0
+        for hour in (18, 19, 20):
+            ts = day_start + hour * 3600
+            if ts >= now:
+                continue
+            indoor[ts] = 21.0 + 0.8 * (1.0 + 0.15 * ((day % 5) - 2))
+
+    def build():
+        coordinator = make_coordinator(
+            values={**VALUES, "indoor_temperature_target": 21.0},
+            settings=SETTINGS,
+        )
+        coordinator.hass.config.latitude = 59.0
+        coordinator.hass.config.longitude = 18.0
+        coordinator._async_hourly_maps = AsyncMock(
+            return_value={
+                "indoor": indoor,
+                "heatingpower": power,
+                "outdoor": {ts: 0.0 for ts in indoor},
+            }
+        )
+        coordinator._async_persist = AsyncMock()
+        return coordinator
+
+    away_start = now - 20 * 86400
+    away_end = now - 17 * 86400
+    with (
+        patch.object(
+            cc,
+            "fetch_weather_history",
+            AsyncMock(return_value=SimpleNamespace(ghi_by_hour=ghi, wind_by_hour={})),
+        ),
+        patch.object(cc, "fit_daily_solar_model", MagicMock()),
+    ):
+        # Explicit interval in the middle: pre-away data (20 d) is kept, the
+        # 3 away days are excluded, and the profile is valid immediately.
+        coordinator = build()
+        coordinator._away = {
+            "enabled": False,
+            "lowering_c": 2.0,
+            "started_ts": away_start,
+            "ended_ts": away_end,
+            "intervals": [[away_start, away_end]],
+        }
+        await coordinator._async_calibrate(float(now))
+        assert coordinator._internal_gain is not None
+        assert coordinator._internal_gain.valid is True
+
+        # Without an interval, a legacy ended-only state keeps the old
+        # conservative cut (only 17 days after ended_ts -> invalid).
+        legacy = build()
+        legacy._away = {
+            "enabled": False,
+            "lowering_c": 2.0,
+            "started_ts": None,
+            "ended_ts": away_end,
+        }
+        await legacy._async_calibrate(float(now))
+        assert legacy._internal_gain is not None
+        assert legacy._internal_gain.valid is False
+
+        # Several intervals in the window are all excluded.
+        multi = build()
+        multi._away = {
+            "enabled": False,
+            "lowering_c": 2.0,
+            "intervals": [
+                [now - 28 * 86400, now - 27 * 86400],
+                [away_start, away_end],
+            ],
+        }
+        await multi._async_calibrate(float(now))
+        assert multi._internal_gain is not None
+        assert multi._internal_gain.valid is True
+
+        # An interval older than the window has no effect.
+        old = build()
+        old._away = {
+            "enabled": False,
+            "lowering_c": 2.0,
+            "intervals": [[now - 45 * 86400, now - 40 * 86400]],
+        }
+        await old._async_calibrate(float(now))
+        assert old._internal_gain is not None
+        assert old._internal_gain.valid is True
