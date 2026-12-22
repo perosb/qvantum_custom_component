@@ -1032,7 +1032,7 @@
           "curve_wind_term": "Megemeli az előremenőt, ha az azonosított szélérzékenység többletveszteséget jelez",
           "curve_room_integral_term": "Csökkenti az előremenő hőmérsékletét, amíg a 24 órás szobahiba a holtsáv felett van; alapértelmezés szerint be, és a görbét csak csökkentheti.",
           "curve_load_term": "Csökkenti az előremenőt, ha a mért fűtési teljesítmény a modell cél szobahőmérséklethez tartozó igénye alatt marad; mért és alapértelmezés szerint be, és csak csökkenti a görbét.",
-          "curve_internal_gain_term": "Opt-in: csökkenti a előremenőt azokban az órákban, amikor a ház megbízhatóan nyer hőt (főzés, TV, emberek), az utolsó 30 nap recorder-statisztikájából tanulva és 3 órás blokkonként helyben validálva."
+          "curve_internal_gain_term": "Opt-in: csökkenti a előremenőt azokban az órákban, amikor a ház megbízhatóan nyer hőt (főzés, TV, emberek), az utolsó 30 nap recorder-statisztikájából tanulva és óránként, egy órás elővezetéssel helyben validálva."
         },
         "description": "Az aktuális kapcsolódási mód beállításai. A felhő és a Modbus közötti váltáshoz használja az újrakonfigurálást.",
         "title": "Beállítások"
@@ -1094,7 +1094,7 @@
         },
         "internal_gain": {
           "name": "Belső hőnyereség",
-          "description": "Opt-in: csökkenti a előremenőt azokban az órákban, amikor a ház megbízhatóan nyer hőt (főzés, TV, emberek), az utolsó 30 nap recorder-statisztikájából tanulva és 3 órás blokkonként helyben validálva."
+          "description": "Opt-in: csökkenti a előremenőt azokban az órákban, amikor a ház megbízhatóan nyer hőt (főzés, TV, emberek), az utolsó 30 nap recorder-statisztikájából tanulva és óránként, egy órás elővezetéssel helyben validálva."
         }
       }
     },

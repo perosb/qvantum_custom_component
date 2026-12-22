@@ -89,6 +89,7 @@ from .heating_curve import (
     effective_supply_bounds,
     fit_internal_gain_profile,
     internal_gain_adjustment_c,
+    internal_gain_bucket_anomaly,
     internal_gain_profile_from_state,
     internal_gain_profile_to_state,
     interpolate_supply,
@@ -6566,16 +6567,8 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 / 3600.0
                 <= INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS
             ),
-            internal_gain_bucket_c=(
-                None
-                if internal_gain_profile is None
-                else internal_gain_profile.buckets_c.get(
-                    (
-                        datetime.fromtimestamp(now_ts, term_zone).hour
-                        // 3
-                    )
-                    * 3
-                )
+            internal_gain_bucket_c=internal_gain_bucket_anomaly(
+                internal_gain_profile, now_ts=int(now_ts), tz=term_zone
             ),
             internal_gain_sample_days=(
                 None

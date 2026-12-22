@@ -2942,18 +2942,23 @@ def test_internal_gain_adjustment_is_one_sided_gated_and_bounded() -> None:
     utc = ZoneInfo("UTC")
     now = int(datetime(2026, 12, 21, 19, 30, tzinfo=ZoneInfo("UTC")).timestamp())
     profile = InternalGainProfile(
-        valid=True, buckets_c={18: 0.4}, fitted_at=now - 3600.0
+        valid=True, buckets_c={19: 0.4}, fitted_at=now - 3600.0
     )
     # room gain 2 × 0.4 K = 0.8 K supply reduction at 19:30 local.
     assert internal_gain_adjustment_c(
         profile, room_gain_c=2.0, ghi_now_w_m2=0.0, now_ts=now, tz=utc
+    ) == pytest.approx(-0.8)
+    # One-hour lead: 18:30 already applies the 19:00 bucket.
+    before = int(datetime(2026, 12, 21, 18, 30, tzinfo=ZoneInfo("UTC")).timestamp())
+    assert internal_gain_adjustment_c(
+        profile, room_gain_c=2.0, ghi_now_w_m2=0.0, now_ts=before, tz=utc
     ) == pytest.approx(-0.8)
     # Bound: gain 10 × 0.4 = 4 K clamps to the term maximum.
     assert internal_gain_adjustment_c(
         profile, room_gain_c=10.0, ghi_now_w_m2=0.0, now_ts=now, tz=utc
     ) == pytest.approx(-INTERNAL_GAIN_MAX_C)
     # Amplitude gate on the applied control: 0.05 × 2 = 0.1 < 0.25 K.
-    small = InternalGainProfile(valid=True, buckets_c={18: 0.05}, fitted_at=now)
+    small = InternalGainProfile(valid=True, buckets_c={19: 0.05}, fitted_at=now)
     assert internal_gain_adjustment_c(
         small, room_gain_c=2.0, ghi_now_w_m2=0.0, now_ts=now, tz=utc
     ) == 0.0
@@ -2969,7 +2974,7 @@ def test_internal_gain_adjustment_is_one_sided_gated_and_bounded() -> None:
     ) == 0.0
     stale = InternalGainProfile(
         valid=True,
-        buckets_c={18: 0.4},
+        buckets_c={19: 0.4},
         fitted_at=now - (INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS + 1) * 3600,
     )
     assert internal_gain_adjustment_c(
@@ -3023,20 +3028,89 @@ def test_compute_curve_applies_internal_gain_before_caps() -> None:
 def test_internal_gain_profile_round_trips_through_state() -> None:
     profile = InternalGainProfile(
         valid=True,
-        buckets_c={18: 0.42},
-        block_t={18: 4.2},
-        block_days={18: 28},
+        buckets_c={19: 0.42},
+        bucket_t={19: 4.2},
+        bucket_days={19: 28},
         sample_days=30,
         t_max=4.2,
         fitted_at=1_900_000_000.0,
         ghi_excluded_hours=12,
-        notes="b18:n=28,t=4.2",
+        notes="h19:n=28,t=4.2",
     )
     restored = internal_gain_profile_from_state(
         internal_gain_profile_to_state(profile)
     )
     assert restored == profile
     assert internal_gain_profile_from_state({"bad": "state"}) is None
+    # A profile stored before the hourly buckets (keys 0, 3, ... 21) has no
+    # marker and is dropped, never reinterpreted as hours.
+    legacy = internal_gain_profile_to_state(profile)
+    legacy.pop("kind")
+    assert internal_gain_profile_from_state(legacy) is None
+
+
+def _proactive_gain_series(
+    *,
+    now_ts: int,
+    gain_hours: tuple[int, ...] = (19, 20, 21),
+    anomaly_k: float = 0.1,
+) -> tuple[dict[int, float], dict[int, float], dict[int, float]]:
+    """30 days where the house gains ``anomaly_k`` K in ``gain_hours``.
+
+    A small deterministic day-to-day variation gives the block t-test a
+    non-zero variance, like a real house.
+    """
+    errors: dict[int, float] = {}
+    power: dict[int, float] = {}
+    ghi: dict[int, float] = {}
+    start = now_ts - 30 * 86400
+    for day in range(30):
+        day_start = start + day * 86400
+        factor = 1.0 + 0.15 * ((day % 5) - 2)
+        for hour in range(24):
+            ts = day_start + hour * 3600
+            if ts >= now_ts:
+                continue
+            gaining = hour in gain_hours
+            errors[ts] = anomaly_k * factor if gaining else 0.0
+            power[ts] = 2000.0
+            ghi[ts] = 0.0
+    return errors, power, ghi
+
+
+def test_internal_gain_applies_the_block_peak_not_the_block_mean() -> None:
+    """A gain confined to 19-21 must lower the supply by its own peak.
+
+    Today the term applies the 3-hour block's mean anomaly from the block
+    start: the gain's hours are diluted by the quiet hour(s) in the block and
+    the hour that falls into the next block is cut below the applied minimum.
+    Proactive means the reduction in the gain's hours matches the learned
+    excess room temperature itself.
+    """
+    utc = ZoneInfo("UTC")
+    now = int(datetime(2026, 12, 31, tzinfo=utc).timestamp())
+    gain_hours = (19, 20, 21)
+    anomaly_k = 0.1
+    room_gain = 5.0
+    errors, power, ghi = _proactive_gain_series(
+        now_ts=now, gain_hours=gain_hours, anomaly_k=anomaly_k
+    )
+    profile = fit_internal_gain_profile(errors, power, ghi, now, utc)
+    assert profile.valid is True
+
+    # Day-centring removes the day's mean (3 of 24 hours carry the gain), so
+    # the gain's own anomaly is 21/24 of the raw excess.
+    peak = anomaly_k * (24 - len(gain_hours)) / 24
+    expected = -min(1.5, room_gain * peak)
+    for hour in gain_hours:
+        stamp = now - 86400 + hour * 3600
+        assert internal_gain_adjustment_c(
+            profile,
+            room_gain_c=room_gain,
+            ghi_now_w_m2=0.0,
+            now_ts=stamp,
+            tz=utc,
+        ) == pytest.approx(expected, rel=0.15), hour
 
 
 def test_away_dhw_pair_preserves_width_and_respects_the_datasheet_range() -> None:

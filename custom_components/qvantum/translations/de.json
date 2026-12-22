@@ -1032,7 +1032,7 @@
           "curve_wind_term": "Hebt den Vorlauf an, solange eine identifizierte Windempfindlichkeit zusätzlichen Verlust meldet",
           "curve_room_integral_term": "Senkt die Vorlauftemperatur, solange der 24-h-Raumfehler über seinem Totband liegt; standardmäßig an und senkt die Kurve nur.",
           "curve_load_term": "Senkt die Vorlauftemperatur, wenn die gemessene Heizleistung unter dem Modellbedarf bei der Zielraumtemperatur liegt; gemessen und standardmäßig an, und senkt die Kurve nur.",
-          "curve_internal_gain_term": "Opt-in: senkt die Vorlauftemperatur in den Stunden, in denen das Haus zuverlässig Wärme gewinnt (Kochen, TV, Personen), gelernt aus den letzten 30 Tagen Recorder-Statistik und lokal je 3-Stunden-Block validiert."
+          "curve_internal_gain_term": "Opt-in: senkt die Vorlauftemperatur in den Stunden, in denen das Haus zuverlässig Wärme gewinnt (Kochen, TV, Personen), gelernt aus den letzten 30 Tagen Recorder-Statistik und lokal je Stunde mit einer Stunde Vorlauf validiert."
         },
         "description": "Einstellungen für den aktuellen Verbindungsmodus. Über Rekonfiguration zwischen Cloud und Modbus wechseln.",
         "title": "Optionen"
@@ -1094,7 +1094,7 @@
         },
         "internal_gain": {
           "name": "Interne Gewinne",
-          "description": "Opt-in: senkt die Vorlauftemperatur in den Stunden, in denen das Haus zuverlässig Wärme gewinnt (Kochen, TV, Personen), gelernt aus den letzten 30 Tagen Recorder-Statistik und lokal je 3-Stunden-Block validiert."
+          "description": "Opt-in: senkt die Vorlauftemperatur in den Stunden, in denen das Haus zuverlässig Wärme gewinnt (Kochen, TV, Personen), gelernt aus den letzten 30 Tagen Recorder-Statistik und lokal je Stunde mit einer Stunde Vorlauf validiert."
         }
       }
     },

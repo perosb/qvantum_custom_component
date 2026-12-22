@@ -455,7 +455,13 @@ _ENTITY_PREFIXES = (
 #: `hours_total`). Regime-relative raw K·h and the night/day split stay local;
 #: the share with its band is the comparable figure. The whole block is null
 #: when the window holds fewer than 24 usable hours or the target is missing.
-SUMMARY_SCHEMA_VERSION = 32
+#: v33 changes the meaning of `curve.internal_gain.buckets_c`: the profile is
+#: now 24 hourly buckets of the local day (one per hour) instead of eight
+#: 3-hour block means, and the term applies the current hour's bucket with a
+#: one-hour lead (so the reduction starts before the learned gain hour). The
+#: list therefore has 24 entries and each value is the anomaly of that hour;
+#: rows at schema 32 carry 8 block means under the same key.
+SUMMARY_SCHEMA_VERSION = 33
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -984,9 +990,9 @@ def internal_gain_summary(coordinator: Any) -> dict[str, Any]:
 
     The profile is learned even while the opt-in term is off, so a pool row can
     answer whether a diurnal internal-gain pattern is identifiable across
-    installations before anyone switches the term on. Blocks are the eight
-    3-hour blocks in local order (00-03 … 21-24), room kelvin or null where a
-    block failed its gates.
+    installations before anyone switches the term on. Buckets are the 24 hours
+    of the local day in order (00 … 23), room kelvin or null where an hour
+    failed its gates.
     """
     profile = getattr(coordinator, "_internal_gain", None)
     room_gain = _number(getattr(coordinator, "_room_gain", None))
@@ -1009,9 +1015,7 @@ def internal_gain_summary(coordinator: Any) -> dict[str, Any]:
             "enabled": enabled,
         }
     bucket_map = getattr(profile, "buckets_c", None) or {}
-    buckets = [
-        _number(bucket_map.get(block)) for block in range(0, 24, 3)
-    ]
+    buckets = [_number(bucket_map.get(hour)) for hour in range(24)]
     valid_values = [value for value in buckets if isinstance(value, (int, float))]
     applied_max = None
     if valid_values and room_gain is not None and room_gain > 0.0:

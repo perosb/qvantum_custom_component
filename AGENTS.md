@@ -960,14 +960,17 @@ The rules that must not drift:
   reload is the point, not a double application.
 - The opt-in **internal-gain term** (`internal_gain`, off by default) learns a
   diurnal profile from the last 30 days of recorder statistics (heating hours,
-  GHI ≤ 20 W/m²): eight 3-hour blocks, ≥21 days, day-clustered one-sided
-  t ≥ 3.0, positive in both halves; one-sided downward
+  GHI ≤ 20 W/m²): 24 hourly buckets of the local day, ≥21 days, day-clustered
+  one-sided t ≥ 3.0, positive in both halves; one-sided downward
   `−clamp(room_gain_c · anomaly, 1.5 K, 0)` with a 0.25 K applied minimum and a
-  48 h profile age limit; cleared on setpoint change/reversion, skipped during
-  away; after an away hold its persisted `away.intervals` timestamps are
+  48 h profile age limit, where `anomaly` is the current hour's bucket or the
+  next hour's when larger (one-hour lead, wraps at midnight); the stored
+  profile carries `"kind": "hourly"` and one without it (the old 3-hour scheme)
+  is dropped on restore, never reinterpreted; cleared on setpoint change/reversion,
+  skipped during away; after an away hold its persisted `away.intervals` timestamps are
   excluded from the 30-day errors/power maps instead of cutting at
   `away.ended_ts` (pre-away data is kept; a state without `intervals` excludes
-  nothing); exported as `curve.internal_gain` in summary schema 31 even while
+  nothing); exported as `curve.internal_gain` in summary schema 33 even while
   the term is off.
 - The comfort sensor's comparable fields (`band_c`, `share_under`,
   `hours_under`, `hours_total`) are exported as `curve.comfort` in summary

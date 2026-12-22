@@ -1393,17 +1393,26 @@ solar model:
   evidence of shade and also suppresses the term).
 - **Fit:** each day's own mean residual minus the target is subtracted so only
   within-day structure remains (days with fewer than four qualifying hours are
-  skipped); hours are grouped into eight 3-hour blocks, one anomaly per day per
-  block. A block acts only when it has ≥ `INTERNAL_GAIN_MIN_DAYS` (21) days, a
-  day-clustered one-sided t-statistic ≥ 3.0 (`INTERNAL_GAIN_MIN_T`), and a
-  positive mean in **both** halves of the window. An invalid fit still
-  publishes its numbers but acts on nothing and replaces any older profile.
+  skipped); hours are grouped into 24 hourly buckets of the local day, one
+  anomaly per day per hour. An hour acts only when it has ≥
+  `INTERNAL_GAIN_MIN_DAYS` (21) days, a day-clustered one-sided t-statistic
+  ≥ 3.0 (`INTERNAL_GAIN_MIN_T`), and a positive mean in **both** halves of the
+  window. An invalid fit still publishes its numbers but acts on nothing and
+  replaces any older profile.
 - **Application:** one-sided downward:
-  `−clamp(room_gain_c · anomaly_block, 1.5 K, 0)`, gated on the applied
-  reduction reaching `INTERNAL_GAIN_MIN_APPLIED_C` (0.25 K) and on the profile
-  being at most 48 h old (`INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS`). `room_gain_c`
-  is the pump's own factor; without it the term is inert. Sunny current hours
-  (forecast GHI > 20 W/m²) suppress it, as does an active away hold. The
+  `−clamp(room_gain_c · anomaly, 1.5 K, 0)`, where `anomaly` is the current
+  hour's bucket or the next hour's when that is larger (`INTERNAL_GAIN_LEAD_HOURS`
+  = 1, wrapping at midnight) — the term is clock-driven feed-forward, so the
+  reduction starts before the learned gain hour instead of after the room has
+  warmed, and a gain confined to 19–21 is applied at its own amplitude in all
+  three hours. Gated on the applied reduction reaching
+  `INTERNAL_GAIN_MIN_APPLIED_C` (0.25 K) and on the profile being at most 48 h
+  old (`INTERNAL_GAIN_PROFILE_MAX_AGE_HOURS`). `room_gain_c` is the pump's own
+  factor; without it the term is inert. Sunny current hours (forecast GHI >
+  20 W/m²) suppress it, as does an active away hold. A stored profile from the
+  earlier 3-hour scheme carries no `"kind": "hourly"` marker and is dropped on
+  restore, never reinterpreted (its keys 0, 3, … 21 are valid hours now); the
+  term stays inert until the next daily calibration refits it. The
   profile is cleared on a setpoint change and on reversion. Away holds are
   persisted as bounded intervals (`away.intervals`, pruned outside the 30-day
   window, max 8); while a hold is active the fit is skipped, and after it ends
@@ -1414,18 +1423,20 @@ solar model:
   legacy reconstruction: a state without `intervals` excludes nothing.
 - **Surfaces:** `internal_gain_c` in the adjustment breakdown, snapshot,
   deviation sensor attributes, diagnostics (`internal_gain` block with buckets,
-  per-block t and days, age/stale, excluded sunny hours) and the card term row
+  per-bucket t and days, age/stale, excluded sunny hours) and the card term row
   (the kelvin correction while enabled, `ingen giltig profil` instead of "off"
   when enabled without a valid profile, and off only when the switch is off;
   the switch is in the options dialog and `qvantum.set_curve_terms`).
   `qvantum.recalibrate` returns a short summary (`internal_gain_valid`,
   `internal_gain_days`, `internal_gain_t_max`, `internal_gain_buckets_c`,
   `internal_gain_age_hours`) so the profile can be judged without opening the
-  dump. The profile is exported in the summary (schema 31, `curve.internal_gain`:
-  `valid`, `sample_days`, `t_max`, eight-block `buckets_c`, `applied_max_c`,
+  dump. The profile is exported in the summary (schema 33, `curve.internal_gain`:
+  `valid`, `sample_days`, `t_max`, 24 hourly `buckets_c`, `applied_max_c`,
   `room_gain_c`, `stale`, `ghi_excluded_hours`, `enabled`) even while the term
   is off, so the pool can measure how often a diurnal internal-gain pattern is
-  identifiable across installations.
+  identifiable across installations. Schema 33 changed `buckets_c` from eight
+  3-hour block means to 24 hourly buckets (schema 31/32 rows carry the block
+  means under the same key).
 
 ### Optional terms
 

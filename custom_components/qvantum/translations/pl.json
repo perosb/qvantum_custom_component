@@ -1032,7 +1032,7 @@
           "curve_wind_term": "Podnosi zasilanie, gdy zidentyfikowana wrażliwość na wiatr wskazuje dodatkowe straty",
           "curve_room_integral_term": "Obniża temperaturę zasilania, dopóki 24-godzinny błąd pomieszczenia pozostaje powyżej martwej strefy; domyślnie włączona i może tylko obniżać krzywą.",
           "curve_load_term": "Obniża temperaturę zasilania, gdy zmierzona moc grzewcza jest niższa od zapotrzebowania modelu przy docelowej temperaturze wewnętrznej; zmierzony i domyślnie włączony oraz może tylko obniżać krzywą.",
-          "curve_internal_gain_term": "Opt-in: obniża zasilanie w godzinach, gdy dom niezawodnie zyskuje ciepło (gotowanie, TV, ludzie), uczone z ostatnich 30 dni statystyk recordera i lokalnie walidowane w blokach 3-godzinnych."
+          "curve_internal_gain_term": "Opt-in: obniża zasilanie w godzinach, gdy dom niezawodnie zyskuje ciepło (gotowanie, TV, ludzie), uczone z ostatnich 30 dni statystyk recordera i lokalnie walidowane godzinowo z godzinnym wyprzedzeniem."
         },
         "description": "Ustawienia bieżącego trybu połączenia. Użyj rekonfiguracji, aby przełączyć między chmurą a Modbusem.",
         "title": "Opcje"
@@ -1094,7 +1094,7 @@
         },
         "internal_gain": {
           "name": "Zyski wewnętrzne",
-          "description": "Opt-in: obniża zasilanie w godzinach, gdy dom niezawodnie zyskuje ciepło (gotowanie, TV, ludzie), uczone z ostatnich 30 dni statystyk recordera i lokalnie walidowane w blokach 3-godzinnych."
+          "description": "Opt-in: obniża zasilanie w godzinach, gdy dom niezawodnie zyskuje ciepło (gotowanie, TV, ludzie), uczone z ostatnich 30 dni statystyk recordera i lokalnie walidowane godzinowo z godzinnym wyprzedzeniem."
         }
       }
     },

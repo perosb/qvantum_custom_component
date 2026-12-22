@@ -120,7 +120,7 @@ def curve_coordinator(**overrides):
         # term is off, so the pool can measure validity across installations.
         "_internal_gain": InternalGainProfile(
             valid=True,
-            buckets_c={18: 0.15, 21: 0.05},
+            buckets_c={19: 0.15, 22: 0.05},
             sample_days=29,
             t_max=5.2,
             fitted_at=time.time(),
@@ -1380,7 +1380,7 @@ def test_internal_gain_summary_reports_validation_and_nulls_without_a_profile():
     curve = curve_coordinator(
         _internal_gain=InternalGainProfile(
             valid=True,
-            buckets_c={18: 0.2, 21: 0.1},
+            buckets_c={19: 0.2, 22: 0.1},
             sample_days=30,
             t_max=6.5,
             fitted_at=time.time(),
@@ -1392,7 +1392,7 @@ def test_internal_gain_summary_reports_validation_and_nulls_without_a_profile():
     assert block["valid"] is True
     assert block["sample_days"] == 30
     assert block["t_max"] == pytest.approx(6.5)
-    assert block["buckets_c"] == [None, None, None, None, None, None, 0.2, 0.1]
+    assert block["buckets_c"] == [None] * 19 + [0.2, None, None, 0.1, None]
     # room_gain 5.0 × max bucket 0.2 = 1.0 K; clamps at 1.5 only above that.
     assert block["applied_max_c"] == pytest.approx(1.0)
     assert block["stale"] is False

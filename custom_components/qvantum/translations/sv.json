@@ -1032,7 +1032,7 @@
           "curve_wind_term": "Höjer framledningen när en identifierad vindkänslighet visar extra förlust",
           "curve_room_integral_term": "Sänker framledningen medan 24 h-rumsfelet ligger över sitt dödband; på som standard och sänker bara kurvan.",
           "curve_load_term": "Sänker framledningen när den uppmätta värmeeffekten understiger modellens behov vid börvärdet; uppmätt och på som standard, och sänker bara kurvan.",
-          "curve_internal_gain_term": "Opt-in: sänker framledningen under de timmar huset pålitligt får värme (matlagning, TV, folk), lärt från de senaste 30 dygnen av recorderstatistik och lokalt validerat per 3-timmarsblock."
+          "curve_internal_gain_term": "Opt-in: sänker framledningen under de timmar huset pålitligt får värme (matlagning, TV, folk), lärt från de senaste 30 dygnen av recorderstatistik och lokalt validerat per timme med en timmes försprång."
         },
         "description": "Inställningar för aktuellt anslutningsläge. Använd omkonfiguration för att växla mellan moln och Modbus.",
         "title": "Alternativ"
@@ -1094,7 +1094,7 @@
         },
         "internal_gain": {
           "name": "Interna laster",
-          "description": "Opt-in: sänker framledningen under de timmar huset pålitligt får värme (matlagning, TV, folk), lärt från de senaste 30 dygnen av recorderstatistik och lokalt validerat per 3-timmarsblock."
+          "description": "Opt-in: sänker framledningen under de timmar huset pålitligt får värme (matlagning, TV, folk), lärt från de senaste 30 dygnen av recorderstatistik och lokalt validerat per timme med en timmes försprång."
         }
       }
     },
