@@ -393,7 +393,7 @@ from `PI_REVIEW_BASE` / `PI_REVIEW_HEAD`). `repo_tags` and `repo_at_ref` exist
 because a review of #596 (2026-11-29) had to guess that answer while the tags
 were already fetched into the checkout.
 
-`pi` is pinned at **1.7.0**, the review runs on the **`opencode-go`** provider
+`pi` is pinned at **1.11.0**, the review runs on the **`opencode-go`** provider
 (secret `OPENCODE_API_KEY`) with the **full `opencode-go/glm-5.3`** — one model
 for every PR, with no tier chosen from the diff: a review's spend is the number
 of lookup calls, and that barely moves with the size of the diff, so a cheaper
