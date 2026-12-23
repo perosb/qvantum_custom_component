@@ -6,6 +6,7 @@ link added to the GitHub release body.
 
 | Version | Released | Highlights |
 | --- | --- | --- |
+| [2026.12.14](2026.12.14.md) | 2026-12-23 | More reliable setup and connections |
 | [2026.12.13](2026.12.13.md) | 2026-12-22 | See what the heating curve is doing |
 | [2026.12.9](2026.12.9.md) | 2026-12-21 | Standalone Qvantum communication client |
 | [2026.12.7](2026.12.7.md) | 2026-12-16 | More accurate compressor cycling statistics |
