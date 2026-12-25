@@ -1554,8 +1554,14 @@ coefficient, a coefficient that would more than double the loss at
 `DAILY_MAX_WIND_FRACTION` × `a` — an aperture that moved more than
 `DAILY_JACKKNIFE_BAND` (±50 %) away from the three-column point estimate (the
 wind column absorbing the solar signal), two
-window halves that disagree on `w` beyond `DAILY_WIND_HALF_BAND` (±50 %; a
-drift rather than a sensitivity), or a solution resting on a single day. The
+window halves that disagree on `w` by more than `DAILY_WIND_HALF_Z` (2.5)
+joint standard errors — `|w₁ − w₂| > 2.5·√(se₁² + se₂²)`; a drift rather than
+a sensitivity. (Until 2026-12-25 this was a fixed ±50% band on each half,
+which refused the pool's ordinary shape — ~30-day halves whose standard
+errors exceed their gap — as readily as a real drift; the jackknife band
+below is unchanged, because leave-one-out refits share n−1 days and their
+spread is not sampling noise of that kind.) Or a solution resting on a single
+day. The
 collinearity of the interaction column (`wind_vif`) is published with the
 coefficient but not gated: measured 1.6–2.2 on real windows, so it is not what
 breaks such a fit. At a partial R² ≥ 0.999 the column is too collinear to
@@ -1624,9 +1630,11 @@ never does (0 of 9 pool rows) — but from v26 the winter pair is the applied
 term's *evidence* whenever the coupled fit failed, because that is the fit that
 exists in a window whose solar balance was refused. It acts through the
 shrinkage described above, never at its own face value. One refusal is
-excepted: a pair refused for *instability* — halves or jackknife disagreement,
-or a half too short to check (`wind_winter_unstable`) — is not evidence at
-any weight and never reaches the shrinkage. A t-refused **and stable** pair still does. Measured on this window
+excepted: a pair refused for *instability* — halves disagreeing beyond their
+joint standard error, jackknife disagreement, or a half too short to check
+(`wind_winter_unstable`) — is not evidence at any weight and never reaches
+the shrinkage (it falls back to the fleet prior alone, like no pair). A
+t-refused **and stable** pair still does. Measured on this window
 the decoupled fit gives `w = 0.71 ± 1.37` (`t 0.52`, VIF 1.40); that is below
 every t-gate, and it is exactly why the term needs the fleet prior rather than a
 local decision.
@@ -1705,11 +1713,15 @@ decides how much of it acts. An unstable pair (`wind_winter_unstable`) is
 excluded from the shrinkage outright: shrinkage weights evidence, it does not
 rehabilitate a pair its own halves disown.
 
-**With no usable local pair the prior applies alone.** On the pool every fitted
-winter pair is refused for instability and no coupled fit is ever valid, so
-requiring a local pair left the term dead on every installation (2 of 210 rows
-ever carried a non-zero `wind_c`, both before the instability refusal was
-repaired). The fleet figure is identified where no house can be, the term
+**With no usable local pair the prior applies alone.** The ±50% halves band
+refused every fitted winter pair in the pool — their halves disagree inside
+their own noise — and no coupled fit is ever valid, so requiring a local pair
+left the term dead on every installation (2 of 210 rows ever carried a
+non-zero `wind_c`, both before the instability refusal was repaired). The
+band has since been replaced by the standard-error test above, which
+classifies those halves stable; the prior-alone rule stays, because some
+houses will still hold no usable pair and the fleet figure needs no local
+proof. The fleet figure is identified where no house can be, the term
 stays off by default, and the user's switch is the consent — so switched on,
 a house with no pair of its own gets the prior, and an unstable pair falls
 back to it like no pair at all. The invitation above is deliberately *not*

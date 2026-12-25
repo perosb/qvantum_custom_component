@@ -1707,6 +1707,58 @@ def test_winter_wind_halves_disagreeing_marks_the_pair_unstable(monkeypatch) -> 
     assert "halves disagree" in model.wind_winter_notes
 
 
+def test_wind_halves_disagree_only_beyond_their_joint_standard_error() -> None:
+    """The halves gate is a z-test, not a fixed ±50% band.
+
+    Pool shapes, 2026-12-25: halves of 7.41/0.03 around a pooled 2.22 and
+    −0.27/6.45 around 4.94 were refused by the band while their standard
+    errors exceeded the gap — sampling noise in ~30-day halves, not drift.
+    The same difference with tight standard errors is a drift and refused.
+    """
+    from custom_components.qvantum.solar_gain import _wind_halves_disagree
+
+    # Diff 7.38 against a joint SE of 5.66 (z 1.3): noise.
+    assert _wind_halves_disagree((7.41, 4.0), (0.03, 4.0)) is False
+    # Diff 3.0 against a joint SE of 0.14 (z 21): drift.
+    assert _wind_halves_disagree((4.0, 0.1), (1.0, 0.1)) is True
+    # Exact fits: any difference is drift, identity is agreement.
+    assert _wind_halves_disagree((2.0, 0.0), (2.0, 0.0)) is False
+    assert _wind_halves_disagree((2.0, 0.0), (3.0, 0.0)) is True
+
+
+def test_winter_wind_noisy_halves_within_joint_se_are_stable(monkeypatch) -> None:
+    """Halves that disagree by more than the old ±50% band but within their
+    joint standard error do not mark the pair unstable.
+
+    This is the pool's common shape (halves 1.0/6.0 around a pooled 2.0,
+    each half's SE 3.0): under the band the pair was refused for
+    instability and never reached the shrinkage; the fleet pooled the same
+    pairs to t 3.93. Tight-SE halves with the same values are still refused
+    — see ``test_winter_wind_halves_disagreeing_marks_the_pair_unstable``.
+    """
+    from custom_components.qvantum import solar_gain as sg
+
+    calls = 0
+
+    def fake(_days):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return 150.0, 0.0, 2.0, 0.1, 20.0, 0.9
+        if calls == 2:
+            return 150.0, 0.0, 1.0, 3.0, 20.0, 0.9
+        if calls == 3:
+            return 150.0, 0.0, 6.0, 3.0, 20.0, 0.9
+        return 150.0, 0.0, 2.0, 0.1, 20.0, 0.9
+
+    monkeypatch.setattr(sg, "_fit_winter_wind_rows", fake)
+    model = fit_daily_solar_model(_winter_days())
+
+    assert model.wind_winter_valid is True
+    assert model.wind_winter_unstable is False
+    assert "halves=1.00/6.00" in model.wind_winter_notes
+
+
 def test_winter_wind_half_too_short_to_check_marks_the_pair_unstable() -> None:
     """Unverifiable stability is not stability: a too-short half is unstable."""
     days = [

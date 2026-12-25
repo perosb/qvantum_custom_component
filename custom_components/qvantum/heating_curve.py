@@ -95,10 +95,11 @@ WIND_MAX_C: float = 2.0
 #: (2026-12-09, four pairs, 2.06 +/- 0.56 %/ms) came from the same pooling.
 #: A single installation cannot reach that: the day-block fit and a
 #: night/constant-temperature fit of the *same* house disagree by a factor of two
-#: at t ~1.3 each (0.71 vs 1.39 W/K per m/s), and on the pool every fitted winter
-#: pair is refused for instability (its own halves disagree) while the pooled
-#: fleet figure is tight — the local halves are ~30 days each, so their
-#: disagreement is sampling noise the fixed band cannot separate from drift.
+#: at t ~1.3 each (0.71 vs 1.39 W/K per m/s), and on the pool the ±50% halves
+#: band refused every fitted winter pair for instability while the pooled
+#: fleet figure stayed tight — the local halves are ~30 days each, so their
+#: disagreement is sampling noise a fixed band cannot separate from drift
+#: (the gate is a standard-error test since then; see ``DAILY_WIND_HALF_Z``).
 #: The prior therefore *activates* the term when the user has switched it on
 #: and no usable local pair exists, and a local pair only refines it (shrunk
 #: toward the prior by ``t²/(t²+4)``). Re-derived by the pool script; the number

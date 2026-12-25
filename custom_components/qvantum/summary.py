@@ -468,7 +468,11 @@ _ENTITY_PREFIXES = (
 #: fit supplied it is read from the `daily_wind_*` pair columns, not the
 #: `*_valid` flags, which are false for a stable pair refused on significance
 #: exactly as they are for prior-alone. v33 already shipped in 2026.12.14, so
-#: the meaning change is a bump, not an edit in place.
+#: the meaning change is a bump, not an edit in place. Also under v34 (still
+#: unshipped): `daily_wind_winter_unstable` is now classified by a
+#: standard-error test on the window halves (`DAILY_WIND_HALF_Z`) instead of
+#: a fixed ±50% band, so rows from this build on can carry stable pairs the
+#: band refused — the flag's threshold, not its meaning, moved.
 SUMMARY_SCHEMA_VERSION = 34
 
 #: Plant settings that describe the control loops. Everything else in the

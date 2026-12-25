@@ -127,7 +127,7 @@ DAILY_JACKKNIFE_BAND: float = 0.5
 #: still identify nothing. Measured on a live install (2026-10-24): a mild
 #: September–October window held 156 h at ΔT ≥ 10 K but only a handful at
 #: ΔT ≥ 15 K, and the coefficient fitted there was an artifact (see
-#: ``DAILY_WIND_HALF_BAND``). ~12–14 such hours per winter day here, so 200 h is
+#: ``DAILY_WIND_HALF_Z``). ~12–14 such hours per winter day here, so 200 h is
 #: roughly two to three weeks of real heating weather.
 DAILY_MIN_COLD_WIND_HOURS: int = 200
 #: What counts as a cold, windy hour: enough ΔT for the interaction to have
@@ -144,12 +144,20 @@ DAILY_MIN_COLD_WIND_HOURS_PER_DAY: int = 3
 #: than four points; 10 leaves six residual degrees of freedom, the same shape
 #: as the half-split gate, which needs ``DAILY_MIN_WIND_HALF_DAYS`` per half.
 DAILY_MIN_COLD_WIND_DAYS: int = 10
-#: Both halves of the window must agree on `w` within this factor, and both must
-#: be positive. This is the gate that rejects a window whose coefficient is a
-#: drift rather than a sensitivity: measured 2026-10-24, a 30-day mild window
-#: produced halves of 8.66 / 4.44 W/K per m/s around a full-window 4.50, and a
-#: 60-day window produced −1.06 / 5.93 — opposite signs.
-DAILY_WIND_HALF_BAND: float = 0.5
+#: The two window halves disagree when their `w` estimates differ by more
+#: than this many joint standard errors (``sqrt(se₁² + se₂²)``). This is the
+#: gate that rejects a window whose coefficient is a drift rather than a
+#: sensitivity: measured 2026-10-24, a 30-day mild window produced halves of
+#: 8.66 / 4.44 W/K per m/s around a full-window 4.50, and a 60-day window
+#: produced −1.06 / 5.93 — opposite signs. It replaced a fixed ±50% band
+#: (2026-12-25) that could not separate drift from sampling noise: on the
+#: pool every fitted winter pair was refused by it (halves such as 7.41/0.03
+#: around a pooled 2.22, where each half is ~30 days and its standard error
+#: exceeds the gap), while the same pairs pool tightly at fleet level. A
+#: fixed band refuses noise; a z-test refuses disagreement the data can
+#: actually see. 2.5 nominal standard errors leaves headroom for the day
+#: blocks' autocorrelation, which the OLS standard errors do not model.
+DAILY_WIND_HALF_Z: float = 2.5
 DAILY_MIN_WIND_HALF_DAYS: int = 8
 #: Same confidence bar as the aperture: a wind coefficient that cannot clear
 #: this is indistinguishable from the season it is fitted in.
@@ -935,6 +943,26 @@ def _variance_inflation(
     return 1.0 / (1.0 - partial_r2)
 
 
+def _wind_halves_disagree(
+    first: tuple[float, float | None], second: tuple[float, float | None]
+) -> bool:
+    """True when two half-window ``w`` fits disagree beyond their own noise.
+
+    ``first``/``second`` are ``(w, se_w)`` pairs from the same row fit the
+    pooled estimate came from. The comparison is a difference of estimates
+    against the joint standard error, never a fixed factor of the pooled
+    value: a half is ~30 day blocks, so its ``se`` routinely exceeds the gap
+    a ±50% band would refuse (pool, 2026-12-25: halves 7.41/0.03 around a
+    pooled 2.22 — noise, not drift). Two exact fits (zero standard error)
+    that differ at all do disagree: with no noise left, a difference is drift.
+    """
+    (w_first, se_first), (w_second, se_second) = first, second
+    se_diff = math.hypot(se_first or 0.0, se_second or 0.0)
+    if se_diff <= _STD_ERR_EPSILON:
+        return abs(w_first - w_second) > _STD_ERR_EPSILON
+    return abs(w_first - w_second) > DAILY_WIND_HALF_Z * se_diff
+
+
 def _fit_wind_coefficient(
     days: Sequence[SolarDay],
     *,
@@ -1022,37 +1050,33 @@ def _fit_wind_coefficient(
         )
         return solar, wind
 
-    # Identifiability: the two halves of the window must agree on `w`, and both
-    # must be positive. This is what separates a sensitivity from a drift — a
-    # mild 30-day window fitted 4.5 W/K per m/s with halves of 8.7 and 4.4, and
-    # a 60-day window fitted a sign flip.
+    # Identifiability: the two halves of the window must agree on `w` within
+    # their own standard errors. This is what separates a sensitivity from a
+    # drift — a mild 30-day window fitted 4.5 W/K per m/s with halves of 8.7
+    # and 4.4, and a 60-day window fitted a sign flip.
     half = n_days // 2
-    halves: list[float | None] = []
+    halves: list[tuple[float, float] | None] = []
     for part in (days[:half], days[half:]):
-        value: float | None = None
+        value: tuple[float, float] | None = None
         if len(part) >= DAILY_MIN_WIND_HALF_DAYS:
             try:
-                candidate = _fit_daily_wind_rows(part)[3]
+                half_w, half_se = _fit_daily_wind_rows(part)[3:5]
             except ValueError:
-                candidate = float("nan")
-            if math.isfinite(candidate):
-                value = candidate
+                half_w, half_se = float("nan"), float("nan")
+            if math.isfinite(half_w) and half_se is not None and math.isfinite(half_se):
+                value = (half_w, half_se)
         halves.append(value)
-    wind["w_first_half_ms"] = halves[0]
-    wind["w_second_half_ms"] = halves[1]
-    band = DAILY_WIND_HALF_BAND
-    for value in halves:
-        if value is None:
-            wind["wind_notes"] = "window half too short to check w"
-            return solar, wind
-        if value <= 0.0 or not (
-            band * w <= value <= (1.0 + band) * w
-        ):
-            wind["wind_notes"] = (
-                f"halves disagree: {halves[0]:.2f}/{halves[1]:.2f} W/K per m/s "
-                f"vs {w:.2f}"
-            )
-            return solar, wind
+    wind["w_first_half_ms"] = halves[0][0] if halves[0] is not None else None
+    wind["w_second_half_ms"] = halves[1][0] if halves[1] is not None else None
+    if halves[0] is None or halves[1] is None:
+        wind["wind_notes"] = "window half too short to check w"
+        return solar, wind
+    if _wind_halves_disagree(halves[0], halves[1]):
+        wind["wind_notes"] = (
+            f"halves disagree: {halves[0][0]:.2f}/{halves[1][0]:.2f} W/K per m/s "
+            f"vs {w:.2f}"
+        )
+        return solar, wind
 
     # No single day may carry the wind estimate either.
     jackknife: list[float] = []
@@ -1082,7 +1106,7 @@ def _fit_wind_coefficient(
     wind["wind_valid"] = True
     wind["wind_notes"] = (
         f"cold_hours={cold_hours} w={w:.2f} t={_t_note(t_w)} "
-        f"halves={halves[0]:.2f}/{halves[1]:.2f} "
+        f"halves={halves[0][0]:.2f}/{halves[1][0]:.2f} "
         f"jackknife={min(jackknife):.2f}-{max(jackknife):.2f}"
     )
     return solar, wind
@@ -1217,30 +1241,28 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
         return fields
 
     half = len(days) // 2
-    halves: list[float | None] = []
+    halves: list[tuple[float, float] | None] = []
     for part in (days[:half], days[half:]):
-        value: float | None = None
+        value: tuple[float, float] | None = None
         if len(part) >= DAILY_MIN_WIND_HALF_DAYS:
             try:
-                candidate = _fit_winter_wind_rows(part)[2]
+                half_w, half_se = _fit_winter_wind_rows(part)[2:4]
             except ValueError:
-                candidate = float("nan")
-            if math.isfinite(candidate):
-                value = candidate
+                half_w, half_se = float("nan"), float("nan")
+            if math.isfinite(half_w) and half_se is not None and math.isfinite(half_se):
+                value = (half_w, half_se)
         halves.append(value)
-    band = DAILY_WIND_HALF_BAND
-    for value in halves:
-        if value is None:
-            fields["wind_winter_notes"] = "window half too short to check w"
-            fields["wind_winter_unstable"] = True
-            return fields
-        if value <= 0.0 or not (band * w <= value <= (1.0 + band) * w):
-            fields["wind_winter_notes"] = (
-                f"halves disagree: {halves[0]:.2f}/{halves[1]:.2f} W/K per m/s "
-                f"vs {w:.2f}"
-            )
-            fields["wind_winter_unstable"] = True
-            return fields
+    if halves[0] is None or halves[1] is None:
+        fields["wind_winter_notes"] = "window half too short to check w"
+        fields["wind_winter_unstable"] = True
+        return fields
+    if _wind_halves_disagree(halves[0], halves[1]):
+        fields["wind_winter_notes"] = (
+            f"halves disagree: {halves[0][0]:.2f}/{halves[1][0]:.2f} W/K per m/s "
+            f"vs {w:.2f}"
+        )
+        fields["wind_winter_unstable"] = True
+        return fields
 
     jackknife: list[float] = []
     remaining = list(days)
@@ -1274,7 +1296,7 @@ def _fit_winter_wind(days: Sequence[SolarDay]) -> dict[str, Any]:
     fields["wind_winter_valid"] = True
     fields["wind_winter_notes"] = (
         f"cold_hours={cold_hours} w={w:.2f} t={_t_note(t_w)} "
-        f"halves={halves[0]:.2f}/{halves[1]:.2f} "
+        f"halves={halves[0][0]:.2f}/{halves[1][0]:.2f} "
         f"jackknife={min(jackknife):.2f}-{max(jackknife):.2f}"
     )
     return fields
