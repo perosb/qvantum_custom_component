@@ -2195,19 +2195,20 @@ def test_wind_adjustment_is_one_sided_and_bounded() -> None:
 
 
 def test_wind_adjustment_needs_the_gates_the_data_and_a_positive_delta_t() -> None:
-    """No coefficient, no wind reading, or a warm-warm day means no term."""
+    """No wind reading, or a warm-warm day, means no term; no pair means prior."""
     points = normalize_baseline(BASELINE)
     conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
+    slope = curve_slope(points, 0.0)
 
-    assert (
-        wind_adjustment_c(None, conditions, BASE_HOUR, points, 0.0, 20.0) == 0.0
+    # No model and no local pair alike: the fleet prior applies alone (the
+    # caller gates on the user's switch, which is what makes this safe).
+    expected_prior = -slope * WIND_RELATIVE_PRIOR_PER_MS * 5.0 * 20.0
+    assert wind_adjustment_c(None, conditions, BASE_HOUR, points, 0.0, 20.0) == (
+        pytest.approx(expected_prior)
     )
-    assert (
-        wind_adjustment_c(
-            make_wind_model(wind_valid=False), conditions, BASE_HOUR, points, 0.0, 20.0
-        )
-        == 0.0
-    )
+    assert wind_adjustment_c(
+        make_wind_model(wind_valid=False), conditions, BASE_HOUR, points, 0.0, 20.0
+    ) == pytest.approx(expected_prior)
     # "Not measured" is not calm: no wind data means no term.
     assert wind_adjustment_c(make_wind_model(), {}, BASE_HOUR, points, 0.0, 20.0) == 0.0
     # Indoor at or below outdoor: wind cannot raise a loss that does not exist.
@@ -2228,7 +2229,7 @@ def test_wind_relative_prior_is_the_published_fleet_figure() -> None:
     winter pairs); this test is the link between that report and the code, and
     it is updated *with* the constant when the pool has more pairs.
     """
-    assert WIND_RELATIVE_PRIOR_PER_MS == pytest.approx(0.0206)
+    assert WIND_RELATIVE_PRIOR_PER_MS == pytest.approx(0.0281)
 
 
 def test_wind_coefficient_shrinks_the_local_fit_toward_the_fleet_prior() -> None:
@@ -2236,9 +2237,10 @@ def test_wind_coefficient_shrinks_the_local_fit_toward_the_fleet_prior() -> None
 
     Measured 2026-12-09: the day-block fit and a night/constant-temperature fit of
     the same house land a factor of two apart (0.71 vs 1.39 W/K per m/s) at
-    t ~1.3 each, so neither acts alone. The fleet's relative coefficient is
-    2.06 %/ms at t 3.68; a local fit is weighted by ``t²/(t²+4)`` toward it, the
-    same shrinkage the solar aperture uses.
+    t ~1.3 each, so neither acts alone. Re-pooled 2026-12-25 over seven houses:
+    the fleet's relative coefficient is 2.81 %/ms at t 3.93; a local fit is
+    weighted by ``t²/(t²+4)`` toward it, the same shrinkage the solar aperture
+    uses.
     """
     points = normalize_baseline(BASELINE)
     conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
@@ -2274,13 +2276,16 @@ def test_wind_coefficient_shrinks_the_local_fit_toward_the_fleet_prior() -> None
     ) * WIND_RELATIVE_PRIOR_PER_MS
     assert strong == pytest.approx(-slope * strong_coefficient * 5.0 * 20.0)
 
-    # No evidence at all is no evidence: a prior does not invent a term.
-    assert (
-        wind_adjustment_c(
-            make_wind_model(wind_valid=False), conditions, BASE_HOUR, points, 0.0, 20.0
-        )
-        == 0.0
+    # No local pair at all: the fleet prior applies alone. The term is off by
+    # default and computed only when the user switches it on, so the switch —
+    # not a local fit no house can produce — is the activation gate.
+    prior_only = wind_adjustment_c(
+        make_wind_model(wind_valid=False), conditions, BASE_HOUR, points, 0.0, 20.0
     )
+    assert prior_only == pytest.approx(
+        -slope * WIND_RELATIVE_PRIOR_PER_MS * 5.0 * 20.0
+    )
+    assert prior_only > 0.0
 
 
 def test_the_winter_pair_is_the_evidence_when_the_coupled_fit_is_refused() -> None:
@@ -2324,12 +2329,13 @@ def test_an_unphysical_winter_pair_never_becomes_the_applied_coefficient() -> No
     assert wind_relative_per_ms(make_wind_model(w=-2.5, a=152.0)) is None
 
 
-def test_an_unstable_winter_pair_never_becomes_the_applied_coefficient() -> None:
+def test_an_unstable_winter_pair_never_becomes_the_local_coefficient() -> None:
     """Instability is not low significance: shrinkage must not launder it.
 
     ``_fit_winter_wind`` refuses halves/jackknife-disagreeing pairs but still
     publishes ``w``/``t``; with ``t = 10`` the shrinkage would apply 96 % of
-    the local pair. An unstable pair is not evidence at any weight.
+    the local pair. An unstable pair is not evidence at any weight — so the
+    applied coefficient is the fleet prior alone, never the local pair.
     """
     points = normalize_baseline(BASELINE)
     conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
@@ -2339,8 +2345,13 @@ def test_an_unstable_winter_pair_never_becomes_the_applied_coefficient() -> None
     )
 
     assert wind_relative_per_ms(daily) is None
-    assert wind_applied_relative_per_ms(daily) is None
-    assert wind_adjustment_c(daily, conditions, BASE_HOUR, points, 0.0, 20.0) == 0.0
+    assert wind_applied_relative_per_ms(daily) == pytest.approx(
+        WIND_RELATIVE_PRIOR_PER_MS
+    )
+    slope = curve_slope(points, 0.0)
+    assert wind_adjustment_c(daily, conditions, BASE_HOUR, points, 0.0, 20.0) == (
+        pytest.approx(-slope * WIND_RELATIVE_PRIOR_PER_MS * 5.0 * 20.0)
+    )
     assert wind_evidence(daily) is None
 
     # Consumer-side guard (passes before and after the gate reorder in
@@ -2351,7 +2362,9 @@ def test_an_unstable_winter_pair_never_becomes_the_applied_coefficient() -> None
         winter_unstable=True,
     )
     assert wind_relative_per_ms(borderline) is None
-    assert wind_applied_relative_per_ms(borderline) is None
+    assert wind_applied_relative_per_ms(borderline) == pytest.approx(
+        WIND_RELATIVE_PRIOR_PER_MS
+    )
     assert wind_evidence(borderline) is None
 
 
@@ -2383,7 +2396,7 @@ def test_wind_pair_without_a_t_stat_gets_full_weight() -> None:
     ``_fit_daily_wind_rows`` returns ``t_w=None`` when the standard error is
     numerically zero. Treating that as t = 0 applied the fleet prior alone to
     the strongest possible fit (measured: the term fell from the pair's own
-    0.0232 per m/s to the prior's 0.0206).
+    0.0232 per m/s to the prior's 0.0281).
     """
     points = normalize_baseline(BASELINE)
     conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
@@ -2399,18 +2412,16 @@ def test_wind_pair_without_a_t_stat_gets_full_weight() -> None:
 
     slope = curve_slope(points, 0.0)
     assert term == pytest.approx(-slope * (1.276 / 55.0) * 5.0 * 20.0)
-    # No pair at all is still no evidence: the prior never invents a term.
-    assert (
-        wind_adjustment_c(
-            make_wind_model(wind_valid=False),
-            conditions,
-            BASE_HOUR,
-            points,
-            0.0,
-            20.0,
-        )
-        == 0.0
-    )
+    # No pair at all: the fleet prior applies alone (the user's switch is the
+    # activation gate — the term is computed only when it is on).
+    assert wind_adjustment_c(
+        make_wind_model(wind_valid=False),
+        conditions,
+        BASE_HOUR,
+        points,
+        0.0,
+        20.0,
+    ) == pytest.approx(-slope * WIND_RELATIVE_PRIOR_PER_MS * 5.0 * 20.0)
 
 
 def test_non_finite_inputs_never_become_a_maximum_term() -> None:
@@ -2512,6 +2523,14 @@ def test_compute_curve_applies_wind_only_when_enabled() -> None:
 
     on = compute_curve(**kwargs, wind_enabled=True)
     assert on.wind_c > 0.0
+
+    # With no usable local pair the switch alone activates the term, on the
+    # fleet prior: this is the path the pool's houses are actually on.
+    prior_only = compute_curve(
+        **{**kwargs, "daily_model": make_wind_model(wind_valid=False)},
+        wind_enabled=True,
+    )
+    assert prior_only.wind_c > 0.0
     assert on.adjustment_c == pytest.approx(
         off.adjustment_c + on.wind_c, abs=1e-6
     ) or on.adjustment_c == pytest.approx(TOTAL_MAX_C)

@@ -6713,6 +6713,30 @@ async def test_wind_issue_waits_a_day_and_respects_a_decline() -> None:
         create_issue.assert_not_called()
 
 
+async def test_wind_issue_is_not_raised_on_the_fleet_prior_alone() -> None:
+    """The prior applies alone, but it is not this house's evidence.
+
+    With no usable local pair the applied coefficient is the fleet prior, so
+    ``wind_relative_per_ms`` is set — reading it as identifiable would invite
+    the whole fleet and a decline would never lapse. The question is asked
+    only when the house's own history holds a pair (``wind_evidence``).
+    """
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    coordinator._mode = "active"
+    # The prior-alone snapshot: an applied coefficient with no local evidence.
+    snapshot = _wind_snapshot(wind_evidence=None)
+    start = 1_000_000.0
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ):
+        coordinator._async_sync_wind_issue(snapshot, start)
+        coordinator._async_sync_wind_issue(snapshot, start + 25 * 3600)
+        create_issue.assert_not_called()
+
+
 async def test_wind_issue_needs_an_active_writable_curve_with_wind_off() -> None:
     """A term toggled in shadow changes nothing, and wind on needs no question."""
     coordinator, _client = make_writable_coordinator(
@@ -6779,7 +6803,7 @@ async def test_wind_decline_survives_curve_off_and_resets_on_evidence_lapse() ->
         assert coordinator._wind_issue_declined is True
 
         coordinator._async_sync_wind_issue(
-            _wind_snapshot(wind_relative_per_ms=None), start + 150 * 3600
+            _wind_snapshot(wind_evidence=None), start + 150 * 3600
         )
         assert coordinator._wind_issue_declined is False
 

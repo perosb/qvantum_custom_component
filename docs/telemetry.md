@@ -274,6 +274,15 @@ and next hour's bucket). Rows at schema ≤ 32 carry the eight block means under
 the same key; the list length (24 vs 8) tells the generations apart, and a
 consumer must not pool the two as one quantity.
 
+v33 also changes what a non-zero `curve.wind_c` may be read as: switched on, it
+now rests on the fleet prior alone when the house holds no usable local pair
+(before, a non-zero `wind_c` implied a pair supplied the coefficient through
+the shrinkage; the prior itself was re-pooled in the same change — see
+`docs/heating-curve.md` for the figure). The field still carries the applied
+term's contribution; which fit supplied it is read from the `daily_wind_*` pair
+columns, not the `*_valid` flags, which are false for a stable pair refused on
+significance exactly as they are for prior-alone.
+
 v31 adds `curve.internal_gain`: the internal-gain profile learned from the last
 30 days (heating hours, GHI ≤ 20 W/m²) even while the opt-in term is off —
 `valid`, `sample_days`, `t_max`, `buckets_c` (from v33: 24 hourly buckets in

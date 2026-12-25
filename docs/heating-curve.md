@@ -833,8 +833,10 @@ Entities:
   (the measured air temperature; `outdoor_c` is the *term*, in kelvin and
   clamped ±1 K, so the two must not be read as each other), `load_c`, `cop_c`, `precharge_c`,
   `wind_c`, `terms` (which of the six are switched on), `wind_valid` (the
-  coupled fit), `wind_identifiable` (any usable coefficient at all, which is
-  what the card needs since a winter pair can act while `wind_valid` is false), the
+  coupled fit), `wind_identifiable` (this house's own history holds a usable
+  pair — a coupled fit or a stable winter pair; the fleet prior applying alone
+  does not count, which is what the card needs since a winter pair can act
+  while `wind_valid` is false), the
   evidence counts `wind_cold_hours` / `wind_required_cold_hours` and
   `wind_evidence_days` / `wind_required_days`, `trims`,
   `clamped`, `clamped_points`, `near_floor_points`, `clamped_floor_points`,
@@ -846,9 +848,9 @@ Entities:
   `load_c` of `0.0` is either an observed balance or a window still filling
   after a restart, and the coverage is what tells them apart. The card
   uses `terms`/`wind_identifiable` to tell "switched on but idle" from
-  "switched off", and to show the wind chip while it is off when a
-  coefficient is usable at all — that is the state that decides whether
-  switching it on is worth anything. `wind_valid` (the coupled fit) is not
+  "switched off", and to show the wind chip while it is off when the house
+  has a usable pair of its own — that is the state that decides whether
+  switching it on is worth anything locally. `wind_valid` (the coupled fit) is not
   that state: a winter pair can act while it is false.
 - `sensor.qvantum_adaptive_curve_deviation` — computed supply at the measured
   outdoor minus `cal_heat_temp` (input 35), with `shadow`, `ready`, `blocker`
@@ -950,11 +952,15 @@ Entities:
   gate `notes` that explain why a term is missing. Diagnostic entity.
 - `sensor.qvantum_adaptive_curve_wind_model` — the wind term: state is the
   coefficient it **applies** (W/K per m/s), i.e. the local pair shrunk toward
-  the fleet prior, or `unknown` when there is no pair at all (0 would read as
-  "no wind effect", which is a different answer). Attributes: `valid` (may the
+  the fleet prior, or the fleet prior alone when the house has no usable pair
+  of its own, or `unknown` when there is no loss coefficient to convert it
+  against (0 would read as "no wind effect", which is a different answer).
+  Attributes: `valid` (may the
   evidence pair act alone? — the pair named by `evidence`, not always the
-  coupled one), `winter_valid` (the winter pair's own verdict), `evidence`
-  (`coupled`/`winter`), `relative_percent_per_ms`,
+  coupled one; the coupled column's verdict when the prior applies alone),
+  `winter_valid` (the winter pair's own verdict), `evidence`
+  (`coupled`/`winter`, `null` when the fleet prior applies alone),
+  `relative_percent_per_ms`,
   `prior_percent_per_ms`, `term_enabled`, `applied_c`, `cold_hours` /
   `required_cold_hours`, `wind_hours`, and `t_stat`/`std_err`/`vif` **from the
   pair that supplied the evidence** — reading the coupled fields
@@ -1003,9 +1009,9 @@ the feature is the integration's own and the explanation has to be ours. The
 on/off instructions are in the issue text itself.
 
 **The wind term gets a smaller version of the same invitation.** While the
-curve is active and writing, a usable wind coefficient — the applied relative
-pair, i.e. a coupled fit or a stable winter pair blended with the fleet prior,
-the same `wind_identifiable` state the card reads — opens a fixable repair
+curve is active and writing, a usable wind coefficient of this house's own —
+a coupled fit or a stable winter pair blended with the fleet prior, the same
+`wind_identifiable` state the card reads (`wind_evidence` set) — opens a fixable repair
 issue asking whether to switch the optional wind term on, after it has held
 for a day (`WIND_ISSUE_MIN_HOURS`). The flow carries the numbers behind it
 (the applied relative coefficient in %/ms and the cold, windy hours and days)
@@ -1140,7 +1146,9 @@ in the integration's **Configure** dialog as well as in
 because their inputs are measured on your own history or readings, and each can
 be switched off for an A/B (the room error is the outcome to compare). A switch
 can silence a valid model, never force an invalid one — so "on" with an
-unidentifiable coefficient still applies nothing.
+unidentifiable *local* coefficient still applies nothing for the terms whose
+coefficient is local. Wind is the exception: switched on, it applies the fleet
+prior when the house has no usable pair of its own (below).
 
 **One writer:** disable Home Assistant automations that write the curve offset
 (holding 15) while the switch is on, otherwise solar gain is applied twice.
@@ -1661,9 +1669,9 @@ that exists right now.
 
 The **wind term** is optional and off by default
 (`qvantum.set_curve_terms: wind: true`), like the other optional terms. While
-the curve is active and a usable coefficient exists, the integration asks once
-through a repair issue (above); it never switches the term on itself. When
-enabled, it adds
+the curve is active and the house's own usable coefficient exists
+(`wind_evidence` set), the integration asks once through a repair issue
+(above); it never switches the term on itself. When enabled, it adds
 
 ```
 wind_c = −slope · k · v̄ · (indoor_target − outdoor)            0 ≤ wind_c ≤ WIND_MAX_C (2 °C)
@@ -1675,39 +1683,52 @@ raises the supply, and `k` the **relative** coefficient — a fraction of the
 envelope loss per m/s, so the fitted `a` cancels and the term does not depend on
 which `a` a fit happened to produce.
 
-**The prior is a QE figure**: all four pooled pairs are QE (one carrying `QE-4`,
-three inferred from the answered metrics on a full Modbus payload). The relative
+**The prior is a QE figure**: all seven pooled pairs are QE (one carrying `QE-4`,
+the rest inferred from the answered metrics on a full Modbus payload). The relative
 form normalises house *size*, not envelope *composition* — an exhaust-air QE's
 loss includes the ventilation stream, whose wind coupling need not match a
 naturally ventilated QA/QH or a QG — so the value is not claimed
 family-independent, and no winter pair exists outside QE yet.
 
 `k` is a **shrinkage** of the installation's own fit toward the fleet prior
-`WIND_RELATIVE_PRIOR_PER_MS` (0.0206, i.e. 2.06 %/ms), weighted
+`WIND_RELATIVE_PRIOR_PER_MS` (0.0281, i.e. 2.81 %/ms), weighted
 `t²/(t²+4)` — the same shrinkage the solar aperture uses. This is the one term a
 house cannot identify alone: measured 2026-12-09 on the live install, the
 day-block fit gave 1.39 W/K per m/s and a night/constant-temperature fit of the
 *same* house over 584 overcast night hours gave 0.71 — a factor of two apart at
-t 1.34 and 1.17 respectively. The fleet identifies it: four winter pairs pool
-to 2.06 ± 0.56 %/ms at t 3.68 with no detectable heterogeneity (Q 2.17 on 3 df),
+t 1.34 and 1.17 respectively. The fleet identifies it: seven winter pairs pool
+to 2.81 ± 0.72 %/ms at t 3.93 with no detectable heterogeneity (Q 5.35 on 6 df),
 so a local pair refines the prior instead of replacing it. The winter pair is
 used as evidence whenever it carries numbers and is not unstable — its own
 `wind_winter_valid` says whether it may act *alone*, and the weight is what
 decides how much of it acts. An unstable pair (`wind_winter_unstable`) is
-excluded outright: shrinkage weights evidence, it does not rehabilitate a
-pair its own halves disown.
+excluded from the shrinkage outright: shrinkage weights evidence, it does not
+rehabilitate a pair its own halves disown.
+
+**With no usable local pair the prior applies alone.** On the pool every fitted
+winter pair is refused for instability and no coupled fit is ever valid, so
+requiring a local pair left the term dead on every installation (2 of 210 rows
+ever carried a non-zero `wind_c`, both before the instability refusal was
+repaired). The fleet figure is identified where no house can be, the term
+stays off by default, and the user's switch is the consent — so switched on,
+a house with no pair of its own gets the prior, and an unstable pair falls
+back to it like no pair at all. The invitation above is deliberately *not*
+repointed at this: it asks only when the house has evidence of its own.
 It is one-sided and bounded, folded into the shared adjustment, and still subject
-to the indoor cap and the total clamp. A payload without wind, no pair at all,
-or an indoor target at or below the outdoor temperature yields 0. The config-entry diagnostics report `forecast_wind_ms` (the
+to the indoor cap and the total clamp. A payload without wind, or an indoor
+target at or below the outdoor temperature, yields 0. The config-entry diagnostics report `forecast_wind_ms` (the
 10 m grid value for the current hour, i.e. the site proxy any wind figure
 rests on), `forecast_wind_available`, the applied `wind_c`, and the whole wind
 column under `model_daily`; the adjustment sensor carries `wind_c` next to the
 other terms.
 
 Note what the input is: 10 m wind on a weather-grid cell, not the wind at the
-house. Shelter is a site property no payload carries, so the coefficient is
-per-installation and biased low where the grid over-reports — "no identifiable
-term" is a normal, correct outcome for a sheltered location.
+house. Shelter is a site property no payload carries: a local fit measures it
+(biased low where the grid over-reports), the fleet prior does not — so a
+sheltered house switched on gets the fleet coefficient against grid wind that
+overstates its site wind, bounded by the same 2 K cap. The invitation does
+not ask such a house (no local evidence of its own), so "no term" remains
+the normal outcome there unless the user switches it on deliberately.
 
 An attempt that cannot fetch its inputs retries within the hour
 (`CALIBRATION_RETRY_HOURS`) instead of waiting the full day, so one network

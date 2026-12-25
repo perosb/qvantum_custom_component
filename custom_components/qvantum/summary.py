@@ -461,6 +461,13 @@ _ENTITY_PREFIXES = (
 #: one-hour lead (so the reduction starts before the learned gain hour). The
 #: list therefore has 24 entries and each value is the anomaly of that hour;
 #: rows at schema 32 carry 8 block means under the same key.
+#: v33 also changes what a non-zero `curve.wind_c` may be read as: switched on,
+#: it now rests on the fleet prior alone when the house holds no usable local
+#: pair (before, it implied a pair supplied the coefficient through the
+#: shrinkage). The field still carries the applied term's contribution; which
+#: fit supplied it is read from the `daily_wind_*` pair columns, not the
+#: `*_valid` flags, which are false for a stable pair refused on significance
+#: exactly as they are for prior-alone.
 SUMMARY_SCHEMA_VERSION = 33
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -1258,6 +1265,12 @@ def curve_summary(coordinator: Any) -> dict[str, Any] | None:
             getattr(daily, "cop_lambda_t_stat", None)
         ),
         "daily_solar_cop_days": _number(getattr(daily, "cop_days", None)),
+        # The applied wind term, not the local fit's verdict: with no usable
+        # local pair it rests on the fleet prior alone (switched on by the
+        # user), so a non-zero ``wind_c`` no longer implies a pair was held.
+        # Whether a pair supplied it is read from the pair columns, not the
+        # ``*_valid`` flags: a stable winter pair refused for significance is
+        # evidence with ``daily_wind_winter_valid`` false.
         "wind_c": _number(getattr(snapshot, "wind_c", None)),
         # The only term that reads the outcome, and the only one whose *size
         # over days* is a verdict: it carries whatever offset the proportional
