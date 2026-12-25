@@ -118,6 +118,8 @@ from .open_meteo import (
 )
 from .repairs import CURVE_READY_PREFIX, CURVE_WIND_PREFIX
 from .solar_gain import (
+    DAILY_MIN_COLD_WIND_DAYS,
+    DAILY_MIN_COLD_WIND_HOURS,
     MIN_SAMPLE_Q_W,
     SolarDailyModel,
     SolarModel,
@@ -1875,21 +1877,37 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         """Ask once to switch on the wind term when it becomes identifiable.
 
         The term is a heuristic, off by default, and the switch stays the
-        user's. What the integration knows is when this house's history holds
-        a usable wind coefficient of its own (a coupled fit or a stable winter
-        pair — the local evidence ``wind_evidence`` names) while the curve
-        is active and writing: the state in which turning it on actually
-        changes what is written. The applied relative coefficient cannot
-        answer this any more: with the fleet prior applying alone when no
-        local pair is usable it is always set, and the invitation would go
-        to the whole fleet and a decline would never lapse. A day of
-        agreement is the same hysteresis the activation invitation uses, and
-        a decline is forgotten only when the evidence lapses — switching the
-        curve off or losing write access is not the evidence changing.
+        user's. What the integration knows is when this house has wind
+        evidence worth asking about while the curve is active and writing:
+        either a usable coefficient of its own (a coupled fit or a stable
+        winter pair — the local evidence ``wind_evidence`` names) or the
+        measured volume behind those fits — at least
+        ``DAILY_MIN_COLD_WIND_HOURS`` cold-and-windy hours over at least
+        ``DAILY_MIN_COLD_WIND_DAYS`` days. The volume leg matters since the
+        fleet prior applies alone when no local pair is usable: a house can
+        hold a full season of cold, windy weather and still never produce a
+        stable pair, and without the volume leg it would never be asked.
+        The volume gates are the fleet-wide bound (a mild or sheltered week
+        does not ask); the prior alone is still not evidence — the measured
+        weather is. A day of agreement is the same hysteresis the
+        activation invitation uses, and a decline is forgotten only when
+        the evidence lapses — neither leg holding, e.g. the 60-day window
+        rolling into spring — switching the curve off or losing write
+        access is not the evidence changing, and one leg lapsing while the
+        other holds does not reset the streak either.
         """
         from homeassistant.helpers import issue_registry as ir
 
-        identifiable = getattr(snapshot, "wind_evidence", None) is not None
+        pair = getattr(snapshot, "wind_evidence", None) is not None
+        daily = getattr(snapshot, "daily_model", None)
+        volume = (
+            daily is not None
+            and (getattr(daily, "wind_cold_hours", None) or 0)
+            >= DAILY_MIN_COLD_WIND_HOURS
+            and (getattr(daily, "wind_evidence_days", None) or 0)
+            >= DAILY_MIN_COLD_WIND_DAYS
+        )
+        identifiable = pair or volume
         if not identifiable:
             # The evidence itself lapsed: a later renewal is a new question.
             self._wind_issue_declined = False

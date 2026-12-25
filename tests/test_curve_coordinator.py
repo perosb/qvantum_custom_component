@@ -6713,19 +6713,19 @@ async def test_wind_issue_waits_a_day_and_respects_a_decline() -> None:
         create_issue.assert_not_called()
 
 
-async def test_wind_issue_is_not_raised_on_the_fleet_prior_alone() -> None:
-    """The prior applies alone, but it is not this house's evidence.
+async def test_wind_issue_raised_on_volume_without_a_local_pair() -> None:
+    """Measured wind volume is evidence even when no local pair is usable.
 
-    With no usable local pair the applied coefficient is the fleet prior, so
-    ``wind_relative_per_ms`` is set — reading it as identifiable would invite
-    the whole fleet and a decline would never lapse. The question is asked
-    only when the house's own history holds a pair (``wind_evidence``).
+    The applied coefficient rests on the fleet prior alone here
+    (``wind_evidence=None``), but the house has recorded 331 cold, windy
+    hours over 25 days — past both fit gates. That volume, not the prior,
+    is what the invitation rests on; without it this house would never be
+    asked, however long it waits for a stable pair.
     """
     coordinator, _client = make_writable_coordinator(
         settings={"curve_type_heating": 1}, live_curve_type=1
     )
     coordinator._mode = "active"
-    # The prior-alone snapshot: an applied coefficient with no local evidence.
     snapshot = _wind_snapshot(wind_evidence=None)
     start = 1_000_000.0
 
@@ -6733,8 +6733,46 @@ async def test_wind_issue_is_not_raised_on_the_fleet_prior_alone() -> None:
         cc.ir, "async_delete_issue"
     ):
         coordinator._async_sync_wind_issue(snapshot, start)
-        coordinator._async_sync_wind_issue(snapshot, start + 25 * 3600)
+        coordinator._async_sync_wind_issue(snapshot, start + 12 * 3600)
         create_issue.assert_not_called()
+        coordinator._async_sync_wind_issue(snapshot, start + 25 * 3600)
+        create_issue.assert_called_once()
+
+
+async def test_wind_issue_not_raised_below_the_volume_gates() -> None:
+    """Either volume leg under its gate — or no daily model — asks nothing.
+
+    Hours are the volume bar and days the degrees-of-freedom bar; the
+    invitation needs both, exactly as the fits do.
+    """
+    coordinator, _client = make_writable_coordinator(
+        settings={"curve_type_heating": 1}, live_curve_type=1
+    )
+    coordinator._mode = "active"
+    start = 1_000_000.0
+    snapshots = [
+        # Hours under the bar, days over.
+        _wind_snapshot(
+            wind_evidence=None,
+            daily_model=SimpleNamespace(wind_cold_hours=140, wind_evidence_days=25),
+        ),
+        # Hours over, days under.
+        _wind_snapshot(
+            wind_evidence=None,
+            daily_model=SimpleNamespace(wind_cold_hours=331, wind_evidence_days=4),
+        ),
+        # No calibration result at all.
+        _wind_snapshot(wind_evidence=None, daily_model=None),
+    ]
+
+    with patch.object(cc.ir, "async_create_issue") as create_issue, patch.object(
+        cc.ir, "async_delete_issue"
+    ):
+        for index, snapshot in enumerate(snapshots):
+            at = start + index * 100 * 3600
+            coordinator._async_sync_wind_issue(snapshot, at)
+            coordinator._async_sync_wind_issue(snapshot, at + 48 * 3600)
+            create_issue.assert_not_called()
 
 
 async def test_wind_issue_needs_an_active_writable_curve_with_wind_off() -> None:
@@ -6802,8 +6840,23 @@ async def test_wind_decline_survives_curve_off_and_resets_on_evidence_lapse() ->
         create_issue.assert_not_called()
         assert coordinator._wind_issue_declined is True
 
+        # The pair lapsing alone is not the evidence lapsing: the measured
+        # volume still holds (331 cold, windy hours over 25 days), so the
+        # decline survives and the streak is not reset.
         coordinator._async_sync_wind_issue(
-            _wind_snapshot(wind_evidence=None), start + 150 * 3600
+            _wind_snapshot(wind_evidence=None), start + 140 * 3600
+        )
+        create_issue.assert_not_called()
+        assert coordinator._wind_issue_declined is True
+
+        # Only when neither leg holds — no pair and the window's volume gone
+        # (e.g. it rolled into spring) — is the decline forgotten.
+        coordinator._async_sync_wind_issue(
+            _wind_snapshot(
+                wind_evidence=None,
+                daily_model=SimpleNamespace(wind_cold_hours=0, wind_evidence_days=0),
+            ),
+            start + 150 * 3600,
         )
         assert coordinator._wind_issue_declined is False
 
@@ -6865,6 +6918,15 @@ async def test_wind_issue_streak_survives_a_restart() -> None:
         assert again._wind_issue_declined is True
         again._async_sync_wind_issue(snapshot, start + 48 * 3600)
         create_issue.assert_not_called()
+
+        # A decline recorded in the pair-only era is not forgotten by the
+        # upgrade when only the volume leg holds afterwards: the evidence
+        # as a whole has not lapsed.
+        again._async_sync_wind_issue(
+            _wind_snapshot(wind_evidence=None), start + 72 * 3600
+        )
+        create_issue.assert_not_called()
+        assert again._wind_issue_declined is True
 
 
 async def test_wind_streak_restore_tolerates_absent_null_and_garbage() -> None:

@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Wind term identified — turn it on?",
+      "title": "Wind evidence — turn on the wind term?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Wind term identified — turn it on?",
-            "description": "The adaptive curve is active, and this house's history now holds a usable wind coefficient: {wind} % of the heat loss per m/s of wind, from {hours} cold, windy hours over {days} days.\n\nThe wind term is off by default because it is a heuristic: it raises the supply while the forecast is windy and never lowers it. Later you can turn it on or off in the integration's settings or with the set_curve_terms service.",
+            "title": "Wind evidence — turn on the wind term?",
+            "description": "The adaptive curve is active, and this house has recorded {hours} cold, windy hours over {days} days. Turning the wind term on applies {wind} % of the heat loss per m/s of forecast wind — identified from this house's own history where a local fit is usable, otherwise the fleet average pooled from many houses.\n\nThe wind term is off by default because it is a heuristic: it raises the supply while the forecast is windy and never lowers it. Later you can turn it on or off in the integration's settings or with the set_curve_terms service.",
             "menu_options": {
               "enable": "Turn on the wind term",
               "decline": "Not now"

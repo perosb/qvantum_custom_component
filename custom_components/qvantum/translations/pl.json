@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Człon wiatrowy zidentyfikowany — włączyć go?",
+      "title": "Dowody wiatru — włączyć człon wiatru?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Człon wiatrowy zidentyfikowany — włączyć go?",
-            "description": "Krzywa adaptacyjna jest aktywna, a historia tego domu zawiera teraz użyteczny współczynnik wiatru: {wind} % strat ciepła na m/s wiatru, z {hours} zimnych i wietrznych godzin w ciągu {days} dni.\n\nCzłon wiatrowy jest domyślnie wyłączony, ponieważ jest heurystyką: podnosi zasilanie przy wietrznej prognozie i nigdy go nie obniża. Później możesz go włączyć lub wyłączyć w ustawieniach integracji lub usługą set_curve_terms.",
+            "title": "Dowody wiatru — włączyć człon wiatru?",
+            "description": "Krzywa adaptacyjna jest aktywna, a ten dom zarejestrował {hours} zimnych, wietrznych godzin w ciągu {days} dni. Włączenie członu wiatru stosuje {wind} % strat ciepła na m/s wiatru z prognozy — zidentyfikowane na podstawie własnej historii domu, gdy lokalne dopasowanie jest użyteczne, w przeciwnym razie średnia floty z wielu domów.\n\nCzłon wiatrowy jest domyślnie wyłączony, ponieważ jest heurystyką: podnosi zasilanie przy wietrznej prognozie i nigdy go nie obniża. Później możesz go włączyć lub wyłączyć w ustawieniach integracji lub usługą set_curve_terms.",
             "menu_options": {
               "enable": "Włącz człon wiatrowy",
               "decline": "Nie teraz"
