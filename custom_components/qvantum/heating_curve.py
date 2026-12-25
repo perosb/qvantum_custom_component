@@ -89,16 +89,22 @@ SOLAR_MAX_C = 2.0
 WIND_MAX_C: float = 2.0
 #: Fleet prior for the wind coefficient, as a fraction of the envelope loss per
 #: (m/s) of wind. Identified **at fleet level**, which is the only place it can
-#: be: measured 2026-12-09 by inverse-variance pooling of the four installations
-#: carrying a fitted winter pair (0.64, 2.94, 2.47 and 2.32 %/ms — Q 2.17 on 3
-#: degrees of freedom, so no heterogeneity beyond chance), 2.06 +/- 0.56 %/ms
-#: (t 3.68). A single installation cannot reach that: the day-block fit and a
+#: be: measured 2026-12-25 by inverse-variance pooling of the seven installations
+#: carrying a fitted winter pair (2.81 +/- 0.72 %/ms, t 3.93, Q 5.35 on 6 degrees
+#: of freedom, so no heterogeneity beyond chance). The figure it replaced
+#: (2026-12-09, four pairs, 2.06 +/- 0.56 %/ms) came from the same pooling.
+#: A single installation cannot reach that: the day-block fit and a
 #: night/constant-temperature fit of the *same* house disagree by a factor of two
-#: at t ~1.3 each (0.71 vs 1.39 W/K per m/s), so a local value shrinks toward
-#: this one instead of acting alone. Re-derived by the pool script; the number
+#: at t ~1.3 each (0.71 vs 1.39 W/K per m/s), and on the pool every fitted winter
+#: pair is refused for instability (its own halves disagree) while the pooled
+#: fleet figure is tight — the local halves are ~30 days each, so their
+#: disagreement is sampling noise the fixed band cannot separate from drift.
+#: The prior therefore *activates* the term when the user has switched it on
+#: and no usable local pair exists, and a local pair only refines it (shrunk
+#: toward the prior by ``t²/(t²+4)``). Re-derived by the pool script; the number
 #: here is the published figure, and a test pins it.
 #:
-#: **Composition: all four pairs are QE** (18b1a1 carries `QE-4`; the other three
+#: **Composition: all seven pairs are QE** (18b1a1 carries `QE-4`; the others
 #: are inferred from the answered metrics on a full Modbus payload). The relative
 #: form normalises house *size*, not envelope *composition*: an exhaust-air QE's
 #: loss includes the ventilation stream, whose wind coupling need not match a
@@ -106,7 +112,7 @@ WIND_MAX_C: float = 2.0
 #: cannot supply one), so the value is **not claimed family-independent** — it is
 #: a QE figure, and the term stays off by default. A per-family prior is the next
 #: step once another family publishes winter pairs.
-WIND_RELATIVE_PRIOR_PER_MS = 0.0206
+WIND_RELATIVE_PRIOR_PER_MS = 0.0281
 #: Hours averaged for the wind term. A gust in one forecast hour is noise; the
 #: envelope response integrates over hours, which is what the calm average of
 #: the next hours approximates.
@@ -275,7 +281,10 @@ class CurveResult:
     #: which fit supplied it (``coupled`` / ``winter``). Reported because the
     #: term now acts on a pair whose own gate refused it: without these two the
     #: only way to tell "why is wind_c non-zero while wind_valid is false" is to
-    #: re-derive the blend by hand.
+    #: re-derive the blend by hand. With no usable local pair both still
+    #: describe the *applied* coefficient — the fleet prior alone — and
+    #: ``wind_evidence`` is ``None``, which is how prior-alone is told apart
+    #: from a pair that supplied the number.
     wind_relative_per_ms: float | None = None
     wind_evidence: str | None = None
     #: The band the shared adjustment was tested against, ``None`` on the side
@@ -769,13 +778,17 @@ def wind_applied_relative_per_ms(daily: SolarDailyModel | None) -> float | None:
 
     ``t²/(t²+4)`` weights the installation's own pair against
     :data:`WIND_RELATIVE_PRIOR_PER_MS` — the same shrinkage the solar aperture
-    uses. ``None`` when neither pair carries a usable coefficient, so "no
-    evidence" stays distinguishable from "the prior alone" (which never applies:
-    a prior is not evidence that this house has wind).
+    uses. When neither pair carries a usable coefficient the prior applies
+    alone: the fleet identifies the coefficient (t 3.93 over seven houses)
+    where no single house can, and the user's own switch is the consent that
+    was missing — the term stays off by default and ``wind_adjustment_c``
+    still needs a wind reading and a positive ``ΔT``. An *unstable* pair is
+    not evidence and never reaches the shrinkage either, but it no longer
+    vetoes the term: it falls back to the prior alone, like no pair at all.
     """
     evidence = wind_relative_per_ms(daily)
     if evidence is None:
-        return None
+        return WIND_RELATIVE_PRIOR_PER_MS
     relative, t_stat = evidence
     if relative <= 0.0:
         return None
@@ -828,11 +841,13 @@ def wind_adjustment_c(
     ``t²/(t²+4)`` — the same shrinkage the solar aperture uses. A house cannot
     identify this term alone: the day-block fit and a night/constant-temperature
     fit of the same house land a factor of two apart at t ~1.3 each, over months
-    of data. The fleet identifies it (t 3.68), so a local fit refines the prior
-    instead of replacing it — no term beats a guess, and this one is not a guess.
+    of data. The fleet identifies it (t 3.93 over seven houses), so a local fit
+    refines the prior instead of replacing it — no term beats a guess, and this
+    one is not a guess. With no usable local pair the prior applies alone (the
+    caller gates on the user's switch, off by default).
 
-    Returns 0.0 when nothing usable is held: no fit, no positive coefficient, no
-    wind reading, or the house warmer than its target.
+    Returns 0.0 when there is no wind reading, the house is at or below the
+    outdoor temperature, or either is missing — never for want of a local fit.
     """
     coefficient = wind_applied_relative_per_ms(daily)
     if coefficient is None or coefficient <= 0.0:

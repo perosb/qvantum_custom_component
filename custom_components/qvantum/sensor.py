@@ -1300,13 +1300,15 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
             "wind_valid": (
                 None if snapshot.daily_model is None else snapshot.daily_model.wind_valid
             ),
-            # Whether any wind coefficient is usable at all. The applied one may
-            # rest on the winter pair whose own gate refused it, so wind_valid
-            # (the coupled fit) alone cannot answer "is wind identifiable here".
+            # Whether this house's own history holds a usable wind coefficient.
+            # The applied one cannot answer this: it may rest on a winter pair
+            # whose own gate refused it, and since the fleet prior applies alone
+            # when no local pair is usable it is always set — so the invitation
+            # chip reads the local evidence (``wind_evidence``) instead.
             "wind_identifiable": (
                 None
                 if snapshot.daily_model is None
-                else snapshot.wind_relative_per_ms is not None
+                else snapshot.wind_evidence is not None
             ),
             # Enough cold, windy hours is what an identifiable wind term needs;
             # showing the count turns "nothing happens" into "37 of 200 hours".
@@ -1790,10 +1792,13 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
 
     @property
     def native_value(self):
-        """The identified sensitivity, or ``None`` while it is not identifiable.
+        """The applied sensitivity, or ``None`` when it cannot be expressed.
 
         ``unknown`` is the answer, not 0: a coefficient that failed its gates is
-        not "no wind effect", and reporting 0 would read like one.
+        not "no wind effect", and reporting 0 would read like one. With the
+        fleet prior applying alone the state is the prior converted against a
+        positive loss coefficient; it is ``unknown`` only when no fit produced
+        one (or the loss a refused fit published is not positive).
         """
         snapshot = self.coordinator.data
         if snapshot is None:
@@ -1801,7 +1806,8 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
         # The coefficient the term actually applies, not the local fit's face
         # value: since v26 it is the local pair shrunk toward the fleet prior, so
         # a refused pair can still act and a valid one is no longer the whole
-        # answer. ``unknown`` stays reserved for "no pair at all".
+        # answer. With no usable local pair it is the fleet prior alone, and
+        # ``unknown`` is reserved for having no loss to convert it against.
         applied = snapshot.wind_relative_per_ms
         if applied is None:
             return None
@@ -1810,12 +1816,21 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
             return None
         # Back to this entity's unit (W/K per m/s) with the loss the pair was
         # fitted against, so the state stays comparable with the old reading.
-        loss = (
-            daily.a_w_per_k
+        # A refused fit still publishes its loss, including a non-positive one
+        # (``a <= 0``), so the conversion takes the first *positive* loss —
+        # the supplying pair's when there is one, else either fit's. With the
+        # prior alone there is no supplying pair, and a negative loss would
+        # otherwise report a negative sensitivity for a positive coefficient.
+        losses = (
+            (daily.a_w_per_k, daily.a_w_per_k_winter)
             if snapshot.wind_evidence == "coupled"
-            else daily.a_w_per_k_winter
+            else (daily.a_w_per_k_winter, daily.a_w_per_k)
         )
-        if not loss:
+        loss = next(
+            (value for value in losses if isinstance(value, (int, float)) and value > 0.0),
+            None,
+        )
+        if loss is None:
             return None
         return round(applied * loss, 2)
 

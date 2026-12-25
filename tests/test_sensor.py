@@ -908,6 +908,26 @@ class TestQvantumCurveSensors:
         assert attributes["wind_valid"] is False
         assert attributes["wind_identifiable"] is True
 
+    def test_adjustment_sensor_wind_identifiable_is_false_on_the_prior_alone(
+        self, mock_device
+    ):
+        """The card chip reads local evidence, not the always-set applied pair.
+
+        With the fleet prior applying alone, ``wind_relative_per_ms`` is set
+        while ``wind_evidence`` is ``None`` — reading the applied coefficient
+        as identifiable would show the invitation chip fleet-wide.
+        """
+        daily = make_daily_model_stub(wind_valid=False)
+        coordinator = _curve_coordinator(
+            _curve_snapshot(wind_relative_per_ms=0.0281, wind_evidence=None),
+            daily=daily,
+        )
+        entity = QvantumCurveAdjustmentSensor(
+            coordinator, "adaptive_curve_adjustment", mock_device
+        )
+
+        assert entity.extra_state_attributes["wind_identifiable"] is False
+
     def test_wind_model_sensor_reports_unknown_while_unidentifiable(self, mock_device):
         """"Unknown" is the answer, not 0 W/K per m/s: the gate refused."""
         daily = make_daily_model_stub(
@@ -925,6 +945,40 @@ class TestQvantumCurveSensors:
         assert attributes["required_cold_hours"] == 200
         assert attributes["term_enabled"] is False
         assert "37 < 200" in attributes["notes"]
+
+    def test_wind_model_sensor_prior_alone_never_reports_a_negative_sensitivity(
+        self, mock_device
+    ):
+        """Prior-alone converts against a *positive* loss or not at all.
+
+        A refused winter fit still publishes its loss, including ``a <= 0``;
+        converting the (positive) fleet prior against it reported a negative
+        sensitivity. With no supplying pair the conversion falls back to the
+        other fit's loss when that one is positive.
+        """
+        both_refused = make_daily_model_stub(
+            wind_valid=False, a_w_per_k=-40.0, a_w_per_k_winter=-55.0
+        )
+        coordinator = _curve_coordinator(
+            _curve_snapshot(wind_relative_per_ms=0.0281, wind_evidence=None),
+            daily=both_refused,
+        )
+        entity = QvantumCurveWindModelSensor(
+            coordinator, "adaptive_curve_wind_model", mock_device
+        )
+        assert entity.native_value is None
+
+        winter_refused = make_daily_model_stub(
+            wind_valid=False, a_w_per_k_winter=-55.0
+        )
+        coordinator = _curve_coordinator(
+            _curve_snapshot(wind_relative_per_ms=0.0281, wind_evidence=None),
+            daily=winter_refused,
+        )
+        entity = QvantumCurveWindModelSensor(
+            coordinator, "adaptive_curve_wind_model", mock_device
+        )
+        assert entity.native_value == pytest.approx(0.0281 * 152.0, abs=0.01)
 
     def test_wind_model_sensor_reports_the_identified_sensitivity(self, mock_device):
         daily = make_daily_model_stub(
@@ -986,7 +1040,7 @@ class TestQvantumCurveSensors:
         assert attributes["valid"] is False
         assert attributes["evidence"] == "winter"
         assert attributes["relative_percent_per_ms"] == pytest.approx(1.04, abs=0.01)
-        assert attributes["prior_percent_per_ms"] == pytest.approx(2.06, abs=0.01)
+        assert attributes["prior_percent_per_ms"] == pytest.approx(2.81, abs=0.01)
         # The strength figures are the evidence pair's, not the coupled column's:
         # reading the coupled fields left these null on exactly the rows a winter
         # pair was acting on (measured live 2026-12-09).

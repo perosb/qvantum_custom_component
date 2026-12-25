@@ -847,23 +847,36 @@ The rules that must not drift:
 - Optional terms are **off by default** (COP feedback, pre-charge, wind); solar,
   the room-error integral and the load term are on because their inputs are
   measured. The rule is *identified/measured terms on, heuristic ones off*: a
-  switch can only silence a valid model, never force an invalid one to act.
+  switch can only silence a valid model, never force an invalid one to act —
+  wind is the one exception, and only in this direction: switched on, it
+  applies the fleet prior the pool identified when the house has no usable
+  pair of its own (the switch is the user's consent, the term stays off by
+  default). No local pair, valid or not, ever acts at face value.
 - The wind coefficient is a **shrinkage toward a fleet prior**, not a local
   measurement: the day-block fit and a night/constant-temperature fit of the same
   house land a factor of two apart (0.71 vs 1.39 W/K per m/s) at t ~1.3 each, so
   `wind_adjustment_c` blends the local relative pair (w/a) with
   `WIND_RELATIVE_PRIOR_PER_MS` by `t²/(t²+4)` — the fleet identifies it
-  (2.06 ± 0.56 %/ms, t 3.68), a house cannot. The winter pair is evidence even
-  when its own gate refused it for significance (that gate says "may act
-  alone") — but a pair refused for **instability** (`wind_winter_unstable`:
-  halves/jackknife disagreement, or a half too short to check) is not
-  evidence at any weight and never reaches the shrinkage. Stability is
+  (the pooled figure and its numbers live in `docs/heating-curve.md`), a house
+  cannot. With no usable local pair the prior **applies alone** once the user
+  has switched the term on: on the pool every fitted winter pair is refused
+  for instability, so requiring a local pair left the term dead everywhere
+  (the pool evidence is in `docs/heating-curve.md`). The switch is the consent; the
+  prior is never evidence *for* the invitation, which still asks only when
+  the house has a pair of its own (`wind_evidence` set — the applied
+  coefficient is always set now and cannot gate it). The winter pair is
+  evidence even when its own gate refused it for significance (that gate
+  says "may act alone") — but a pair refused for **instability**
+  (`wind_winter_unstable`: halves/jackknife disagreement, or a half too short
+  to check) is not evidence at any weight, never reaches the shrinkage, and
+  falls back to the prior alone like no pair at all. Stability is
   classified regardless of which gate refuses the pair first: in
   `_fit_winter_wind` the halves/jackknife checks run before the t gate,
   because a drifting coefficient inflates the pooled standard error and
   would otherwise be classified as mere low significance.
 - The wind coefficient is identified **twice**, and from v26 both of them feed
-  `wind_c` — only through the shrinkage above, never at face value: the coupled
+  `wind_c` — through the shrinkage above, or the fleet prior alone when neither
+  is usable, never at face value: the coupled
   four-column fit (`wind_valid`) and a **winter** fit without the GHI column
   (`wind_winter_*`), because wind evidence needs cold weather while the aperture
   needs day-to-day GHI variation, and those requirements are near-disjoint at
@@ -873,7 +886,8 @@ The rules that must not drift:
   numbers. The COP column (`a_w_per_k_cop` / `b_m2_cop`) remains **reported,
   never applied**. A review asks which of the two a changed line feeds: no
   diagnostic pair may reach `b_m2`, `solar_c` or a written table without a
-  pool-validated reason, and `wind_c` only with one.
+  pool-validated reason, and `wind_c` only through the shrinkage above or
+  the fleet prior alone — never a diagnostic pair at face value.
 - The **room-error integral** is the only term that reads the outcome, and its
   invariants are load-bearing: one-sided **output** (never raises — a cold house
   is the cap's floor and the trims' job) with a **magnitude that unwinds** when
@@ -948,7 +962,10 @@ The rules that must not drift:
   aperture. Wind is off by default and is a **site proxy**: what the term acts on
   is the fleet prior blended with the local pair, so a sheltered site's weak
   coefficient shrinks toward the average instead of being read as "no term" —
-  only a non-positive or absent pair means no term at all.
+  and with no usable local pair at all the prior applies alone once the user
+  has switched the term on (a non-positive or absent pair no longer means
+  no term; it means the fleet figure, because no house can identify this
+  coefficient alone — see the wind bullet above).
 - The load term is fed by a **poll-resolution rolling mean** of `heatingpower`
   with a 30-minute coverage gate — never by one sample per curve cycle, which
   aliases the compressor's cycling. Below the gate nothing is published. It runs
@@ -1082,10 +1099,11 @@ The rules that must not drift:
   (`curve.writable`), because without it the switch is unavailable. The text says whose feature it is: the
   integration's, not Qvantum's. The optional wind term gets its own invitation
   (`curve_wind`, persisted `wind_issue_declined` / `wind_since_ts`): asked only
-  while the curve is active and writing and a usable coefficient exists
-  (`wind_identifiable`), after a day, with a decline remembered until the
-  evidence lapses — it never switches the term on itself, and the default
-  stays off.
+  while the curve is active and writing and the house has a usable coefficient
+  of its own (`wind_identifiable`, i.e. `wind_evidence` set — not the applied
+  coefficient, which the fleet prior now always supplies), after a day, with
+  a decline remembered until the evidence lapses — it never switches the term
+  on itself, and the default stays off.
 - When the pump stops following our table (the app or a cloud profile moved the
   curve type) the coordinator drops to shadow, clears the trims and opens
   `curve_left_user_defined` — and deliberately does **not** write Auto back: that
