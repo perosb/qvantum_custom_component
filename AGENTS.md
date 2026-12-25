@@ -258,7 +258,16 @@ credential helper **per repo**:
 git config --local user.name "Per Osbäck"
 git config --local user.email "982752+perosb@users.noreply.github.com"
 git config --local credential.helper '!gh auth git-credential'   # or push fails on username
+git config --local core.hooksPath .githooks                      # refuses commits on main
 ```
+
+`.githooks/pre-commit` (committed, so every clone can point `core.hooksPath` at it)
+refuses a commit on `main`/`master` — a change made on `main` cannot become a PR
+without rewriting `main`, which is the failure the hook exists to catch at commit
+time instead of at PR time. It is a local backstop, not a gate: CI runs on whatever
+was pushed, so the branch-first rule still applies to the first edit, and the hook
+only proves the *commit* landed on a branch. A deliberate commit on `main` (mirroring
+a release-automation commit locally) bypasses it with `QV_ALLOW_MAIN_COMMIT=1`.
 
 **Worktrees live in `${TMPDIR:-/tmp}`.** Never create `<repo>-pr-<n>` next to the
 checkout, and never switch the primary checkout to inspect a PR (another session

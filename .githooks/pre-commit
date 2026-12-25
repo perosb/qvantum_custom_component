@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Refuse a commit on main/master: the work belongs on a feature branch, and a
+# change made on main cannot become a PR without rewriting main (Learnings).
+# Enable per clone: git config core.hooksPath .githooks
+# Deliberate exception (e.g. a local mirror of a release-automation commit):
+#   QV_ALLOW_MAIN_COMMIT=1 git commit ...
+set -u
+
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo DETACHED)
+
+if [ "$branch" = main ] || [ "$branch" = master ]; then
+  if [ "${QV_ALLOW_MAIN_COMMIT:-}" = "1" ]; then
+    exit 0
+  fi
+  echo "pre-commit: refusing to commit on '$branch' — create a feature branch first:" >&2
+  echo "  git switch -c <type>/<slug> origin/main" >&2
+  echo "(deliberate exception: QV_ALLOW_MAIN_COMMIT=1 git commit ...)" >&2
+  exit 1
+fi
+
+exit 0
