@@ -859,15 +859,20 @@ The rules that must not drift:
   `WIND_RELATIVE_PRIOR_PER_MS` by `t²/(t²+4)` — the fleet identifies it
   (the pooled figure and its numbers live in `docs/heating-curve.md`), a house
   cannot. With no usable local pair the prior **applies alone** once the user
-  has switched the term on: on the pool every fitted winter pair is refused
-  for instability, so requiring a local pair left the term dead everywhere
-  (the pool evidence is in `docs/heating-curve.md`). The switch is the consent; the
+  has switched the term on: the old ±50% band refused every fitted winter
+  pair in the pool (halves disagreeing inside their own noise), so requiring
+  a local pair left the term dead everywhere (the pool evidence is in
+  `docs/heating-curve.md`). The switch is the consent; the
   prior is never evidence *for* the invitation, which still asks only when
   the house has a pair of its own (`wind_evidence` set — the applied
   coefficient is always set now and cannot gate it). The winter pair is
   evidence even when its own gate refused it for significance (that gate
   says "may act alone") — but a pair refused for **instability**
-  (`wind_winter_unstable`: halves/jackknife disagreement, or a half too short
+  (`wind_winter_unstable`: halves disagreeing beyond their joint standard
+  error (`|w₁ − w₂| > DAILY_WIND_HALF_Z·√(se₁² + se₂²)`, not a fixed ±50%
+  band — a ~30-day half's disagreement inside its own noise is sampling
+  error, and the band refused every fitted pair in the pool while the
+  fleet pooled them tightly), jackknife disagreement, or a half too short
   to check) is not evidence at any weight, never reaches the shrinkage, and
   falls back to the prior alone like no pair at all. Stability is
   classified regardless of which gate refuses the pair first: in
