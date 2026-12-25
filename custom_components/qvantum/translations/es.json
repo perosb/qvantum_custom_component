@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Término de viento identificado — ¿activarlo?",
+      "title": "Evidencia de viento — ¿activar el término de viento?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Término de viento identificado — ¿activarlo?",
-            "description": "La curva adaptativa está activa y el historial de esta casa ya contiene un coeficiente de viento utilizable: {wind} % de la pérdida de calor por m/s de viento, a partir de {hours} horas frías y ventosas repartidas en {days} días.\n\nEl término de viento está desactivado de forma predeterminada porque es una heurística: aumenta la impulsión cuando el pronóstico trae viento y nunca la reduce. Más tarde puedes activarlo o desactivarlo en los ajustes de la integración o con el servicio set_curve_terms.",
+            "title": "Evidencia de viento — ¿activar el término de viento?",
+            "description": "La curva adaptativa está activa y esta casa ha registrado {hours} horas frías y ventosas en {days} días. Al activar el término de viento se aplica el {wind} % de la pérdida de calor por m/s de viento previsto, identificado a partir del historial propio de la casa cuando un ajuste local es utilizable, o el promedio de la flota procedente de muchas casas en caso contrario.\n\nEl término de viento está desactivado de forma predeterminada porque es una heurística: aumenta la impulsión cuando el pronóstico trae viento y nunca la reduce. Más tarde puedes activarlo o desactivarlo en los ajustes de la integración o con el servicio set_curve_terms.",
             "menu_options": {
               "enable": "Activar el término de viento",
               "decline": "Ahora no"

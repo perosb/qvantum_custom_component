@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Széltag azonosítva — bekapcsolod?",
+      "title": "Szélbizonyíték — bekapcsolja a széltagot?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Széltag azonosítva — bekapcsolod?",
-            "description": "Az adaptív görbe aktív, és a ház előzményei most már használható szélegyütthatót tartalmaznak: a hőveszteség {wind} %-a m/s szélre, {hours} hideg, szeles órából {days} nap alatt.\n\nA széltag alapértelmezés szerint ki van kapcsolva, mert heurisztika: növeli az előremenőt, ha az előrejelzés szeles, és soha nem csökkenti. Később be- vagy kikapcsolhatod az integráció beállításaiban vagy a set_curve_terms szolgáltatással.",
+            "title": "Szélbizonyíték — bekapcsolja a széltagot?",
+            "description": "Az adaptív görbe aktív, és ez a ház {days} nap alatt {hours} hideg, szeles órát rögzített. A széltag bekapcsolása a hőveszteség {wind} %-át alkalmazza az előrejelzett szél m/s értékére — a ház saját történetéből azonosítva, ahol helyi illesztés használható, különben számos ház flottaátlaga.\n\nA széltag alapértelmezés szerint ki van kapcsolva, mert heurisztika: növeli az előremenőt, ha az előrejelzés szeles, és soha nem csökkenti. Később be- vagy kikapcsolhatod az integráció beállításaiban vagy a set_curve_terms szolgáltatással.",
             "menu_options": {
               "enable": "Széltag bekapcsolása",
               "decline": "Most nem"

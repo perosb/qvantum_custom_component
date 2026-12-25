@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Vindterm identifierad — slå på den?",
+      "title": "Kallt, blåsigt väder registrerat — slå på vindtermen?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Vindterm identifierad — slå på den?",
-            "description": "Den adaptiva kurvan är aktiv och husets historik bär nu en användbar vindkoefficient: {wind} % av värmeförlusten per m/s vind, från {hours} kalla, blåsiga timmar över {days} dygn.\n\nVindtermen är av som standard eftersom den är en heuristik: den höjer framledningen när prognosen är blåsig och sänker den aldrig. Senare kan du slå på eller av den i integrationens inställningar eller med tjänsten set_curve_terms.",
+            "title": "Kallt, blåsigt väder registrerat — slå på vindtermen?",
+            "description": "Den adaptiva kurvan är aktiv och huset har registrerat {hours} kalla, blåsiga timmar över {days} dygn. Om du slår på vindtermen tillämpas {wind} % av värmeförlusten per m/s prognosvind — identifierat ur husets egen historik där en lokal anpassning är användbar, annars flottans genomsnitt från många hus.\n\nVindtermen är av som standard eftersom den är en heuristik: den höjer framledningen när prognosen är blåsig och sänker den aldrig. Senare kan du slå på eller av den i integrationens inställningar eller med tjänsten set_curve_terms.",
             "menu_options": {
               "enable": "Slå på vindtermen",
               "decline": "Inte nu"

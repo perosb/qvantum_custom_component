@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Windterm geïdentificeerd — inschakelen?",
+      "title": "Windbewijs — windterm inschakelen?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Windterm geïdentificeerd — inschakelen?",
-            "description": "De adaptieve curve is actief en de geschiedenis van dit huis bevat nu een bruikbare windcoëfficiënt: {wind} % van het warmteverlies per m/s wind, uit {hours} koude, winderige uren over {days} dagen.\n\nDe windterm staat standaard uit omdat hij een heuristiek is: hij verhoogt de aanvoer bij winderige verwachting en verlaagt die nooit. Later kun je hem in- of uitschakelen in de instellingen van de integratie of met de service set_curve_terms.",
+            "title": "Windbewijs — windterm inschakelen?",
+            "description": "De adaptieve curve is actief en dit huis heeft {hours} koude, winderige uren over {days} dagen geregistreerd. De windterm inschakelen past {wind} % van het warmteverlies per m/s voorspelde wind toe — geïdentificeerd uit de eigen geschiedenis van het huis waar een lokale passing bruikbaar is, anders het vlootgemiddelde van vele huizen.\n\nDe windterm staat standaard uit omdat hij een heuristiek is: hij verhoogt de aanvoer bij winderige verwachting en verlaagt die nooit. Later kun je hem in- of uitschakelen in de instellingen van de integratie of met de service set_curve_terms.",
             "menu_options": {
               "enable": "Windterm inschakelen",
               "decline": "Niet nu"

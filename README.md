@@ -65,7 +65,7 @@ Restarting Home Assistant does **not** hand back: the pump keeps running the las
 type: custom:qvantum-curve-card
 ```
 
-Optional curve terms are configured in the integration settings or via `qvantum.set_curve_terms`: solar, room-error integral and load are on by default; wind, COP feedback, cold-snap pre-charge and the learned internal-gain pattern are off by default. When a usable wind coefficient is identified, a repair issue offers to enable wind; it is never enabled automatically. `qvantum.recalibrate` re-runs the day-block calibration and internal-gain profile without writing to the pump.
+Optional curve terms are configured in the integration settings or via `qvantum.set_curve_terms`: solar, room-error integral and load are on by default; wind, COP feedback, cold-snap pre-charge and the learned internal-gain pattern are off by default. When the house has wind evidence — a usable coefficient of its own, or a season of cold, windy hours past the fits' gates — a repair issue offers to enable wind; it is never enabled automatically. `qvantum.recalibrate` re-runs the day-block calibration and internal-gain profile without writing to the pump.
 
 ### External room temperature feed
 

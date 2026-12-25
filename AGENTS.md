@@ -863,9 +863,12 @@ The rules that must not drift:
   pair in the pool (halves disagreeing inside their own noise), so requiring
   a local pair left the term dead everywhere (the pool evidence is in
   `docs/heating-curve.md`). The switch is the consent; the
-  prior is never evidence *for* the invitation, which still asks only when
-  the house has a pair of its own (`wind_evidence` set — the applied
-  coefficient is always set now and cannot gate it). The winter pair is
+  prior is never evidence *for* the invitation — the measured volume is:
+  the invitation asks when the house has a pair of its own (`wind_evidence`
+  set) **or** its recorded cold+windy volume passes the fits' own gates
+  (200 h / 10 days), because a house can hold a season of such weather and
+  still never produce a stable pair (the applied coefficient is always set
+  now and cannot gate it). The winter pair is
   evidence even when its own gate refused it for significance (that gate
   says "may act alone") — but a pair refused for **instability**
   (`wind_winter_unstable`: halves disagreeing beyond their joint standard
@@ -1104,11 +1107,12 @@ The rules that must not drift:
   (`curve.writable`), because without it the switch is unavailable. The text says whose feature it is: the
   integration's, not Qvantum's. The optional wind term gets its own invitation
   (`curve_wind`, persisted `wind_issue_declined` / `wind_since_ts`): asked only
-  while the curve is active and writing and the house has a usable coefficient
-  of its own (`wind_identifiable`, i.e. `wind_evidence` set — not the applied
-  coefficient, which the fleet prior now always supplies), after a day, with
-  a decline remembered until the evidence lapses — it never switches the term
-  on itself, and the default stays off.
+  while the curve is active and writing and the house has wind evidence — a
+  usable coefficient of its own (`wind_evidence` set) **or** a measured
+  cold+windy volume at the fits' gates (200 h / 10 days; the applied
+  coefficient cannot gate it, the fleet prior always supplies one),
+  after a day, with a decline remembered until the evidence lapses —
+  it never switches the term on itself, and the default stays off.
 - When the pump stops following our table (the app or a cloud profile moved the
   curve type) the coordinator drops to shadow, clears the trims and opens
   `curve_left_user_defined` — and deliberately does **not** write Auto back: that

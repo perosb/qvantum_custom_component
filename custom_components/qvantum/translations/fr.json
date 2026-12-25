@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Terme vent identifié — l'activer ?",
+      "title": "Preuves de vent — activer le terme vent ?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Terme vent identifié — l'activer ?",
-            "description": "La courbe adaptative est active et l'historique de cette maison contient désormais un coefficient de vent exploitable : {wind} % des pertes de chaleur par m/s de vent, à partir de {hours} heures froides et ventées sur {days} jours.\n\nLe terme vent est désactivé par défaut car c'est une heuristique : il augmente le départ lorsque la prévision annonce du vent et ne le diminue jamais. Vous pourrez l'activer ou le désactiver plus tard dans les réglages de l'intégration ou avec le service set_curve_terms.",
+            "title": "Preuves de vent — activer le terme vent ?",
+            "description": "La courbe adaptative est active et cette maison a enregistré {hours} heures froides et ventées sur {days} jours. L'activation du terme vent applique {wind} % des pertes de chaleur par m/s de vent prévu — identifié à partir de l'historique propre de la maison lorsqu'un ajustement local est exploitable, sinon la moyenne de la flotte issue de nombreuses maisons.\n\nLe terme vent est désactivé par défaut car c'est une heuristique : il augmente le départ lorsque la prévision annonce du vent et ne le diminue jamais. Vous pourrez l'activer ou le désactiver plus tard dans les réglages de l'intégration ou avec le service set_curve_terms.",
             "menu_options": {
               "enable": "Activer le terme vent",
               "decline": "Pas maintenant"

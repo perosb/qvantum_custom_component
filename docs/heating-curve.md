@@ -1009,17 +1009,25 @@ the feature is the integration's own and the explanation has to be ours. The
 on/off instructions are in the issue text itself.
 
 **The wind term gets a smaller version of the same invitation.** While the
-curve is active and writing, a usable wind coefficient of this house's own —
-a coupled fit or a stable winter pair blended with the fleet prior, the same
-`wind_identifiable` state the card reads (`wind_evidence` set) — opens a fixable repair
-issue asking whether to switch the optional wind term on, after it has held
-for a day (`WIND_ISSUE_MIN_HOURS`). The flow carries the numbers behind it
+curve is active and writing, wind evidence opens a fixable repair issue
+asking whether to switch the optional wind term on, after it has held for a
+day (`WIND_ISSUE_MIN_HOURS`). Evidence is either leg: a usable wind
+coefficient of this house's own — a coupled fit or a stable winter pair
+blended with the fleet prior, the same `wind_identifiable` state the card
+reads (`wind_evidence` set) — or the measured volume behind those fits,
+at least `DAILY_MIN_COLD_WIND_HOURS` cold, windy hours over at least
+`DAILY_MIN_COLD_WIND_DAYS` days. The volume leg exists because a house can
+record a season of such weather and still never produce a stable pair;
+without it such a house would never be asked, even though the fleet prior
+would apply the moment it said yes. The flow carries the numbers behind it
 (the applied relative coefficient in %/ms and the cold, windy hours and days)
 and offers *turn on* (the same `async_set_terms(wind=True)` the options box and
 the service make) or *not now*. The term stays off by default and the switch
 stays the user's; in shadow nothing is asked, because a term toggled there
 changes no write. A decline is remembered until the wind evidence lapses —
-switching the curve off or losing write access does not re-ask — and both the
+neither leg holding, e.g. the 60-day window rolling into spring — switching
+the curve off or losing write access does not re-ask, and one leg lapsing
+while the other holds does not either — and both the
 streak stamp and the decline persist (`curve.timestamps.wind_since_ts`,
 `curve.wind_issue_declined`, the latter in the diagnostics only: the summary
 export keeps its schema, because the invitation is policy rather than a curve
@@ -1677,9 +1685,10 @@ that exists right now.
 
 The **wind term** is optional and off by default
 (`qvantum.set_curve_terms: wind: true`), like the other optional terms. While
-the curve is active and the house's own usable coefficient exists
-(`wind_evidence` set), the integration asks once through a repair issue
-(above); it never switches the term on itself. When enabled, it adds
+the curve is active and wind evidence exists — the house's own usable
+coefficient (`wind_evidence` set) or a measured cold+windy volume past the
+fits' gates (200 h / 10 days) — the integration asks once through a repair
+issue (above); it never switches the term on itself. When enabled, it adds
 
 ```
 wind_c = −slope · k · v̄ · (indoor_target − outdoor)            0 ≤ wind_c ≤ WIND_MAX_C (2 °C)
@@ -1724,8 +1733,10 @@ houses will still hold no usable pair and the fleet figure needs no local
 proof. The fleet figure is identified where no house can be, the term
 stays off by default, and the user's switch is the consent — so switched on,
 a house with no pair of its own gets the prior, and an unstable pair falls
-back to it like no pair at all. The invitation above is deliberately *not*
-repointed at this: it asks only when the house has evidence of its own.
+back to it like no pair at all. The invitation above is not repointed at
+the prior either: it asks when the house has evidence of its own — a usable
+pair, or a season of cold, windy hours past the fits' own volume gates —
+and the prior is what then applies when no pair is usable.
 It is one-sided and bounded, folded into the shared adjustment, and still subject
 to the indoor cap and the total clamp. A payload without wind, or an indoor
 target at or below the outdoor temperature, yields 0. The config-entry diagnostics report `forecast_wind_ms` (the
@@ -1738,9 +1749,10 @@ Note what the input is: 10 m wind on a weather-grid cell, not the wind at the
 house. Shelter is a site property no payload carries: a local fit measures it
 (biased low where the grid over-reports), the fleet prior does not — so a
 sheltered house switched on gets the fleet coefficient against grid wind that
-overstates its site wind, bounded by the same 2 K cap. The invitation does
-not ask such a house (no local evidence of its own), so "no term" remains
-the normal outcome there unless the user switches it on deliberately.
+overstates its site wind, bounded by the same 2 K cap. The invitation's
+volume leg counts grid weather too, so it may ask such a house on volume
+its site never felt; declining is then the expected answer, and the flow
+shows the fleet figure it would apply.
 
 An attempt that cannot fetch its inputs retries within the hour
 (`CALIBRATION_RETRY_HOURS`) instead of waiting the full day, so one network

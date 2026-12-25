@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Tuulitermi tunnistettu — otetaanko käyttöön?",
+      "title": "Tuulihavaintoja — kytke tuulitermi päälle?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Tuulitermi tunnistettu — otetaanko käyttöön?",
-            "description": "Mukautuva käyrä on aktiivinen, ja tämän talon historia sisältää nyt käyttökelpoisen tuulikertoimen: {wind} % lämpöhäviöstä tuulen m/s kohden, {hours} kylmästä ja tuulisesta tunnista {days} päivän ajalta.\n\nTuulitermi on oletuksena pois päältä, koska se on heuristiikka: se nostaa menolämpöä tuulisella ennusteella eikä koskaan laske sitä. Voit myöhemmin kytkeä sen päälle tai pois integraation asetuksista tai set_curve_terms-palvelulla.",
+            "title": "Tuulihavaintoja — kytke tuulitermi päälle?",
+            "description": "Adaptiivinen käyrä on aktiivinen, ja tämä talo on kirjannut {hours} kylmää, tuulista tuntia {days} vuorokauden aikana. Tuulitermin päälle kytkeminen soveltaa {wind} % lämpöhäviöstä ennustetun tuulen m/s-yksikköä kohden — tunnistettu talon omasta historiasta, kun paikallinen sovitus on käyttökelpoinen, muuten laivaston keskiarvo monista taloista.\n\nTuulitermi on oletuksena pois päältä, koska se on heuristiikka: se nostaa menolämpöä tuulisella ennusteella eikä koskaan laske sitä. Voit myöhemmin kytkeä sen päälle tai pois integraation asetuksista tai set_curve_terms-palvelulla.",
             "menu_options": {
               "enable": "Ota tuulitermi käyttöön",
               "decline": "Ei nyt"

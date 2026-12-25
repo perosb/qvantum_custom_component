@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Vindterm identificeret — slå den til?",
+      "title": "Vindbevis — slå vindtermen til?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Vindterm identificeret — slå den til?",
-            "description": "Den adaptive kurve er aktiv, og husets historik rummer nu en brugbar vindkoefficient: {wind} % af varmetabet pr. m/s vind, fra {hours} kolde, blæsende timer over {days} dage.\n\nVindtermen er slået fra som standard, fordi den er en heuristik: den hæver fremløbet, når prognosen er blæsende, og sænker det aldrig. Senere kan du slå den til eller fra i integrationens indstillinger eller med servicen set_curve_terms.",
+            "title": "Vindbevis — slå vindtermen til?",
+            "description": "Den adaptive kurve er aktiv, og dette hus har registreret {hours} kolde, blæsende timer over {days} dage. Når vindtermen slås til, anvendes {wind} % af varmetabet pr. m/s prognosevind — identificeret ud fra husets egen historik, hvor en lokal tilpasning er brugbar, ellers flådens gennemsnit fra mange huse.\n\nVindtermen er slået fra som standard, fordi den er en heuristik: den hæver fremløbet, når prognosen er blæsende, og sænker det aldrig. Senere kan du slå den til eller fra i integrationens indstillinger eller med servicen set_curve_terms.",
             "menu_options": {
               "enable": "Slå vindtermen til",
               "decline": "Ikke nu"

@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Větrný člen identifikován — zapnout jej?",
+      "title": "Důkazy o větru — zapnout termín větru?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Větrný člen identifikován — zapnout jej?",
-            "description": "Adaptivní křivka je aktivní a historie tohoto domu nyní obsahuje použitelný koeficient větru: {wind} % tepelné ztráty na m/s větru, z {hours} chladných, větrných hodin za {days} dní.\n\nVětrný člen je ve výchozím nastavení vypnutý, protože jde o heuristiku: zvyšuje výstupní teplotu při větrné předpovědi a nikdy ji nesnižuje. Později jej můžete zapnout nebo vypnout v nastavení integrace nebo službou set_curve_terms.",
+            "title": "Důkazy o větru — zapnout termín větru?",
+            "description": "Adaptivní křivka je aktivní a tento dům zaznamenal {hours} studených větrných hodin za {days} dnů. Zapnutí termínu větru použije {wind} % tepelných ztrát na m/s předpovědního větru — identifikovaných z vlastní historie domu, kde je lokální přizpůsobení použitelné, jinak průměr flotily z mnoha domů.\n\nVětrný člen je ve výchozím nastavení vypnutý, protože jde o heuristiku: zvyšuje výstupní teplotu při větrné předpovědi a nikdy ji nesnižuje. Později jej můžete zapnout nebo vypnout v nastavení integrace nebo službou set_curve_terms.",
             "menu_options": {
               "enable": "Zapnout větrný člen",
               "decline": "Teď ne"

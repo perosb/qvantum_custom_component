@@ -1174,12 +1174,12 @@
       }
     },
     "curve_wind": {
-      "title": "Windterm erkannt — einschalten?",
+      "title": "Windnachweis — Windterm einschalten?",
       "fix_flow": {
         "step": {
           "init": {
-            "title": "Windterm erkannt — einschalten?",
-            "description": "Die adaptive Kurve ist aktiv, und die Historie dieses Hauses enthält jetzt einen nutzbaren Windkoeffizienten: {wind} % des Wärmeverlusts pro m/s Wind, aus {hours} kalten, windigen Stunden über {days} Tage.\n\nDer Windterm ist standardmäßig aus, weil er eine Heuristik ist: Er hebt den Vorlauf bei windiger Vorhersage an und senkt ihn nie. Später kannst du ihn in den Einstellungen der Integration oder mit dem Dienst set_curve_terms ein- oder ausschalten.",
+            "title": "Windnachweis — Windterm einschalten?",
+            "description": "Die adaptive Kurve ist aktiv, und dieses Haus hat {hours} kalte, windige Stunden über {days} Tage aufgezeichnet. Der Windterm wendet {wind} % des Wärmeverlusts pro m/s Vorhersagewind an — aus der eigenen Historie des Hauses bestimmt, wo eine lokale Anpassung nutzbar ist, sonst der Flottendurchschnitt aus vielen Häusern.\n\nDer Windterm ist standardmäßig aus, weil er eine Heuristik ist: Er hebt den Vorlauf bei windiger Vorhersage an und senkt ihn nie. Später kannst du ihn in den Einstellungen der Integration oder mit dem Dienst set_curve_terms ein- oder ausschalten.",
             "menu_options": {
               "enable": "Windterm einschalten",
               "decline": "Nicht jetzt"
