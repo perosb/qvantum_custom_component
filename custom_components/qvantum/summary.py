@@ -461,14 +461,15 @@ _ENTITY_PREFIXES = (
 #: one-hour lead (so the reduction starts before the learned gain hour). The
 #: list therefore has 24 entries and each value is the anomaly of that hour;
 #: rows at schema 32 carry 8 block means under the same key.
-#: v33 also changes what a non-zero `curve.wind_c` may be read as: switched on,
-#: it now rests on the fleet prior alone when the house holds no usable local
+#: v34 changes what a non-zero `curve.wind_c` may be read as: switched on, it
+#: now rests on the fleet prior alone when the house holds no usable local
 #: pair (before, it implied a pair supplied the coefficient through the
 #: shrinkage). The field still carries the applied term's contribution; which
 #: fit supplied it is read from the `daily_wind_*` pair columns, not the
 #: `*_valid` flags, which are false for a stable pair refused on significance
-#: exactly as they are for prior-alone.
-SUMMARY_SCHEMA_VERSION = 33
+#: exactly as they are for prior-alone. v33 already shipped in 2026.12.14, so
+#: the meaning change is a bump, not an edit in place.
+SUMMARY_SCHEMA_VERSION = 34
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
