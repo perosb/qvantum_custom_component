@@ -508,6 +508,10 @@ class CurveSnapshot:
     #: non-zero while wind_valid is false".
     wind_relative_per_ms: float | None = None
     wind_evidence: str | None = None
+    #: The identified envelope loss the relative coefficient was divided by;
+    #: ``None`` when efficiency had no loss and the day-block fit's own `a` was
+    #: the denominator.
+    wind_loss_w_per_k: float | None = None
     #: The air-side margin the indoor cap acted on, and whether it exists at
     #: all: without a fresh indoor reading the cap is inert, so a warm house
     #: cannot veto a raise and nothing brakes the curve when the house is warm.
@@ -6034,6 +6038,22 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
             return table[nearest]
         return None
 
+    def _identified_heat_loss_w_per_k(self) -> float | None:
+        """The efficiency fit's envelope loss (W/K), or None when it has none.
+
+        Independent of the day-block balance: the relative wind coefficient
+        divides by this rather than the day-block fit's own ``a``, which is
+        collinear with the wind column and the intercept and sits well below the
+        identified loss on the pool (five of eight winter pairs at 0.30–0.73 of
+        it; the live window 10.9 against 86.0 W/K). Missing means the day-block
+        ``a`` stays the denominator, exactly as before.
+        """
+        runtime = getattr(getattr(self, "config_entry", None), "runtime_data", None)
+        efficiency = getattr(
+            getattr(runtime, "efficiency_coordinator", None), "data", None
+        )
+        return finite(getattr(efficiency, "heat_loss_w_per_k", None))
+
     async def _away_warmup_lead(
         self,
         now_ts: float,
@@ -6085,7 +6105,7 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         efficiency = getattr(
             getattr(runtime, "efficiency_coordinator", None), "data", None
         )
-        heat_loss = finite(getattr(efficiency, "heat_loss_w_per_k", None))
+        heat_loss = self._identified_heat_loss_w_per_k()
         tau = finite(getattr(efficiency, "thermal_time_constant", None))
         episodes = finite(getattr(efficiency, "thermal_episodes", None))
         mass = finite(getattr(efficiency, "thermal_mass_kwh_per_k", None))
@@ -6298,6 +6318,10 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 daily_model=self._daily_model,
                 indoor_margin_c=indoor_margin,
                 indoor_target_c=indoor_target,
+                # The independently identified envelope loss, when efficiency
+                # has one: the relative wind coefficient divides by it instead
+                # of the day-block fit's own `a`.
+                heat_loss_w_per_k=self._identified_heat_loss_w_per_k(),
                 q_actual_w=q_actual,
                 compressor_power_w=values.get("compressor_power_mean_w"),
                 # The emitter conversion needs the flow temperature the pump is
@@ -6604,6 +6628,9 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
                 None if result is None else result.wind_relative_per_ms
             ),
             wind_evidence=None if result is None else result.wind_evidence,
+            wind_loss_w_per_k=(
+                None if result is None else result.wind_loss_w_per_k
+            ),
         )
         self._async_sync_ready_issue(snapshot, now_ts)
         self._async_sync_wind_issue(snapshot, now_ts)

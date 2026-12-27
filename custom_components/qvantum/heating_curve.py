@@ -89,17 +89,22 @@ SOLAR_MAX_C = 2.0
 WIND_MAX_C: float = 2.0
 #: Fleet prior for the wind coefficient, as a fraction of the envelope loss per
 #: (m/s) of wind. Identified **at fleet level**, which is the only place it can
-#: be: measured 2026-12-25 by inverse-variance pooling of the seven installations
-#: carrying a fitted winter pair (2.81 +/- 0.72 %/ms, t 3.93, Q 5.35 on 6 degrees
-#: of freedom, so no heterogeneity beyond chance). The figure it replaced
-#: (2026-12-09, four pairs, 2.06 +/- 0.56 %/ms) came from the same pooling.
-#: A single installation cannot reach that: the day-block fit and a
-#: night/constant-temperature fit of the *same* house disagree by a factor of two
-#: at t ~1.3 each (0.71 vs 1.39 W/K per m/s), and on the pool the ±50% halves
-#: band refused every fitted winter pair for instability while the pooled
-#: fleet figure stayed tight — the local halves are ~30 days each, so their
-#: disagreement is sampling noise a fixed band cannot separate from drift
-#: (the gate is a standard-error test since then; see ``DAILY_WIND_HALF_Z``).
+#: be: measured 2026-12-27 by inverse-variance pooling of the seven installations
+#: carrying a fitted winter pair, with the relative coefficient divided by the
+#: independent envelope loss (1.94 +/- 0.46 %/ms, t 4.22, Q 3.25 on 6 degrees
+#: of freedom, so no heterogeneity beyond chance). The previous figure
+#: (2026-12-25, 2.81 +/- 0.72 %/ms) divided by each day-block fit's own `a`,
+#: which sits well below the identified loss (five of eight winter pairs at
+#: 0.30-0.73 of it; the live window 10.9 against 86.0 W/K) and inflated every
+#: ratio by the same mechanism — the wind column trades off against `a` in the
+#: same balance. A single installation cannot reach the coefficient: the
+#: day-block fit and a night/constant-temperature fit of the *same* house
+#: disagree by a factor of two at t ~1.3 each (0.71 vs 1.39 W/K per m/s), and
+#: on the pool the ±50% halves band refused every fitted winter pair for
+#: instability while the pooled fleet figure stayed tight — the local halves
+#: are ~30 days each, so their disagreement is sampling noise a fixed band
+#: cannot separate from drift (the gate is a standard-error test since then;
+#: see ``DAILY_WIND_HALF_Z``).
 #: The prior therefore *activates* the term when the user has switched it on
 #: and no usable local pair exists, and a local pair only refines it (shrunk
 #: toward the prior by ``t²/(t²+4)``). Re-derived by the pool script; the number
@@ -113,7 +118,7 @@ WIND_MAX_C: float = 2.0
 #: cannot supply one), so the value is **not claimed family-independent** — it is
 #: a QE figure, and the term stays off by default. A per-family prior is the next
 #: step once another family publishes winter pairs.
-WIND_RELATIVE_PRIOR_PER_MS = 0.0281
+WIND_RELATIVE_PRIOR_PER_MS = 0.0194
 #: Hours averaged for the wind term. A gust in one forecast hour is noise; the
 #: envelope response integrates over hours, which is what the calm average of
 #: the next hours approximates.
@@ -288,6 +293,10 @@ class CurveResult:
     #: from a pair that supplied the number.
     wind_relative_per_ms: float | None = None
     wind_evidence: str | None = None
+    #: The identified envelope loss the relative coefficient was divided by
+    #: (the sensor converts the coefficient back to W/K per m/s with it), or
+    #: ``None`` when efficiency had none and the fit's own ``a`` was used.
+    wind_loss_w_per_k: float | None = None
     #: The band the shared adjustment was tested against, ``None`` on the side
     #: that did not apply this cycle. Published so a reader can tell a clamp
     #: that bit from one that merely sat on the edge — and see *what* it was
@@ -714,7 +723,11 @@ def smooth_wind(
     return sum(values) / len(values)
 
 
-def _wind_physical_relative(w: float | None, a: float | None) -> float | None:
+def _wind_physical_relative(
+    w: float | None,
+    a: float | None,
+    heat_loss_w_per_k: float | None = None,
+) -> float | None:
     """The relative coefficient, or ``None`` when the pair is unphysical.
 
     Sign and the a-relative bound are re-checked here because a refused fit
@@ -725,16 +738,30 @@ def _wind_physical_relative(w: float | None, a: float | None) -> float | None:
     coefficient from a balance the model itself calls unphysical. Shared by
     ``wind_relative_per_ms`` and ``wind_evidence`` so the reported supplier
     cannot drift from the pair that supplied the coefficient.
+
+    The denominator is the house's **identified envelope loss**
+    (``efficiency.heat_loss_w_per_k``) when it is known, else the fit's own
+    ``a``. The fit's ``a`` is collinear with the wind column and the intercept
+    in the same balance and sits well below the identified loss when the
+    day-block energy under-books (pool 2026-12-27: five of eight winter pairs
+    at 0.30–0.73 of the loss; live window 10.9 against 86.0 W/K), which
+    inflates ``w / a`` the most on exactly the fits that have the least
+    conditioning. The physical bound (wind may at most double the loss at
+    ``DAILY_WIND_REFERENCE_MS``) uses the same denominator.
     """
     if w is None or a is None or w <= 0.0 or a <= 0.0:
         return None
-    if w > a * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS:
+    loss = finite(heat_loss_w_per_k)
+    if loss is None or loss <= 0.0:
+        loss = a
+    if w > loss * DAILY_MAX_WIND_FRACTION / DAILY_WIND_REFERENCE_MS:
         return None
-    return w / a
+    return w / loss
 
 
 def wind_relative_per_ms(
     daily: SolarDailyModel | None,
+    heat_loss_w_per_k: float | None = None,
 ) -> tuple[float, float | None] | None:
     """``(fraction of the loss per m/s, t)`` from the best wind evidence held.
 
@@ -755,12 +782,14 @@ def wind_relative_per_ms(
     if daily is None:
         return None
     if daily.wind_valid:
-        relative = _wind_physical_relative(daily.w_per_ms, daily.a_w_per_k)
+        relative = _wind_physical_relative(
+            daily.w_per_ms, daily.a_w_per_k, heat_loss_w_per_k
+        )
         if relative is not None:
             return relative, daily.w_t_stat
     if not daily.wind_winter_unstable:
         relative = _wind_physical_relative(
-            daily.w_per_ms_winter, daily.a_w_per_k_winter
+            daily.w_per_ms_winter, daily.a_w_per_k_winter, heat_loss_w_per_k
         )
         if relative is not None:
             # ``wind_winter_valid`` is deliberately not required: it says whether
@@ -774,20 +803,23 @@ def wind_relative_per_ms(
     return None
 
 
-def wind_applied_relative_per_ms(daily: SolarDailyModel | None) -> float | None:
+def wind_applied_relative_per_ms(
+    daily: SolarDailyModel | None,
+    heat_loss_w_per_k: float | None = None,
+) -> float | None:
     """The relative wind coefficient the term actually uses, prior blended in.
 
     ``t²/(t²+4)`` weights the installation's own pair against
     :data:`WIND_RELATIVE_PRIOR_PER_MS` — the same shrinkage the solar aperture
     uses. When neither pair carries a usable coefficient the prior applies
-    alone: the fleet identifies the coefficient (t 3.93 over seven houses)
+    alone: the fleet identifies the coefficient (t 4.22 over seven houses)
     where no single house can, and the user's own switch is the consent that
     was missing — the term stays off by default and ``wind_adjustment_c``
     still needs a wind reading and a positive ``ΔT``. An *unstable* pair is
     not evidence and never reaches the shrinkage either, but it no longer
     vetoes the term: it falls back to the prior alone, like no pair at all.
     """
-    evidence = wind_relative_per_ms(daily)
+    evidence = wind_relative_per_ms(daily, heat_loss_w_per_k)
     if evidence is None:
         return WIND_RELATIVE_PRIOR_PER_MS
     relative, t_stat = evidence
@@ -804,7 +836,10 @@ def wind_applied_relative_per_ms(daily: SolarDailyModel | None) -> float | None:
     return weight * relative + (1.0 - weight) * WIND_RELATIVE_PRIOR_PER_MS
 
 
-def wind_evidence(daily: SolarDailyModel | None) -> str | None:
+def wind_evidence(
+    daily: SolarDailyModel | None,
+    heat_loss_w_per_k: float | None = None,
+) -> str | None:
     """Which fit supplied the coefficient: ``coupled``, ``winter`` or nothing.
 
     Mirrors ``wind_relative_per_ms`` precedence exactly, physical gates
@@ -812,11 +847,14 @@ def wind_evidence(daily: SolarDailyModel | None) -> str | None:
     oversized against its own loss coefficient falls through to the winter
     pair, and must not be reported as the supplier.
     """
-    if daily is None or wind_relative_per_ms(daily) is None:
+    if daily is None or wind_relative_per_ms(daily, heat_loss_w_per_k) is None:
         return None
-    if daily.wind_valid and _wind_physical_relative(
-        daily.w_per_ms, daily.a_w_per_k
-    ) is not None:
+    if daily.wind_valid and (
+        _wind_physical_relative(
+            daily.w_per_ms, daily.a_w_per_k, heat_loss_w_per_k
+        )
+        is not None
+    ):
         return "coupled"
     return "winter"
 
@@ -828,21 +866,24 @@ def wind_adjustment_c(
     points: Sequence[tuple[float, float]],
     outdoor_c: float | None,
     indoor_target_c: float | None,
+    heat_loss_w_per_k: float | None = None,
 ) -> float:
     """Wind's extra envelope loss → supply degrees, one-sided and bounded.
 
     Wind multiplies the loss, so the extra supply it needs is
-    ``-slope · (w/a) · v · ΔT``: the relative coefficient times the wind and the
-    indoor-outdoor difference, converted with the local curve slope exactly like
-    the solar term, and capped at :data:`WIND_MAX_C`. The loss cancels, so the
-    figure does not depend on which ``a`` a fit happened to produce.
+    ``-slope · k · v · ΔT``: the relative coefficient ``k`` — ``w`` divided by
+    the **identified envelope loss** when efficiency has one, else the fit's
+    own ``a`` — times the wind and the indoor-outdoor difference, converted
+    with the local curve slope exactly like the solar term, and capped at
+    :data:`WIND_MAX_C`. The absolute loss cancels in the conversion; the
+    figure depends only on the denominator ``k`` was formed against.
 
     The coefficient is a **shrinkage** of the installation's own fit toward the
     fleet prior (:data:`WIND_RELATIVE_PRIOR_PER_MS`), weighted by
     ``t²/(t²+4)`` — the same shrinkage the solar aperture uses. A house cannot
     identify this term alone: the day-block fit and a night/constant-temperature
     fit of the same house land a factor of two apart at t ~1.3 each, over months
-    of data. The fleet identifies it (t 3.93 over seven houses), so a local fit
+    of data. The fleet identifies it (t 4.22 over seven houses), so a local fit
     refines the prior instead of replacing it — no term beats a guess, and this
     one is not a guess. With no usable local pair the prior applies alone (the
     caller gates on the user's switch, off by default).
@@ -850,7 +891,7 @@ def wind_adjustment_c(
     Returns 0.0 when there is no wind reading, the house is at or below the
     outdoor temperature, or either is missing — never for want of a local fit.
     """
-    coefficient = wind_applied_relative_per_ms(daily)
+    coefficient = wind_applied_relative_per_ms(daily, heat_loss_w_per_k)
     if coefficient is None or coefficient <= 0.0:
         return 0.0
     wind_ms = smooth_wind(wind_by_hour, now_ts)
@@ -2118,6 +2159,7 @@ def compute_curve(
     load_enabled: bool = True,
     supply_temperature_c: float | None = None,
     room_temperature_c: float | None = None,
+    heat_loss_w_per_k: float | None = None,
 ) -> CurveResult:
     """Baseline + outdoor + solar + load → seven supply points.
 
@@ -2135,6 +2177,9 @@ def compute_curve(
         finite(value) or 0.0
         for value in (cop_c, precharge_c, room_integral_c, internal_gain_c)
     )
+    wind_loss = finite(heat_loss_w_per_k)
+    if wind_loss is not None and wind_loss <= 0.0:
+        wind_loss = None
     points = normalize_baseline(baseline)
     now_hour = now_ts - (now_ts % 3600)
     forecast_now = forecast_temperature.get(now_hour)
@@ -2177,6 +2222,7 @@ def compute_curve(
             points,
             forecast_now,
             indoor_target_c,
+            wind_loss,
         )
         if wind_enabled
         else 0.0
@@ -2291,8 +2337,11 @@ def compute_curve(
         room_integral_c=room_integral_c,
         internal_gain_c=internal_gain_c,
         wind_c=wind_c,
-        wind_relative_per_ms=wind_applied_relative_per_ms(daily_model),
-        wind_evidence=wind_evidence(daily_model),
+        wind_relative_per_ms=wind_applied_relative_per_ms(
+            daily_model, wind_loss
+        ),
+        wind_evidence=wind_evidence(daily_model, wind_loss),
+        wind_loss_w_per_k=wind_loss,
     )
 
 

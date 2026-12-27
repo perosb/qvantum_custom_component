@@ -284,6 +284,16 @@ columns, not the `*_valid` flags, which are false for a stable pair refused on
 significance exactly as they are for prior-alone. v33 already shipped
 (2026.12.14), so the meaning change is a bump, not an edit in place.
 
+v35 re-bases `curve.wind_c`: the relative wind coefficient divides `w` by the
+identified envelope loss (`fitted.heat_loss_w_per_k`) where efficiency has one,
+else the day-block fit's own `a`, and the fleet prior is re-pooled over the same
+seven winter pairs to 1.94 ± 0.46 %/ms (t 4.22; the earlier 2.81 %/ms divided
+by each fit's collinear `a`, which sits well below the identified loss — five
+of eight winter pairs at 0.30–0.73 of it). The field still carries the applied
+term's contribution, but its value basis is not comparable with schema 34 rows:
+the measured install moved up to eight-fold. Schema 34 shipped in 2026.12.15,
+so this is a bump, not an edit in place.
+
 v31 adds `curve.internal_gain`: the internal-gain profile learned from the last
 30 days (heating hours, GHI ≤ 20 W/m²) even while the opt-in term is off —
 `valid`, `sample_days`, `t_max`, `buckets_c` (from v33: 24 hourly buckets in

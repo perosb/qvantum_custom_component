@@ -854,7 +854,8 @@ The rules that must not drift:
 - The wind coefficient is a **shrinkage toward a fleet prior**, not a local
   measurement: the day-block fit and a night/constant-temperature fit of the same
   house land a factor of two apart (0.71 vs 1.39 W/K per m/s) at t ~1.3 each, so
-  `wind_adjustment_c` blends the local relative pair (w/a) with
+  `wind_adjustment_c` blends the local relative pair (w divided by the identified
+  envelope loss when efficiency has one, else the fit's own `a`) with
   `WIND_RELATIVE_PRIOR_PER_MS` by `t²/(t²+4)` — the fleet identifies it
   (the pooled figure and its numbers live in `docs/heating-curve.md`), a house
   cannot. With no usable local pair the prior **applies alone** once the user
@@ -889,7 +890,8 @@ The rules that must not drift:
   needs day-to-day GHI variation, and those requirements are near-disjoint at
   high latitudes. The winter pair's own gate answers "may it act alone", and its
   **physical** gates are re-checked at the point of use (`w > 0`, `a > 0`, the
-  a-relative plausibility bound) because a refused fit still publishes its
+  plausibility bound against the identified envelope loss where it exists, else
+  the pair's own `a`) because a refused fit still publishes its
   numbers. The COP column (`a_w_per_k_cop` / `b_m2_cop`) remains **reported,
   never applied**. A review asks which of the two a changed line feeds: no
   diagnostic pair may reach `b_m2`, `solar_c` or a written table without a

@@ -1750,8 +1750,8 @@ def test_winter_wind_noisy_halves_within_joint_se_are_stable(monkeypatch) -> Non
 
     This is the pool's common shape (halves 1.0/6.0 around a pooled 2.0,
     each half's SE 3.0): under the band the pair was refused for
-    instability and never reached the shrinkage; the fleet pooled the same
-    pairs to t 3.93. Tight-SE halves with the same values are still refused
+    instability and never reached the shrinkage; the fleet pools those pairs
+    at t 4.22 (t 3.93 at the 2026-12-25 pooling). Tight-SE halves with the same values are still refused
     — see ``test_winter_wind_halves_disagreeing_marks_the_pair_unstable``.
     """
     from custom_components.qvantum import solar_gain as sg

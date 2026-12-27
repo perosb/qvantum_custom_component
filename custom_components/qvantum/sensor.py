@@ -1814,6 +1814,17 @@ class QvantumCurveWindModelSensor(QvantumCurveSensorEntity):
         daily = snapshot.daily_model
         if daily is None:
             return None
+        # Back to this entity's unit (W/K per m/s) with the loss the coefficient
+        # was expressed against: the identified envelope loss when efficiency
+        # has one (the denominator the engine now divides by), else the fit's
+        # own loss as before.
+        wind_loss = getattr(snapshot, "wind_loss_w_per_k", None)
+        if (
+            isinstance(wind_loss, (int, float))
+            and not isinstance(wind_loss, bool)
+            and wind_loss > 0.0
+        ):
+            return round(applied * wind_loss, 2)
         # Back to this entity's unit (W/K per m/s) with the loss the pair was
         # fitted against, so the state stays comparable with the old reading.
         # A refused fit still publishes its loss, including a non-positive one
