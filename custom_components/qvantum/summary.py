@@ -371,8 +371,9 @@ _ENTITY_PREFIXES = (
 #: calibration.
 #: v26 also makes the **wind term** act on the winter pair: `wind_c` is now a
 #: shrinkage of the installation's own relative coefficient toward a fleet prior
-#: (`WIND_RELATIVE_PRIOR_PER_MS`, 0.0281 = 2.81 %/ms; the pool re-derived
-#: 2.88 ± 0.72 %/ms at t 4.00 over the same seven winter pairs, 2026-12-27),
+#: (`WIND_RELATIVE_PRIOR_PER_MS`, 0.0194 = 1.94 %/ms; re-pooled 2026-12-27
+#: over the same seven winter pairs with the relative coefficient divided by the
+#: identified envelope loss: 1.94 ± 0.46 %/ms at t 4.22, Q 3.25 on 6 df),
 #: weighted `t²/(t²+4)`. A house cannot identify this term alone —
 #: measured 2026-12-09, the day-block fit and a night/constant-temperature fit of
 #: the same house landed 1.39 and 0.71 W/K per m/s at t 1.17 and 1.34 — so what
@@ -469,12 +470,21 @@ _ENTITY_PREFIXES = (
 #: fit supplied it is read from the `daily_wind_*` pair columns, not the
 #: `*_valid` flags, which are false for a stable pair refused on significance
 #: exactly as they are for prior-alone. v33 already shipped in 2026.12.14, so
-#: the meaning change is a bump, not an edit in place. Also under v34 (still
-#: unshipped): `daily_wind_winter_unstable` is now classified by a
+#: the meaning change is a bump, not an edit in place. Also under v34:
+#: `daily_wind_winter_unstable` is now classified by a
 #: standard-error test on the window halves (`DAILY_WIND_HALF_Z`) instead of
 #: a fixed ±50% band, so rows from this build on can carry stable pairs the
 #: band refused — the flag's threshold, not its meaning, moved.
-SUMMARY_SCHEMA_VERSION = 34
+#: v35 re-bases the value of `curve.wind_c`: the relative wind coefficient now
+#: divides `w` by the identified envelope loss (`fitted.heat_loss_w_per_k`)
+#: where efficiency has one, else the day-block fit's own `a`, and the fleet
+#: prior is re-pooled over the same seven winter pairs to 0.0194 (1.94 ± 0.46
+#: %/ms at t 4.22; the 0.0281 prior divided by each fit's collinear `a`). The
+#: field's definition is unchanged — the applied term's contribution — but its
+#: value basis is not comparable with schema 34 rows (the measured install
+#: moved up to eight-fold). Schema 34 shipped in 2026.12.15, so this is a bump,
+#: not an edit in place.
+SUMMARY_SCHEMA_VERSION = 35
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.

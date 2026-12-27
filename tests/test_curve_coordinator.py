@@ -5613,6 +5613,46 @@ async def test_snapshot_exposes_write_blocked_by() -> None:
     assert snapshot.write_blocked_by == "dead_band"
 
 
+async def test_snapshot_passes_the_identified_envelope_loss_to_the_curve() -> None:
+    """The relative wind coefficient divides by the efficiency loss when known.
+
+    The day-block fit's own ``a`` is collinear with the wind column and was
+    10.9 W/K against the identified 86.0 W/K live (2026-12-27); the curve
+    therefore receives the independent figure, and None when efficiency has
+    none (the day-block ``a`` stays the fallback).
+    """
+    from types import SimpleNamespace
+
+    coordinator, _client = make_writable_coordinator(
+        points=BASELINE, settings={"curve_type_heating": 1, **BASELINE}
+    )
+    coordinator._mode = "active"
+    coordinator._async_calibrate = AsyncMock()
+    coordinator._async_fetch_forecast = AsyncMock(
+        return_value=make_forecast(temperature=10.0)
+    )
+    coordinator._async_readiness_hours = AsyncMock(return_value=({}, set()))
+
+    with patch.object(
+        cc, "compute_curve", return_value=make_result(BASELINE)
+    ) as compute:
+        await coordinator._async_compute_snapshot()
+    assert compute.call_args.kwargs["heat_loss_w_per_k"] is None
+
+    coordinator.config_entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(
+            efficiency_coordinator=SimpleNamespace(
+                data=SimpleNamespace(heat_loss_w_per_k=86.0)
+            )
+        )
+    )
+    with patch.object(
+        cc, "compute_curve", return_value=make_result(BASELINE)
+    ) as compute:
+        await coordinator._async_compute_snapshot()
+    assert compute.call_args.kwargs["heat_loss_w_per_k"] == pytest.approx(86.0)
+
+
 async def test_snapshot_reports_no_baseline_when_active_without_one() -> None:
     coordinator, _client = make_writable_coordinator(
         points=BASELINE, settings={"curve_type_heating": 1, **BASELINE}

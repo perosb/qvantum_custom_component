@@ -1558,8 +1558,10 @@ than `DAILY_MIN_COLD_WIND_HOURS` (200) hours that are both cold
 `DAILY_MIN_COLD_WIND_DAYS` (10) **days** carrying at least
 `DAILY_MIN_COLD_WIND_HOURS_PER_DAY` (3) such hours, `t < 2.5`, a negative
 coefficient, a coefficient that would more than double the loss at
-`DAILY_WIND_REFERENCE_MS` (5 m/s) — the bound is
-`DAILY_MAX_WIND_FRACTION` × `a` — an aperture that moved more than
+`DAILY_WIND_REFERENCE_MS` (5 m/s) — the fit gate's bound is
+`DAILY_MAX_WIND_FRACTION` times the fit's own `a` (the point of use checks the
+same bound against the identified envelope loss where efficiency has one) — an
+aperture that moved more than
 `DAILY_JACKKNIFE_BAND` (±50 %) away from the three-column point estimate (the
 wind column absorbing the solar signal), two
 window halves that disagree on `w` by more than `DAILY_WIND_HALF_Z` (2.5)
@@ -1697,8 +1699,16 @@ wind_c = −slope · k · v̄ · (indoor_target − outdoor)            0 ≤ wi
 with `v̄` the mean of the available hours in the next `WIND_SMOOTH_HOURS` (3) (a
 missing hour is skipped, never counted as calm), `−slope` because extra loss
 raises the supply, and `k` the **relative** coefficient — a fraction of the
-envelope loss per m/s, so the fitted `a` cancels and the term does not depend on
-which `a` a fit happened to produce.
+envelope loss per m/s. Its denominator is the house's **identified envelope
+loss** (`efficiency.heat_loss_w_per_k`) when that exists, else the day-block
+fit's own `a`: the fit's `a` is collinear with the wind column and the
+intercept in the same balance and sits well below the identified loss when
+the day-block energy under-books — pool 2026-12-27, five of eight winter pairs
+at 0.30–0.73 of the identified loss and the live window 10.9 against 86.0 W/K
+(through-origin slope over the same days 87.8 W/K) — so dividing by it inflated
+`w / a` eight-fold (13.2 vs 1.67 %/ms). The double-the-loss-at-5-m/s bound
+(`DAILY_MAX_WIND_FRACTION` at `DAILY_WIND_REFERENCE_MS`) uses the same
+denominator.
 
 **The prior is a QE figure**: all seven pooled pairs are QE (one carrying `QE-4`,
 the rest inferred from the answered metrics on a full Modbus payload). The relative
@@ -1708,15 +1718,16 @@ naturally ventilated QA/QH or a QG — so the value is not claimed
 family-independent, and no winter pair exists outside QE yet.
 
 `k` is a **shrinkage** of the installation's own fit toward the fleet prior
-`WIND_RELATIVE_PRIOR_PER_MS` (0.0281, i.e. 2.81 %/ms), weighted
+`WIND_RELATIVE_PRIOR_PER_MS` (0.0194, i.e. 1.94 %/ms), weighted
 `t²/(t²+4)` — the same shrinkage the solar aperture uses. This is the one term a
 house cannot identify alone: measured 2026-12-09 on the live install, the
 day-block fit gave 1.39 W/K per m/s and a night/constant-temperature fit of the
 *same* house over 584 overcast night hours gave 0.71 — a factor of two apart at
 t 1.34 and 1.17 respectively. The fleet identifies it: seven winter pairs pool
-to 2.88 ± 0.72 %/ms at t 4.00 with no detectable heterogeneity (Q 5.07 on 6 df,
-re-derived 2026-12-27; the constant stays 0.0281 because the shift is inside
-the standard error and no new pair arrived),
+to 1.94 ± 0.46 %/ms at t 4.22 with no detectable heterogeneity (Q 3.25 on 6 df,
+re-pooled 2026-12-27 with the relative coefficient divided by the identified
+envelope loss — the earlier 2.81 ± 0.72 divided by each fit's own `a` and
+inflated every ratio the same way),
 so a local pair refines the prior instead of replacing it. The winter pair is
 used as evidence whenever it carries numbers and is not unstable — its own
 `wind_winter_valid` says whether it may act *alone*, and the weight is what

@@ -928,6 +928,7 @@ def _curve_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         ),
         "wind_relative_per_ms": getattr(snapshot, "wind_relative_per_ms", None),
         "wind_evidence": getattr(snapshot, "wind_evidence", None),
+        "wind_loss_w_per_k": getattr(snapshot, "wind_loss_w_per_k", None),
         # The room-error integral: the only term that reads the outcome. Its
         # size over days says whether the proportional loop leaves an offset it
         # has to carry, and a value pinned at -ROOM_INTEGRAL_MAX_C says the

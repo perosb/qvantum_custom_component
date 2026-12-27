@@ -2229,7 +2229,7 @@ def test_wind_relative_prior_is_the_published_fleet_figure() -> None:
     winter pairs); this test is the link between that report and the code, and
     it is updated *with* the constant when the pool has more pairs.
     """
-    assert WIND_RELATIVE_PRIOR_PER_MS == pytest.approx(0.0281)
+    assert WIND_RELATIVE_PRIOR_PER_MS == pytest.approx(0.0194)
 
 
 def test_wind_coefficient_shrinks_the_local_fit_toward_the_fleet_prior() -> None:
@@ -2237,10 +2237,10 @@ def test_wind_coefficient_shrinks_the_local_fit_toward_the_fleet_prior() -> None
 
     Measured 2026-12-09: the day-block fit and a night/constant-temperature fit of
     the same house land a factor of two apart (0.71 vs 1.39 W/K per m/s) at
-    t ~1.3 each, so neither acts alone. Re-pooled 2026-12-25 over seven houses:
-    the fleet's relative coefficient is 2.81 %/ms at t 3.93; a local fit is
-    weighted by ``t²/(t²+4)`` toward it, the same shrinkage the solar aperture
-    uses.
+    t ~1.3 each, so neither acts alone. Re-pooled 2026-12-27 over seven houses
+    with the relative coefficient divided by the identified envelope loss: the
+    fleet's coefficient is 1.94 %/ms at t 4.22; a local fit is weighted by
+    ``t²/(t²+4)`` toward it, the same shrinkage the solar aperture uses.
     """
     points = normalize_baseline(BASELINE)
     conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
@@ -2366,6 +2366,58 @@ def test_an_unstable_winter_pair_never_becomes_the_local_coefficient() -> None:
         WIND_RELATIVE_PRIOR_PER_MS
     )
     assert wind_evidence(borderline) is None
+
+
+def test_the_relative_coefficient_divides_by_the_identified_envelope_loss() -> None:
+    """The day-block fit's own ``a`` is collinear with the wind column.
+
+    Live 2026-12-27: the winter fit's ``a`` was 10.9 W/K against the identified
+    envelope loss 86.0 W/K (through-origin slope 87.8 W/K on the same 59 days),
+    so dividing by the fit's own ``a`` inflated the relative wind coefficient
+    eight-fold (13.2 vs 1.67 %/ms). The identified loss replaces it as the
+    denominator and as the basis of the double-the-loss-at-5-m/s bound; when it
+    is missing the fit's own ``a`` stays the denominator.
+    """
+    points = normalize_baseline(BASELINE)
+    conditions = {BASE_HOUR + step * 3600: 5.0 for step in range(3)}
+    collapsed = make_wind_model(
+        wind_valid=False, winter_w=1.44, winter_a=10.9, winter_t=1.15
+    )
+
+    assert wind_relative_per_ms(collapsed) == pytest.approx((1.44 / 10.9, 1.15))
+    assert wind_relative_per_ms(collapsed, 86.0) == pytest.approx((1.44 / 86.0, 1.15))
+    assert wind_relative_per_ms(collapsed, None) == pytest.approx((1.44 / 10.9, 1.15))
+    assert wind_relative_per_ms(collapsed, 0.0) == pytest.approx((1.44 / 10.9, 1.15))
+    assert wind_evidence(collapsed, 86.0) == "winter"
+
+    # The bound is checked against the same denominator: w 10 is refused by the
+    # collapsed loss (10.9/5 = 2.18) but allowed by the identified 86.0/5.
+    oversized = make_wind_model(wind_valid=False, winter_w=10.0, winter_a=10.9)
+    assert wind_relative_per_ms(oversized) is None
+    assert wind_relative_per_ms(oversized, 86.0) == pytest.approx((10.0 / 86.0, 1.17))
+
+    # The applied term uses the envelope loss for the shrinkage too.
+    weight = 1.15**2 / (1.15**2 + 4.0)
+    expected = weight * (1.44 / 86.0) + (1.0 - weight) * WIND_RELATIVE_PRIOR_PER_MS
+    slope = curve_slope(points, 0.0)
+    term = wind_adjustment_c(
+        collapsed, conditions, BASE_HOUR, points, 0.0, 20.0, 86.0
+    )
+    assert term == pytest.approx(-slope * expected * 5.0 * 20.0)
+
+    result = compute_curve(
+        baseline=BASELINE,
+        now_ts=BASE_HOUR,
+        forecast_temperature={BASE_HOUR: 5.0},
+        ghi_by_hour={},
+        daily_model=collapsed,
+        wind_by_hour=conditions,
+        wind_enabled=True,
+        indoor_target_c=20.0,
+        heat_loss_w_per_k=86.0,
+    )
+    assert 0.0 < result.wind_c < WIND_MAX_C
+    assert result.wind_loss_w_per_k == pytest.approx(86.0)
 
 
 def test_wind_evidence_names_the_pair_that_supplied_the_coefficient() -> None:
