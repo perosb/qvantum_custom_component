@@ -1523,10 +1523,18 @@ def fit_daily_solar_model(days: Sequence[SolarDay]) -> SolarDailyModel:
         return refused(f"no positive aperture (b={b:.3f} m²)", measured)
     if b > DAILY_MAX_B_M2:
         return refused(f"b {b:.2f} m² > {DAILY_MAX_B_M2:.0f} m²", measured)
+    # The two fit-quality gates are evaluated together: returning on the first
+    # one alone hid R² behind t on a window that failed both. Pool row e4202f
+    # (2026-12-13) read "t 2.04 < 2.5" with R² 0.195, so it looked one gate
+    # short of a valid aperture and reopened a closed gate question. Naming
+    # every failed fit gate costs nothing: `valid` still stays False.
+    fit_gates: list[str] = []
     if t_stat is not None and t_stat < DAILY_MIN_T_STAT:
-        return refused(f"t {t_stat:.2f} < {DAILY_MIN_T_STAT:.1f}", measured)
+        fit_gates.append(f"t {t_stat:.2f} < {DAILY_MIN_T_STAT:.1f}")
     if r2 < DAILY_MIN_R2:
-        return refused(f"r2 {r2:.2f} < {DAILY_MIN_R2:.2f}", measured)
+        fit_gates.append(f"r2 {r2:.2f} < {DAILY_MIN_R2:.2f}")
+    if fit_gates:
+        return refused("; ".join(fit_gates), measured)
     if not jackknife_ok:
         return refused("jackknife fit failed", measured)
 

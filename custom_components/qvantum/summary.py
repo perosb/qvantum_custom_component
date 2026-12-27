@@ -371,8 +371,9 @@ _ENTITY_PREFIXES = (
 #: calibration.
 #: v26 also makes the **wind term** act on the winter pair: `wind_c` is now a
 #: shrinkage of the installation's own relative coefficient toward a fleet prior
-#: (`WIND_RELATIVE_PRIOR_PER_MS`, 2.06 ± 0.56 %/ms at t 3.68 over four winter
-#: pairs), weighted `t²/(t²+4)`. A house cannot identify this term alone —
+#: (`WIND_RELATIVE_PRIOR_PER_MS`, 0.0281 = 2.81 %/ms; the pool re-derived
+#: 2.88 ± 0.72 %/ms at t 4.00 over the same seven winter pairs, 2026-12-27),
+#: weighted `t²/(t²+4)`. A house cannot identify this term alone —
 #: measured 2026-12-09, the day-block fit and a night/constant-temperature fit of
 #: the same house landed 1.39 and 0.71 W/K per m/s at t 1.17 and 1.34 — so what
 #: changed is the coefficient's provenance, not the switch: `terms.wind` is still
