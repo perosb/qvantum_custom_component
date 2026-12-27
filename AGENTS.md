@@ -421,9 +421,8 @@ of lookup calls, and that barely moves with the size of the diff, so a cheaper
 tier buys latency rather than tokens while a finding it misses costs a second
 review. The id is explicit, not a `~…-latest` alias: an alias resolves to a
 dated snapshot that moves under a pinned pi, and one upgrade already made an
-alias reject the mid-conversation reasoning update.
-The `openrouter-guardrails` extension is no longer installed in the job — it only
-rewrites `openrouter` requests and is a no-op on `opencode-go`.
+alias reject the mid-conversation reasoning update. The review runs on
+`opencode-go`, where no OpenRouter routing extension runs.
 
 The reviewer's output contract is JSON; when the model answers in prose instead,
 `post_review.py` posts that text as a fallback comment and **passes with a

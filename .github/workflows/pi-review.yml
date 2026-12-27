@@ -109,12 +109,8 @@ jobs:
 
       # The lookup tools give the reviewer read-only, checkout-scoped
       # verification without pi's built-in read/bash, which a prompt-injected
-      # diff could use to reach credentials.
-      #
-      # `openrouter-guardrails.ts` stays in the repository for local OpenRouter
-      # sessions but is not installed here any more: it only rewrites
-      # `openrouter` requests (routing preset and the max_completion_tokens
-      # cap), and the review now runs on `opencode-go`, where it is a no-op.
+      # diff could use to reach credentials. The review runs on `opencode-go`,
+      # so no OpenRouter routing extension is installed here.
       - name: Install review extensions
         if: steps.changed.outputs.tooling_only != 'true'
         run: |
