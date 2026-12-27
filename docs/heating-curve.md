@@ -1714,7 +1714,9 @@ house cannot identify alone: measured 2026-12-09 on the live install, the
 day-block fit gave 1.39 W/K per m/s and a night/constant-temperature fit of the
 *same* house over 584 overcast night hours gave 0.71 — a factor of two apart at
 t 1.34 and 1.17 respectively. The fleet identifies it: seven winter pairs pool
-to 2.81 ± 0.72 %/ms at t 3.93 with no detectable heterogeneity (Q 5.35 on 6 df),
+to 2.88 ± 0.72 %/ms at t 4.00 with no detectable heterogeneity (Q 5.07 on 6 df,
+re-derived 2026-12-27; the constant stays 0.0281 because the shift is inside
+the standard error and no new pair arrived),
 so a local pair refines the prior instead of replacing it. The winter pair is
 used as evidence whenever it carries numbers and is not unstable — its own
 `wind_winter_valid` says whether it may act *alone*, and the weight is what
@@ -1820,6 +1822,13 @@ was invalid and nothing about where. The same window's `wind_notes` said only
 wind term from one that was never attempted; it now names the gate,
 `… (t 1.54 < 2.5)`. The wind column is downstream of every solar gate by
 design, so this note is the only place a dump can see that ordering.
+
+The two fit-quality gates (`t` and R²) are named **together** when both fail:
+`notes` used to carry only the first failing gate, so pool row e4202f
+(2026-12-13) read `t 2.04 < 2.5` while R² 0.195 also failed the 0.85 gate — it
+looked one gate short of a valid aperture in appearance only, and reopened a
+gate question that had been closed. The wind note carries the same combined
+reason.
 
 The window is **however long the indoor series is**: `aggregate_days` needs every
 hour present in all four series, so a room sensor added mid-window removes the

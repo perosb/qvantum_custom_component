@@ -782,6 +782,24 @@ def test_daily_fit_rejects_a_jackknife_string_outside_the_plausible_range() -> N
     assert "jackknife" in model.notes
 
 
+def test_a_refused_fit_names_both_fit_gates_when_both_fail() -> None:
+    """A t-only note hid an R² that also refused, and reopened a closed gate.
+
+    Pool row e4202f (2026-12-13) carried ``daily_solar_notes`` "t 2.04 < 2.5"
+    with R² 0.195 against the 0.85 gate; the truncated note made it look one
+    gate short of a valid aperture, so the pool's automatic check reopened
+    "the solar gates" as a fresh question. Both fit-quality gates are named
+    when both fail, and neither number decides validity on its own.
+    """
+    model = fit_daily_solar_model(make_daily_rows(noise=3000.0, seed=5))
+
+    assert not model.valid
+    assert model.t_stat is not None and model.t_stat < DAILY_MIN_T_STAT
+    assert model.r2 < DAILY_MIN_R2
+    assert f"t {model.t_stat:.2f} < {DAILY_MIN_T_STAT:.1f}" in model.notes
+    assert f"r2 {model.r2:.2f} < {DAILY_MIN_R2:.2f}" in model.notes
+
+
 def test_a_refused_window_reports_the_t_gates_shrinkage_separately() -> None:
     """``trust`` is 0 on a refusal; ``trust_provisional`` says what t carried.
 
