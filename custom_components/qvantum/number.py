@@ -737,10 +737,13 @@ class QvantumFanAdaptCeilingNumber(QvantumEntity, NumberEntity):
 
     @property
     def available(self) -> bool:
-        """Only offer the number when a write could actually persist."""
+        """Only offer the number when a write could actually persist.
+
+        The QE gate decides creation, not availability (see the switch).
+        """
         if not super().available:
             return False
-        return self._has_write_access and self.coordinator.fan_adapt_allowed()
+        return self._has_write_access
 
     async def async_set_native_value(self, value: float) -> None:
         """Persist a new ceiling above the commissioned fan speed."""

@@ -998,18 +998,21 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             HP_STATUS_HOT_WATER,
         )
         selector_normal = values.get("fanspeedselector") == "normal"
-        if not (running and mode_active and selector_normal):
-            if current != base and self._fan_adapt_last_written_pct != base:
-                await self._async_write_fan_speed(
-                    base, log_context="restore base while inactive"
-                )
-            return
         bt15_raw = values.get("bt15")
         bt15 = (
             float(bt15_raw)
             if isinstance(bt15_raw, (int, float)) and not isinstance(bt15_raw, bool)
             else None
         )
+        # A missing BT15 (its entity disabled, or the register unanswered)
+        # is not evidence for holding the last adapted value: restore the
+        # commissioned base once, exactly like a resting compressor.
+        if not (running and mode_active and selector_normal and bt15 is not None):
+            if current != base and self._fan_adapt_last_written_pct != base:
+                await self._async_write_fan_speed(
+                    base, log_context="restore base while inactive"
+                )
+            return
         poll_seconds = (
             self.update_interval.total_seconds() if self.update_interval else 120.0
         )

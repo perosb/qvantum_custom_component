@@ -233,6 +233,20 @@ class TestStep:
         )
 
     @pytest.mark.asyncio
+    async def test_missing_bt15_restores_base_instead_of_freezing(self, coordinator):
+        # A missing BT15 (entity disabled or register unanswered) must not
+        # leave the fan holding the last adapted speed: restore the base.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].pop("bt15", None)
+        coordinator.data["values"]["fan_speed_2"] = 80
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
     async def test_selector_not_normal_restores_base(self, coordinator):
         await coordinator.async_set_fan_adapt_enabled(True)
         coordinator.data["values"].update(fanspeedselector="extra", fan_speed_2=80)

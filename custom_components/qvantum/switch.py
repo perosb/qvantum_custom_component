@@ -331,10 +331,15 @@ class QvantumFanAdaptSwitch(QvantumEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        """Only offer the switch when a write could actually succeed."""
+        """Only offer the switch when a write could actually succeed.
+
+        The QE gate decides creation, not availability: if BT15 stops being
+        answered the regulation restores the base by itself, and the switch
+        must stay reachable as the manual way back off.
+        """
         if not super().available:
             return False
-        return self._has_write_access and self.coordinator.fan_adapt_allowed()
+        return self._has_write_access
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
