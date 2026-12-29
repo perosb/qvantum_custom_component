@@ -1122,13 +1122,16 @@ async def _async_restore_fan_adapt_on_removal(
     """Give the pump its commissioned fan speed back on removal.
 
     Unload already restores the base while the entry's client can write;
-    removal is the case that matters when it cannot (Modbus writes switched
-    off, cloud elevation lapsed) — the entry is gone afterwards and its
-    store with it, so the adapted speed would otherwise stay forever.
-    Mirrors the away hand-back: the live coordinator first (forced past its
-    write-access guard, its client is the entry's own), then a fresh client
-    from the stored credentials / a temporary Modbus unit. Best effort:
-    every failure path returns False without failing the removal.
+    removal is the case that matters when it cannot (cloud elevation
+    lapsed) — the entry is gone afterwards and its store with it, so the
+    adapted speed would otherwise stay forever. Mirrors the away hand-back:
+    the live coordinator first (forced past its write-access guard, its
+    client is the entry's own), then a fresh client from the stored
+    credentials / a temporary Modbus unit. The Modbus branch keeps the
+    siblings' consent gate: with Modbus writes opted out the removal does
+    not write either — the opt-in is the user's standing instruction the
+    hand-backs never override. Best effort: every failure path returns
+    False without failing the removal.
     """
     runtime = getattr(config_entry, "runtime_data", None)
     main = getattr(runtime, "coordinator", None) if runtime is not None else None
@@ -1179,6 +1182,10 @@ async def _async_restore_fan_adapt_on_removal(
         )
         unit_context = None
     else:
+        if not _modbus_write_enabled(config_entry):
+            # Same consent gate as the away/curve hand-backs: the Modbus
+            # write option is opt-in, and a removal does not override it.
+            return False
         unit_context = _async_temporary_modbus_unit(hass, config_entry)
         client = None  # type: ignore[assignment]
     restored = False

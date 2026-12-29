@@ -2271,7 +2271,7 @@ class TestFanAdaptRestoreOnRemoval:
         entry = MagicMock()
         entry.entry_id = "entry-fan"
         entry.unique_id = "3010100244154033"
-        entry.options = {} if cloud else {"modbus_tcp": True, "modbus_write": False}
+        entry.options = {} if cloud else {"modbus_tcp": True, "modbus_write": True}
         entry.data = {"username": "u", "password": "p"} if cloud else {}
         entry.runtime_data = None
         return entry
@@ -2364,6 +2364,24 @@ class TestFanAdaptRestoreOnRemoval:
             force=True
         )
         store_cls.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_modbus_writes_opted_out_is_a_noop(self, hass):
+        # Same consent gate as the away/curve hand-backs: a removal does
+        # not override the Modbus write opt-in.
+        from custom_components.qvantum import _async_restore_fan_adapt_on_removal
+
+        entry = self._entry()
+        entry.options = {"modbus_tcp": True, "modbus_write": False}
+        store = self._store()
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit"
+            ) as temporary,
+        ):
+            assert not await _async_restore_fan_adapt_on_removal(hass, entry)
+        temporary.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_disabled_state_is_a_noop(self, hass):

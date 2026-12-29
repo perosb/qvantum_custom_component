@@ -153,8 +153,9 @@ def qe_fan_adapt_allowed(
     from the answered metrics and must be QE, which excludes QG (brine /
     per-unit block, where bt14/bt15 are ground-source water, not air) and
     QA (fan without ventilation). Either way the regulation's own inputs
-    must be answered: bt14/bt15 (the air side), `fan_speed_2` (the write
-    target) and `fanspeedselector` (the mode the base applies in).
+    must be answered: bt15 (the air side), `fan_speed_2` (the write
+    target), `fanspeedselector` (the mode the base applies in) and
+    `time_to_defrost` (the defrost gate).
     """
     if model:
         prefix = model.split("-", 1)[0]
@@ -171,11 +172,13 @@ def qe_fan_adapt_allowed(
     # `time_to_defrost` is required too: without the flag the defrost gate
     # cannot see a defrost coming, so the entities must not exist on a
     # payload that never answers it (it is disabled-by-default and may be
-    # absent on a curated cloud payload).
+    # absent on a curated cloud payload). BT14 is deliberately not
+    # required: the regulation input is BT15 alone, and an answered-only
+    # key outside REQUIRED_METRICS would silently drop the entities when
+    # its diagnostic sensor is disabled while persisted regulation ran on.
     return all(
         _answered(values, key)
         for key in (
-            "bt14",
             "bt15",
             "fan_speed_2",
             "fanspeedselector",

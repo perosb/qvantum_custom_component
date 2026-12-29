@@ -120,8 +120,14 @@ class TestQeFanAdaptAllowed:
         values = qe_values(fanspeedselector=None, ventilation_filter_time_left=None)
         assert qe_fan_adapt_allowed(None, values) is False
 
+    def test_missing_bt14_still_allowed(self):
+        # BT14 is not a regulation input and sits outside REQUIRED_METRICS:
+        # disabling its sensor must not drop the entities while persisted
+        # regulation would otherwise keep stepping the fan headless.
+        assert qe_fan_adapt_allowed("QE-6", qe_values(bt14=None)) is True
+
     def test_missing_operational_keys(self):
-        for key in ("bt14", "bt15", "fan_speed_2", "fanspeedselector", "time_to_defrost"):
+        for key in ("bt15", "fan_speed_2", "fanspeedselector", "time_to_defrost"):
             values = qe_values(**{key: None})
             assert qe_fan_adapt_allowed("QE-6", values) is False, key
 
