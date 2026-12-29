@@ -551,9 +551,9 @@ decision, and `E501` would flag forty lines, most of them log format strings.
 B as B)` stays one statement — without it every alias gets its own block.
 Run it locally with `uv run --with ruff==0.17.6 ruff check --fix`.
 
-Type checking is a gate **only for the eight Home-Assistant-free modules** —
+Type checking is a gate **only for the nine Home-Assistant-free modules** —
 `numeric`, `efficiency`, `building`, `dhw_loss`, `plant_analytics`,
-`heating_curve`, `solar_gain`, `house_room` — listed in `mypy.ini` and run by the `types` job
+`heating_curve`, `solar_gain`, `house_room`, `ventilation` — listed in `mypy.ini` and run by the `types` job
 (`mypy==2.4.1`). They carry the curve's and the solar term's arithmetic, where a
 type error becomes a wrong number in the pump rather than a missing field in a
 report. The HA-facing modules are deliberately out: their

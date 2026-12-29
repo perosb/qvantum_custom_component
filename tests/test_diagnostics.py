@@ -565,6 +565,12 @@ async def test_modbus_mode_structure(hass):
     coordinator = _coordinator()
     coordinator.modbus_enabled = True
     coordinator.client = SimpleNamespace(writable=True)
+    coordinator.fan_adapt_enabled = True
+    coordinator.fan_adapt_base_pct = 65
+    coordinator.fan_adapt_ceiling_pct = 85
+    coordinator.fan_adapt_ceiling_setting_pct = 85
+    coordinator._fan_adapt_restore_pending = True
+    coordinator._fan_adapt_last_written_pct = 80
     timer = SimpleNamespace(restore_at=1712232000.0, unsub=object())
     runtime = _runtime(coordinator, extra_dhw=timer, client=coordinator.client)
     result = await async_get_config_entry_diagnostics(hass, _entry(runtime, data={}))
@@ -572,6 +578,14 @@ async def test_modbus_mode_structure(hass):
     assert result["coordinator"]["modbus_enabled"] is True
     assert result["coordinator"]["modbus_writable"] is True
     assert result["extra_dhw"] == {"restore_at": 1712232000.0, "armed": True}
+    assert result["fan_adapt"] == {
+        "enabled": True,
+        "base_pct": 65,
+        "ceiling_pct": 85,
+        "ceiling_setting_pct": 85,
+        "restore_pending": True,
+        "last_written_pct": 80,
+    }
     assert result["modbus_link"] == {
         "host": "Qvantum-HP",
         "port": 502,

@@ -3379,7 +3379,12 @@
    "max_heating_supply": 65,
    "stop_heating": 17,
    "fan_speed_2": 65,
-   "fanspeedselector": "normal"
+   "fanspeedselector": "normal",
+   "fan_adapt": {
+    "enabled": false,
+    "base_pct": null,
+    "ceiling_pct": null
+   }
   },
   "climate": {
    "outdoor_min_c": 3.4,

@@ -493,6 +493,12 @@ _ENTITY_PREFIXES = (
 #: thrown out of active control. Schema 35 shipped in 2026.12.16 with the old
 #: meaning, so this is a bump, not an edit in place; the total now equals the
 #: sum of `revert_reasons` minus `switched_off`.
+#: v36 also adds `plant.fan_adapt` (`enabled`, `base_pct`, `ceiling_pct`): while
+#: the adaptive fan regulation is active, `plant.fan_speed_2` holds an
+#: integration-stepped value rather than the commissioned one, so a pool row
+#: must say which it is — the same reason the curve's own writes travel in the
+#: `curve` block. `ceiling_pct` is the persisted user ceiling (null when never
+#: set; the effective default is not exported). Additive.
 SUMMARY_SCHEMA_VERSION = 36
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -720,9 +726,23 @@ def _plant_value(key: str, value: Any) -> Any:
     return _number(value)
 
 
-def plant_summary(values: Mapping[str, Any]) -> dict[str, Any]:
+def _fan_adapt_summary(fan_adapt: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Adaptive fan state for the plant block, coerced like the other fields."""
+    fan_adapt = fan_adapt if isinstance(fan_adapt, Mapping) else {}
+    return {
+        "enabled": fan_adapt.get("enabled") is True,
+        "base_pct": _number(fan_adapt.get("base_pct")),
+        "ceiling_pct": _number(fan_adapt.get("ceiling_pct")),
+    }
+
+
+def plant_summary(
+    values: Mapping[str, Any], fan_adapt: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Whitelisted control-loop settings, coerced to numbers or ``None``."""
-    return {key: _plant_value(key, values.get(key)) for key in PLANT_KEYS}
+    plant = {key: _plant_value(key, values.get(key)) for key in PLANT_KEYS}
+    plant["fan_adapt"] = _fan_adapt_summary(fan_adapt)
+    return plant
 
 
 def device_metadata(hass: Any, device_id: str, entry_id: str) -> Any:
@@ -1450,6 +1470,13 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
                 else None
             ),
             values=values,
+            fan_adapt={
+                "enabled": getattr(coordinator, "fan_adapt_enabled", False),
+                "base_pct": getattr(coordinator, "fan_adapt_base_pct", None),
+                "ceiling_pct": getattr(
+                    coordinator, "fan_adapt_ceiling_setting_pct", None
+                ),
+            },
             curve=getattr(runtime, "curve_coordinator", None),
             efficiency=getattr(efficiency, "data", None),
             observed_outdoor=observed,
@@ -1489,6 +1516,7 @@ def build_summary(
     transport: str,
     device: Any = None,
     values: Mapping[str, Any] | None = None,
+    fan_adapt: Mapping[str, Any] | None = None,
     curve: Any = None,
     efficiency: Any = None,
     verdicts: Mapping[str, Any] | None = None,
@@ -1509,7 +1537,7 @@ def build_summary(
         "device": device_summary(
             device, values or {}, curated_payload=transport == TRANSPORT_CLOUD
         ),
-        "plant": plant_summary(values or {}),
+        "plant": plant_summary(values or {}, fan_adapt),
         "climate": climate_summary(curve, observed_outdoor),
         "curve": curve_summary(curve),
         "counters": counters_summary(curve),

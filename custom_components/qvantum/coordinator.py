@@ -810,6 +810,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         return self._fan_pct_from_values(values)
 
     @property
+    def fan_adapt_ceiling_setting_pct(self) -> int | None:
+        """The persisted user ceiling, or ``None`` when never set (super default applies)."""
+        return self._fan_adapt_ceiling_pct
+
+    @property
     def fan_adapt_ceiling_pct(self) -> int:
         """Effective ceiling: the persisted user value, else the default for the base."""
         if self._fan_adapt_ceiling_pct is not None:

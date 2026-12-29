@@ -84,7 +84,7 @@ The integration refreshes the value at least every 4 minutes so the pump's watch
 
 ### Summary export and anonymous sharing (opt-in)
 
-`qvantum.export_summary` produces a compact, whitelist-built summary: pump model and firmware, settings, identified envelope/curve figures and counters. It contains no entity ids, names, coordinates, energy totals, schedules or series, and sends nothing by itself. Download it from `/api/qvantum/summary` or find `config/qvantum_summary.json`.
+`qvantum.export_summary` produces a compact, whitelist-built summary: pump model and firmware, settings (incl. adaptive fan state), identified envelope/curve figures and counters. It contains no entity ids, names, coordinates, energy totals, schedules or series, and sends nothing by itself. Download it from `/api/qvantum/summary` or find `config/qvantum_summary.json`.
 
 Sharing is **opt-in and never implied**: after a week a repair issue asks once, and accepting uploads the same summary every five days. Declining changes nothing else, including the adaptive curve. Details, field list and erasure: [docs/telemetry.md](docs/telemetry.md).
 
