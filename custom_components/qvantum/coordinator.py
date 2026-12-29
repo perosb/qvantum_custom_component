@@ -7,7 +7,7 @@ import logging
 import math
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -43,7 +43,7 @@ from qvantum_client.protocol import (
     QvantumModbusClientProtocol,
 )
 
-from .calculations import DhwCharge, QvantumCalculationsMixin
+from .calculations import DhwCharge, QvantumCalculationsMixin, _compressor_running
 from .const import (
     CONF_EXTERNAL_ROOM_TEMP_ENTITY,
     CONF_MODBUS_SCAN_INTERVAL,
@@ -86,6 +86,7 @@ from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
 from .heating_curve import room_reading_is_plausible
 from .house_room import normalized_offset, select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
+from .ventilation import default_ceiling_pct, fan_step, qe_fan_adapt_allowed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -486,6 +487,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._device_store: Store = Store(
             hass, 1, f"{DOMAIN}.device.{config_entry.entry_id}"
         )
+        self._fan_adapt_store: Store = Store(
+            hass, 1, f"{DOMAIN}.fan_adapt.{config_entry.entry_id}"
+        )
+        self._fan_adapt_enabled: bool = False
+        self._fan_adapt_base_pct: int | None = None
+        self._fan_adapt_ceiling_pct: int | None = None
+        self._fan_adapt_last_write_ts: float | None = None
+        self._fan_adapt_last_written_pct: int | None = None
+        self._fan_adapt_restore_pending: bool = False
         self._store_account_mismatch = False
 
         # External room temperature feed (Modbus holding 14). The EMA smooths
@@ -761,6 +771,275 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 self._last_shower_duration_min or 0.0,
                 self._last_tap_water_cap or 0.0,
             )
+
+    # -- Adaptive fan regulation (QE only; see ventilation.py) --
+
+    @property
+    def fan_adapt_enabled(self) -> bool:
+        """Whether adaptive fan regulation is switched on."""
+        return self._fan_adapt_enabled
+
+    @property
+    def fan_adapt_base_pct(self) -> int | None:
+        """Commissioned fan speed captured when regulation was enabled."""
+        return self._fan_adapt_base_pct
+
+    def fan_adapt_allowed(self) -> bool:
+        """QE-only gate for the fan-adapt entities (see ventilation.py)."""
+        values = (self.data or {}).get("values", {}) if self.data else {}
+        model = self._device.get("model") if isinstance(self._device, dict) else None
+        return qe_fan_adapt_allowed(model, values, curated_payload=is_cloud(self))
+
+    def _fan_pct_from_values(self, values: Mapping[str, Any]) -> int | None:
+        value = values.get("fan_speed_2")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return int(round(float(value)))
+
+    @staticmethod
+    def _fan_pct_from_store(value: object) -> int | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        pct = int(round(float(value)))
+        return pct if 0 <= pct <= 100 else None
+
+    def _fan_adapt_effective_base_pct(self) -> int | None:
+        if self._fan_adapt_base_pct is not None:
+            return self._fan_adapt_base_pct
+        values = (self.data or {}).get("values", {}) if self.data else {}
+        return self._fan_pct_from_values(values)
+
+    @property
+    def fan_adapt_ceiling_pct(self) -> int:
+        """Effective ceiling: the persisted user value, else the default for the base."""
+        if self._fan_adapt_ceiling_pct is not None:
+            return self._fan_adapt_ceiling_pct
+        base = self._fan_adapt_effective_base_pct()
+        return default_ceiling_pct(base) if base is not None else 90
+
+    async def async_restore_fan_adapt_state(self) -> None:
+        """Restore adaptive fan state from storage after a restart.
+
+        Errors (corrupted JSON, I/O failures) are caught and logged so that a
+        bad store file never prevents the integration from loading — the
+        regulation simply starts disabled from its defaults.
+        """
+        try:
+            data = await self._fan_adapt_store.async_load()
+        except Exception:
+            _LOGGER.warning(
+                "Failed to load fan adapt state from storage; starting with defaults",
+                exc_info=True,
+            )
+            return
+        if not isinstance(data, dict):
+            return
+        self._fan_adapt_enabled = data.get("enabled") is True
+        self._fan_adapt_base_pct = self._fan_pct_from_store(data.get("base_pct"))
+        self._fan_adapt_ceiling_pct = self._fan_pct_from_store(
+            data.get("ceiling_pct")
+        )
+        self._fan_adapt_restore_pending = data.get("restore_pending") is True
+
+    async def _persist_fan_adapt_state(self) -> None:
+        await self._fan_adapt_store.async_save(
+            {
+                "enabled": self._fan_adapt_enabled,
+                "base_pct": self._fan_adapt_base_pct,
+                "ceiling_pct": self._fan_adapt_ceiling_pct,
+                "restore_pending": self._fan_adapt_restore_pending,
+            }
+        )
+
+    async def async_set_fan_adapt_enabled(self, enabled: bool) -> None:
+        """Switch adaptive fan regulation (switch entity entry point).
+
+        Enabling captures the commissioned fan speed once and persists it;
+        the base is never re-captured from the register afterwards, or an
+        adapted value would become the new floor after a restart. Disabling
+        writes the captured base back.
+        """
+        if enabled:
+            if self._fan_adapt_base_pct is None:
+                values = (self.data or {}).get("values", {}) if self.data else {}
+                base = self._fan_pct_from_values(values)
+                if base is None:
+                    raise HomeAssistantError(
+                        "Fan speed is not available yet; cannot enable adaptive fan control"
+                    )
+                self._fan_adapt_base_pct = base
+            if self._fan_adapt_ceiling_pct is None:
+                self._fan_adapt_ceiling_pct = default_ceiling_pct(
+                    self._fan_adapt_base_pct
+                )
+            if self._fan_adapt_ceiling_pct <= self._fan_adapt_base_pct:
+                raise HomeAssistantError(
+                    "Adaptive fan ceiling must exceed the commissioned fan speed; "
+                    "raise the ceiling first"
+                )
+            self._fan_adapt_enabled = True
+            self._fan_adapt_restore_pending = False
+            self._fan_adapt_last_write_ts = None
+            self._fan_adapt_last_written_pct = None
+            await self._persist_fan_adapt_state()
+            return
+        self._fan_adapt_enabled = False
+        # Persist the pending restore *before* writing: if the write fails
+        # (transient transport error), the next poll retries it from here
+        # instead of leaving the pump at the adapted speed while HA reports
+        # the switch off.
+        self._fan_adapt_restore_pending = self._fan_adapt_base_pct is not None
+        await self._persist_fan_adapt_state()
+        if await self._async_write_fan_speed(
+            self._fan_adapt_base_pct, log_context="restore base on disable"
+        ):
+            self._fan_adapt_restore_pending = False
+            await self._persist_fan_adapt_state()
+
+    async def async_set_fan_adapt_ceiling(self, pct: float) -> None:
+        """Persist a user ceiling above the base (number entity entry point)."""
+        value = int(round(float(pct)))
+        if not 0 <= value <= 100:
+            raise HomeAssistantError("Adaptive fan ceiling must be between 0 and 100")
+        base = self._fan_adapt_effective_base_pct()
+        if base is not None and value <= base:
+            raise HomeAssistantError(
+                "Adaptive fan ceiling must exceed the commissioned fan speed"
+            )
+        self._fan_adapt_ceiling_pct = value
+        await self._persist_fan_adapt_state()
+
+    async def _async_write_fan_speed(self, pct: int | None, *, log_context: str) -> bool:
+        """Write ``fan_speed_2`` via ``update_setting`` with optimistic update."""
+        if pct is None:
+            return False
+        device_id = self.device_id
+        if not device_id:
+            _LOGGER.debug("Fan adapt: no device id to write (%s)", log_context)
+            return False
+        values = (self.data or {}).get("values", {}) if self.data else {}
+        if self._fan_pct_from_values(values) == pct:
+            self._fan_adapt_last_written_pct = pct
+            return True
+        try:
+            response = await self.client.update_setting(device_id, "fan_speed_2", pct)
+        except Exception:
+            _LOGGER.debug("Fan adapt write failed (%s)", log_context, exc_info=True)
+            return False
+        applied = result_applied(response)
+        if applied:
+            self._fan_adapt_last_written_pct = pct
+            self._fan_adapt_last_write_ts = time.monotonic()
+            # Optimistic update only against already-published data: on the
+            # first refresh `self.data` is still None and the helper would
+            # raise, and on later polls it would mutate the previous data
+            # dict that this refresh is about to replace. The fresh poll
+            # values carry the written register either way.
+            if isinstance(self.data, dict) and isinstance(
+                self.data.get("values"), dict
+            ):
+                await handle_setting_update_response(
+                    response, self, "values", "fan_speed_2", pct
+                )
+        return applied
+
+    async def _async_fan_adapt_step(self, values: Mapping[str, Any]) -> None:
+        """One regulation tick inside the poll: step the fan toward the BT15 band.
+
+        Inactive (compressor resting, not heating/DHW charging, or the fan
+        selector is not in normal mode) the commissioned base is restored
+        exactly once. Under the defrost flag nothing is written at all.
+        """
+        if self._fan_adapt_restore_pending:
+            # A disable/unload base restore that has not applied yet is
+            # retried here, once per poll, until it lands.
+            if self._fan_adapt_base_pct is not None and write_access(self):
+                if await self._async_write_fan_speed(
+                    self._fan_adapt_base_pct,
+                    log_context="retry base restore",
+                ):
+                    self._fan_adapt_restore_pending = False
+                    await self._persist_fan_adapt_state()
+            return
+        if not self._fan_adapt_enabled or self._fan_adapt_base_pct is None:
+            return
+        if not write_access(self):
+            # Regulation persisted across a loss of write access (Modbus
+            # writes switched off, cloud elevation expired): stay silent
+            # instead of calling update_setting every poll. The switch is
+            # unavailable in that state, so nothing writes either.
+            return
+        base = self._fan_adapt_base_pct
+        current = self._fan_pct_from_values(values)
+        if current is None:
+            return
+        defrost = values.get("time_to_defrost")
+        if defrost is True or defrost == 1:
+            return
+        speed_present = any(
+            isinstance(values.get(key), (int, float))
+            and not isinstance(values.get(key), bool)
+            for key in ("compressormeasuredspeed", "compressor_power")
+        )
+        running = speed_present and _compressor_running(values)
+        mode_active = values.get("hp_status") in (
+            HP_STATUS_HEATING,
+            HP_STATUS_HOT_WATER,
+        )
+        selector_normal = values.get("fanspeedselector") == "normal"
+        if not (running and mode_active and selector_normal):
+            if current != base and self._fan_adapt_last_written_pct != base:
+                await self._async_write_fan_speed(
+                    base, log_context="restore base while inactive"
+                )
+            return
+        bt15_raw = values.get("bt15")
+        bt15 = (
+            float(bt15_raw)
+            if isinstance(bt15_raw, (int, float)) and not isinstance(bt15_raw, bool)
+            else None
+        )
+        poll_seconds = (
+            self.update_interval.total_seconds() if self.update_interval else 120.0
+        )
+        seconds_since = (
+            time.monotonic() - self._fan_adapt_last_write_ts
+            if self._fan_adapt_last_write_ts is not None
+            else float("inf")
+        )
+        target = fan_step(
+            bt15=bt15,
+            compressor_running=True,
+            defrost_active=False,
+            current_pct=current,
+            base_pct=base,
+            ceiling_pct=self.fan_adapt_ceiling_pct,
+            seconds_since_write=seconds_since,
+            min_write_seconds=max(2 * poll_seconds, 300.0),
+        )
+        if target is not None and target != current:
+            await self._async_write_fan_speed(target, log_context="adaptive fan step")
+
+    async def async_restore_fan_adapt_on_unload(self) -> None:
+        """Best-effort base restore before unload.
+
+        A reload re-engages the regulation from the persisted state starting
+        at the base, and an entry removal goes through unload first — so
+        restoring here covers both without a fresh-client path. Failures are
+        logged by the write helper and never block the unload.
+        """
+        if self._fan_adapt_base_pct is None:
+            return
+        if not (self._fan_adapt_enabled or self._fan_adapt_restore_pending):
+            return
+        if not write_access(self):
+            return
+        values = (self.data or {}).get("values", {}) if self.data else {}
+        if self._fan_pct_from_values(values) == self._fan_adapt_base_pct:
+            return
+        await self._async_write_fan_speed(
+            self._fan_adapt_base_pct, log_context="restore base on unload"
+        )
 
     async def async_restore_cop_state(self) -> None:
         """Restore the last COP snapshot after a restart.
@@ -2164,6 +2443,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 await self._refresh_modbus_sw_version()
 
             self._count_defrosts(values)
+            await self._async_fan_adapt_step(values)
             self._derive_tap_water_capacity(values)
             self._async_sync_tap_water_capacity_issue()
             self._calculate_cop(values)

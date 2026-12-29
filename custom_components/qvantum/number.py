@@ -162,6 +162,11 @@ async def async_setup_entry(
             allowed_number_metrics.add(
                 "number_adaptive_curve_away_dhw_lowering"
             )
+    # Adaptive fan ceiling (QE only, same gate as the switch): a user-set
+    # maximum for the regulation, always above the commissioned base.
+    if coordinator.fan_adapt_allowed():
+        sensors.append(QvantumFanAdaptCeilingNumber(coordinator, device))
+        allowed_number_metrics.add("number_adaptive_fan_ceiling")
     room_sensors = getattr(coordinator, "external_room_temp_entities", None)
     if getattr(coordinator, "modbus_enabled", False) and isinstance(
         room_sensors, list
@@ -697,3 +702,48 @@ class QvantumCurveAwayDhwLoweringNumber(QvantumEntity, NumberEntity):
                 "Write access or adaptive curve control is not enabled"
             )
         await self._curve.async_set_away_dhw_lowering(value)
+
+
+class QvantumFanAdaptCeilingNumber(QvantumEntity, NumberEntity):
+    """Ceiling for the adaptive fan regulation (QE only; see ventilation.py).
+
+    The value is integration state, not a pump setting: it persists in the
+    fan_adapt store and must exceed the commissioned fan speed, which the
+    coordinator enforces on write.
+    """
+
+    _attr_icon = "mdi:fan"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 100.0
+    _attr_native_step = 5.0
+
+    def __init__(
+        self,
+        coordinator: QvantumDataUpdateCoordinator,
+        device: DeviceInfo,
+    ) -> None:
+        super().__init__(coordinator, "adaptive_fan_ceiling", device)
+        self._attr_unique_id = f"qvantum_number_adaptive_fan_ceiling_{self._hpid}"
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Stable English slug."""
+        return "adaptive_fan_ceiling"
+
+    @property
+    def native_value(self) -> float:
+        """Return the effective ceiling percentage."""
+        return float(self.coordinator.fan_adapt_ceiling_pct)
+
+    @property
+    def available(self) -> bool:
+        """Only offer the number when a write could actually persist."""
+        if not super().available:
+            return False
+        return self._has_write_access and self.coordinator.fan_adapt_allowed()
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Persist a new ceiling above the commissioned fan speed."""
+        self._require_write_access()
+        await self.coordinator.async_set_fan_adapt_ceiling(value)
+        self.async_write_ha_state()

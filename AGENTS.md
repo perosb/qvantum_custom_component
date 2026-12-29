@@ -52,7 +52,7 @@ custom_components/qvantum/
   services.py / services.yaml
   # pure math, no HA imports:
   numeric.py, efficiency.py, heating_curve.py, solar_gain.py, building.py,
-  dhw_loss.py, plant_analytics.py, house_room.py
+  dhw_loss.py, plant_analytics.py, house_room.py, ventilation.py
   open_meteo.py               # forecast/history fetch (temperature, GHI, wind)
   www/                        # Lovelace card (qvantum-curve-card.js)
   translations/               # cs da de en es fi fr hu nl pl sv
@@ -146,6 +146,13 @@ valid. Mechanics: `docs/client-library.md`.
 - Extra-DHW **duration** and its derived calc stay in HA. Cloud encodes minutes;
   Modbus writes Extra/Normal and `ExtraDhwTimer` restores Normal — construct the
   timer only when Modbus is enabled.
+- Adaptive fan regulation is **QE only** (`ventilation.py`, switch + ceiling
+  number): it writes `fan_speed_2` exclusively via `client.update_setting` (the
+  number entity's own path, both transports), captures the commissioned base
+  once at enable and persists it with the ceiling in the `fan_adapt` Store —
+  never re-captures from the register, or an adapted value becomes the new
+  floor after a restart. BT15 is the only regulation signal; BT22's DHW
+  full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
 - Sessions: cloud uses `async_get_clientsession(hass)` (never own one); Modbus
   uses HA 2026.9 `async_get_unit` and the client never opens/closes TCP. Poll
   `latency` is coordinator telemetry, not a register. Prefer named setters:

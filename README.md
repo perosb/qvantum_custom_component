@@ -43,7 +43,7 @@ Sign in with your Qvantum account email and password.
 - **Efficiency analytics:** COP and rolling SCOP, auxiliary-heat share, heat-loss coefficient, degree hours, weather-normalized consumption, DHW standing loss, DHW heat-meter check, compressor cycling/speed/power and an A–F health grade — no extra hardware. [Details →](docs/derived-metrics.md)
 - **Thermal mass:** Envelope time constant and heat capacity identified from cool-downs.
 - **Solar:** Current irradiance and a self-calibrated solar-gain estimate from Open-Meteo; no PV system required.
-- **Control and hot water:** Operation modes, targets, vacation mode, ventilation, settings, and a `water_heater` entity with Eco/Normal/Extra/Smart/Off modes.
+- **Control and hot water:** Operation modes, targets, vacation mode, ventilation (incl. adaptive fan regulation on QE), settings, and a `water_heater` entity with Eco/Normal/Extra/Smart/Off modes.
 - **Energy Dashboard:** Compressor, heating, DHW, additional and total energy sensors are ready for one-click setup.
 - **Device automations:** Triggers and conditions for defrost, compressor blocking, freeze protection, connectivity and ventilation filter.
 - **External room temperature feed:** Sends one or more Home Assistant room sensors (with per-sensor offsets) to the pump as its external room temperature.

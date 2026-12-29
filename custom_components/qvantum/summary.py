@@ -57,6 +57,7 @@ from .statistics import (
     async_statistics_during_period,
     resolve_statistic_entity_ids,
 )
+from .ventilation import device_capabilities
 
 #: Where the summary can be downloaded while logged in. The browser session
 #: carries the auth, so no token travels in the URL.
@@ -759,67 +760,6 @@ def _display_firmware(sw_version: object) -> str | None:
     if text is None:
         return None
     return text.split("/", 1)[0] or None
-
-
-def _answered(values: Mapping[str, Any] | None, key: str) -> bool:
-    """True when the payload carries a real answer for ``key``.
-
-    A key in the dict is not an answer. The cloud is asked for a fixed name
-    list — `ventilation_filter_time_left` is in `REQUIRED_METRICS` on every
-    install, because the filter calendar reads it — so a pump without the
-    register still has the name in its payload. Only a value separates the two.
-    """
-    if not isinstance(values, Mapping):
-        return False
-    return values.get(key) is not None
-
-
-#: Metric keys that identify a hardware family when the model string is absent.
-#: The per-compressor-unit block and the brine pump exist on the ground-source
-#: units; the ventilation filter/selector is the exhaust-air side; an air-source
-#: fan without ventilation is the air/water family. BT14/BT15 are deliberately
-#: **not** family evidence: they are evaporator air on QE/QA but ground-source
-#: water on QG, and the two-unit block is optional on a single-unit QG.
-#: `fan_speed_2` (the cloud's `fan_speed_reduced`) is not evidence either: every
-#: family answers that setting, so counting it made `ventilation` true on a
-#: QA-15 and a QG-14 (measured on the pool 2026-12-04).
-def device_capabilities(
-    values: Mapping[str, Any] | None, *, curated_payload: bool = False
-) -> tuple[str | None, dict[str, Any]]:
-    """Family inferred from the answered metrics, plus the evidence behind it.
-
-    ``curated_payload`` is the cloud, whose payload is a fixed list rather than
-    the pump's own answer set: every name is requested on every model, so the
-    inventory says nothing about the hardware. The capabilities still travel
-    (they describe what the payload held), but no family is inferred from them;
-    a model-less cloud entry is `null`, which is the honest answer. The case the
-    inference exists for is Modbus, where the register set is the answer set.
-    """
-    keys = {str(key) for key in values} if isinstance(values, Mapping) else set()
-    units = [
-        prefix for prefix in ("ep10_", "ep11_") if any(key.startswith(prefix) for key in keys)
-    ]
-    capabilities = {
-        "air_side": any(_answered(values, key) for key in ("bt14", "bt15")),
-        "ventilation": any(
-            _answered(values, key)
-            for key in ("ventilation_filter_time_left", "fanspeedselector")
-        ),
-        "fan": _answered(values, "fanrpm"),
-        "compressor_units": len(units),
-        "brine": any(key.endswith("brine_pump") for key in keys),
-    }
-    if curated_payload:
-        return None, capabilities
-    if units or capabilities["brine"]:
-        family = "QG"
-    elif capabilities["ventilation"]:
-        family = "QE"
-    elif capabilities["fan"]:
-        family = "QA"
-    else:
-        family = None
-    return family, capabilities
 
 
 def device_summary(

@@ -355,6 +355,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: MyConfigEntry) ->
     await curve_coordinator.async_restore()
     await coordinator.async_restore_dhw_state()
     await coordinator.async_restore_cop_state()
+    await coordinator.async_restore_fan_adapt_state()
     await coordinator.async_config_entry_first_refresh()
 
     # HTTP mode needs live cloud metadata. Modbus mode only needs a device id
@@ -825,6 +826,17 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: MyConfigEntry) -
     unloads; this integration never closes it.
     """
     runtime = getattr(config_entry, "runtime_data", None)
+
+    # Hand the fan back to its commissioned speed while the client is still
+    # alive; a reload re-engages regulation from the persisted state, and a
+    # removal goes through this unload first.
+    if runtime is not None:
+        main_coordinator = getattr(runtime, "coordinator", None)
+        if main_coordinator is not None:
+            try:
+                await main_coordinator.async_restore_fan_adapt_on_unload()
+            except Exception as err:
+                _LOGGER.debug("Failed restoring fan adapt base on unload: %s", err)
 
     # Stop scheduled updates and cancel in-flight coordinator refreshes first.
     if runtime is not None:

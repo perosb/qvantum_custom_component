@@ -1,0 +1,184 @@
+"""Adaptive exhaust-air fan regulation: pure helpers, no Home Assistant imports.
+
+The regulation holds the evaporator's air side near its working point by
+stepping ``fan_speed_2`` (holding 69, ``fan_speed_reduced``) in 5 % steps
+around the commissioned base value. The signal is BT15 (extract air leaving
+the evaporator): measured on a live QE-6 (2026-12-29) it responds monotonic
+to fan steps in every regime — low-load heating (step sweep below), high-load
+heating (BT15 −9.9 °C at the commissioned 65 %) and DHW charging (BT15 down
+to −10 °C at full compressor load). BT22 is deliberately **not** a signal
+here: at DHW full load it reads +8…+20 °C regardless of fan step, above the
+suction temperature BT23 and far below the liquid temperature BT21, which no
+in-stream placement explains (see ``docs/qe-architecture.md`` §3.2). In
+heating mode BT22 is sane, but one signal that works everywhere beats a
+mode-switched pair.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+#: BT15 dead band: below the low edge the fan steps up, above the high edge
+#: (and only while above the commissioned base) it steps back down.
+BT15_LOW_C = -1.0
+BT15_HIGH_C = 1.0
+
+#: One regulation step, the register's own granularity in the number entity.
+FAN_STEP_PCT = 5
+
+#: Hard ceiling default: the user-facing number defaults to at least this,
+#: capped by the register range, and never below the base plus one step.
+FAN_CEILING_DEFAULT_PCT = 90
+FAN_PCT_MAX = 100
+
+
+def default_ceiling_pct(base_pct: int) -> int:
+    """Default ceiling for a commissioned base value.
+
+    ``min(100, max(90, base + 5))``: at least the usual 90 % ceiling, at
+    least one step above the base, never above the register range. A base of
+    100 yields 100 — equal to the base, which the switch activation refuses
+    (no valid ceiling exists above a maximal base)."""
+    return min(FAN_PCT_MAX, max(FAN_CEILING_DEFAULT_PCT, base_pct + FAN_STEP_PCT))
+
+
+def fan_step(
+    *,
+    bt15: float | None,
+    compressor_running: bool,
+    defrost_active: bool,
+    current_pct: int,
+    base_pct: int,
+    ceiling_pct: int,
+    seconds_since_write: float,
+    min_write_seconds: float,
+) -> int | None:
+    """Next fan percentage, or ``None`` for no write this poll.
+
+    Bounds corrections come first and bypass the throttle: a current value
+    above the (possibly just-lowered) ceiling writes straight down to the
+    ceiling, and a manual write below the commissioned base is corrected
+    back. Everything else waits out ``min_write_seconds`` so the previous
+    step's effect is visible in BT15 before the next one.
+    """
+    if defrost_active or not compressor_running or bt15 is None:
+        return None
+    if current_pct > ceiling_pct:
+        return ceiling_pct
+    if current_pct < base_pct:
+        return base_pct
+    if seconds_since_write < min_write_seconds:
+        return None
+    if bt15 < BT15_LOW_C:
+        stepped = min(ceiling_pct, current_pct + FAN_STEP_PCT)
+    elif bt15 > BT15_HIGH_C and current_pct > base_pct:
+        stepped = max(base_pct, current_pct - FAN_STEP_PCT)
+    else:
+        return None
+    return stepped if stepped != current_pct else None
+
+
+def _answered(values: Mapping[str, Any] | None, key: str) -> bool:
+    """True when the payload carries a real answer for ``key``.
+
+    A key in the dict is not an answer. The cloud is asked for a fixed name
+    list — `ventilation_filter_time_left` is in `REQUIRED_METRICS` on every
+    install, because the filter calendar reads it — so a pump without the
+    register still has the name in its payload. Only a value separates the two.
+    """
+    if not isinstance(values, Mapping):
+        return False
+    return values.get(key) is not None
+
+
+#: Metric keys that identify a hardware family when the model string is absent.
+#: The per-compressor-unit block and the brine pump exist on the ground-source
+#: units; the ventilation filter/selector is the exhaust-air side; an air-source
+#: fan without ventilation is the air/water family. BT14/BT15 are deliberately
+#: **not** family evidence: they are evaporator air on QE/QA but ground-source
+#: water on QG, and the two-unit block is optional on a single-unit QG.
+#: `fan_speed_2` (the cloud's `fan_speed_reduced`) is not evidence either: every
+#: family answers that setting, so counting it made `ventilation` true on a
+#: QA-15 and a QG-14 (measured on the pool 2026-12-04).
+def device_capabilities(
+    values: Mapping[str, Any] | None, *, curated_payload: bool = False
+) -> tuple[str | None, dict[str, Any]]:
+    """Family inferred from the answered metrics, plus the evidence behind it.
+
+    ``curated_payload`` is the cloud, whose payload is a fixed list rather than
+    the pump's own answer set: every name is requested on every model, so the
+    inventory says nothing about the hardware. The capabilities still travel
+    (they describe what the payload held), but no family is inferred from them;
+    a model-less cloud entry is `null`, which is the honest answer. The case the
+    inference exists for is Modbus, where the register set is the answer set.
+    """
+    keys = {str(key) for key in values} if isinstance(values, Mapping) else set()
+    units = [
+        prefix for prefix in ("ep10_", "ep11_") if any(key.startswith(prefix) for key in keys)
+    ]
+    capabilities = {
+        "air_side": any(_answered(values, key) for key in ("bt14", "bt15")),
+        "ventilation": any(
+            _answered(values, key)
+            for key in ("ventilation_filter_time_left", "fanspeedselector")
+        ),
+        "fan": _answered(values, "fanrpm"),
+        "compressor_units": len(units),
+        "brine": any(key.endswith("brine_pump") for key in keys),
+    }
+    if curated_payload:
+        return None, capabilities
+    if units or capabilities["brine"]:
+        family = "QG"
+    elif capabilities["ventilation"]:
+        family = "QE"
+    elif capabilities["fan"]:
+        family = "QA"
+    else:
+        family = None
+    return family, capabilities
+
+
+def qe_fan_adapt_allowed(
+    model: str | None,
+    values: Mapping[str, Any] | None,
+    *,
+    curated_payload: bool = False,
+) -> bool:
+    """Whether the adaptive fan entities may exist on this pump. QE only.
+
+    A known model decides by prefix (``QE`` yes, ``QA``/``QH``/``QG`` never).
+    Without a model string — Modbus reports none — the family is inferred
+    from the answered metrics and must be QE, which excludes QG (brine /
+    per-unit block, where bt14/bt15 are ground-source water, not air) and
+    QA (fan without ventilation). Either way the regulation's own inputs
+    must be answered: bt14/bt15 (the air side), `fan_speed_2` (the write
+    target) and `fanspeedselector` (the mode the base applies in).
+    """
+    if model:
+        prefix = model.split("-", 1)[0]
+        if prefix not in ("QE", "QA", "QH", "QG"):
+            return False
+        if prefix != "QE":
+            return False
+    else:
+        family, _capabilities = device_capabilities(
+            values, curated_payload=curated_payload
+        )
+        if family != "QE":
+            return False
+    # `time_to_defrost` is required too: without the flag the defrost gate
+    # cannot see a defrost coming, so the entities must not exist on a
+    # payload that never answers it (it is disabled-by-default and may be
+    # absent on a curated cloud payload).
+    return all(
+        _answered(values, key)
+        for key in (
+            "bt14",
+            "bt15",
+            "fan_speed_2",
+            "fanspeedselector",
+            "time_to_defrost",
+        )
+    )

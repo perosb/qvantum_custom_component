@@ -468,6 +468,12 @@ REQUIRED_METRICS = [
     # the moment the coarse energy counters step have almost always cleared, so
     # this is what attributes element energy to the tank instead of losing it.
     "additiondhwdemand",
+    # Required by the adaptive fan regulation's defrost gate on both
+    # transports: the binary sensor itself is disabled by default, so
+    # without this the flag never reaches the payload and a cloud entry's
+    # gate would be blind (the gate also requires the flag to be answered
+    # before it creates the fan entities at all).
+    "time_to_defrost",
     *HEATING_CURVE_HTTP_KEYS.values(),
 ]
 

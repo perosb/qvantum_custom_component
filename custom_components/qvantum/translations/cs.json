@@ -61,6 +61,9 @@
       },
       "adaptive_curve_away_mode": {
         "name": "Adaptivní topná křivka: pryč"
+      },
+      "adaptive_fan_control": {
+        "name": "Adaptivní řízení ventilátoru"
       }
     },
     "select": {
@@ -858,6 +861,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Adaptivní topná křivka: snížení pryč"
+      },
+      "adaptive_fan_ceiling": {
+        "name": "Adaptivní řízení ventilátoru: strop"
       },
       "room_sensor_offset": {
         "name": "Offset senzoru místnosti: {sensor}"

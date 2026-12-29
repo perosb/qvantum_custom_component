@@ -1,0 +1,365 @@
+"""Tests for the adaptive fan regulation wiring on the main coordinator."""
+
+from datetime import timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from homeassistant.exceptions import HomeAssistantError
+
+from custom_components.qvantum.const import DOMAIN, HP_STATUS_HEATING, HP_STATUS_HOT_WATER
+from custom_components.qvantum.coordinator import QvantumDataUpdateCoordinator
+from tests.conftest import make_client_mock
+
+
+def _values(**overrides):
+    values = {
+        "hpid": "dev1",
+        "bt14": 20.8,
+        "bt15": 0.1,
+        "fan_speed_2": 65,
+        "fanspeedselector": "normal",
+        "compressormeasuredspeed": 1500,
+        "hp_status": HP_STATUS_HEATING,
+        "time_to_defrost": 0,
+    }
+    values.update(overrides)
+    return values
+
+
+def _make_coordinator(values=None, model="QE-6"):
+    with patch(
+        "homeassistant.helpers.update_coordinator.DataUpdateCoordinator.__init__"
+    ) as mock_super_init:
+        mock_super_init.return_value = None
+        mock_hass = MagicMock()
+        mock_hass.data = {DOMAIN: MagicMock()}
+        config_entry = MagicMock()
+        config_entry.options.get.return_value = 30
+        config_entry.unique_id = "dev1"
+        config_entry.entry_id = "entry1"
+        client = make_client_mock(modbus=True)
+        client.update_setting = AsyncMock(return_value={"status": "APPLIED"})
+        coordinator = QvantumDataUpdateCoordinator(
+            mock_hass, config_entry, client=client
+        )
+    coordinator.data = {"values": _values() if values is None else values}
+    coordinator._device = {"id": "dev1", "model": model}
+    coordinator.async_set_updated_data = MagicMock()
+    coordinator.update_interval = timedelta(seconds=30)
+    return coordinator
+
+
+@pytest.fixture
+def coordinator():
+    return _make_coordinator()
+
+
+class TestEnableDisable:
+    @pytest.mark.asyncio
+    async def test_enable_captures_base_and_default_ceiling(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+
+        assert coordinator.fan_adapt_enabled is True
+        assert coordinator.fan_adapt_base_pct == 65
+        assert coordinator.fan_adapt_ceiling_pct == 90
+
+    @pytest.mark.asyncio
+    async def test_enable_refuses_when_ceiling_not_above_base(self, coordinator):
+        coordinator._fan_adapt_ceiling_pct = 65
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_enabled(True)
+        assert coordinator.fan_adapt_enabled is False
+
+    @pytest.mark.asyncio
+    async def test_enable_without_fan_value_raises(self, coordinator):
+        coordinator.data = {"values": _values(fan_speed_2=None)}
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_enabled(True)
+
+    @pytest.mark.asyncio
+    async def test_disable_writes_base_back(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"]["fan_speed_2"] = 80
+
+        await coordinator.async_set_fan_adapt_enabled(False)
+
+        assert coordinator.fan_adapt_enabled is False
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+
+class TestCeiling:
+    @pytest.mark.asyncio
+    async def test_ceiling_at_or_below_base_rejected(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_ceiling(65)
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_ceiling(60)
+
+    @pytest.mark.asyncio
+    async def test_ceiling_above_base_persists(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        await coordinator.async_set_fan_adapt_ceiling(75)
+        assert coordinator.fan_adapt_ceiling_pct == 75
+
+
+class TestRestore:
+    @pytest.mark.asyncio
+    async def test_restore_keeps_stored_base_not_register_value(self, coordinator):
+        coordinator._fan_adapt_store.async_load = AsyncMock(
+            return_value={"enabled": True, "base_pct": 65, "ceiling_pct": 85}
+        )
+        # The register currently sits at an adapted value; the base must come
+        # from the store, never be re-captured from the register.
+        coordinator.data["values"]["fan_speed_2"] = 80
+
+        await coordinator.async_restore_fan_adapt_state()
+
+        assert coordinator.fan_adapt_enabled is True
+        assert coordinator.fan_adapt_base_pct == 65
+        assert coordinator.fan_adapt_ceiling_pct == 85
+
+
+class TestStep:
+    @pytest.mark.asyncio
+    async def test_steps_up_when_bt15_starved(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_no_write_during_defrost(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, time_to_defrost=1)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_no_write_when_compressor_still(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, compressormeasuredspeed=0)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_restores_base_once_when_compressor_stops(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            compressormeasuredspeed=0, fan_speed_2=80
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+        # data now says 65 (optimistic update applied); a second tick writes
+        # nothing more.
+        coordinator.client.update_setting.reset_mock()
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_ceiling_lowered_below_current_writes_down_next_poll(
+        self, coordinator
+    ):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        await coordinator.async_set_fan_adapt_ceiling(75)
+        coordinator.data["values"].update(fan_speed_2=85, bt15=0.0)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 75
+        )
+
+    @pytest.mark.asyncio
+    async def test_dhw_mode_regulates_too(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            hp_status=HP_STATUS_HOT_WATER, bt15=-9.3, compressormeasuredspeed=4800
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_selector_not_normal_restores_base(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(fanspeedselector="extra", fan_speed_2=80)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+
+class TestReviewFixes:
+    """Regression tests for the pre-PR review findings."""
+
+    @pytest.mark.asyncio
+    async def test_first_poll_write_does_not_crash_on_missing_data(self, coordinator):
+        # Persisted enabled state, first refresh: coordinator.data is still
+        # None while the poll's fresh values carry a starved BT15. The write
+        # must apply and bookkeep without the optimistic-update helper
+        # dereferencing the missing data dict.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data = None
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_written_pct == 70
+
+    @pytest.mark.asyncio
+    async def test_no_poll_writes_without_write_access(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, compressormeasuredspeed=4483)
+        with patch(
+            "custom_components.qvantum.coordinator.write_access", return_value=False
+        ):
+            await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_failed_disable_restore_is_retried_next_poll(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"]["fan_speed_2"] = 80
+        coordinator.client.update_setting = AsyncMock(
+            side_effect=[RuntimeError("boom"), {"status": "APPLIED"}]
+        )
+
+        await coordinator.async_set_fan_adapt_enabled(False)
+        assert coordinator._fan_adapt_restore_pending is True
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        assert coordinator._fan_adapt_restore_pending is False
+        assert coordinator.client.update_setting.await_count == 2
+
+
+class TestGate:
+    def test_qe_model_allowed(self, coordinator):
+        assert coordinator.fan_adapt_allowed() is True
+
+    def test_qg_model_never_allowed(self):
+        coord = _make_coordinator(model="QG-14")
+        assert coord.fan_adapt_allowed() is False
+
+    def test_qa_model_never_allowed(self):
+        coord = _make_coordinator(model="QA-15")
+        assert coord.fan_adapt_allowed() is False
+
+    def test_unknown_model_modbus_qe_values_allowed(self):
+        coord = _make_coordinator(model=None)
+        assert coord.fan_adapt_allowed() is True
+
+    def test_unknown_model_with_brine_block_rejected(self):
+        values = _values(ep10_compressor_rpm=2000)
+        coord = _make_coordinator(values=values, model=None)
+        assert coord.fan_adapt_allowed() is False
+
+
+class TestPlatformSetup:
+    """The gate decides entity creation on both platforms."""
+
+    @pytest.mark.asyncio
+    async def test_number_setup_creates_ceiling_only_when_allowed(self, hass):
+        from homeassistant.helpers.device_registry import DeviceInfo
+
+        from custom_components.qvantum import RuntimeData
+        from custom_components.qvantum.number import (
+            QvantumFanAdaptCeilingNumber,
+            async_setup_entry,
+        )
+
+        coordinator = _make_coordinator()
+        device = DeviceInfo(
+            identifiers={("qvantum", "qvantum-dev1")},
+            manufacturer="Qvantum",
+            model="QE-6",
+        )
+        config_entry = MagicMock()
+        config_entry.runtime_data = RuntimeData(
+            coordinator=coordinator, device=device, client=coordinator.client
+        )
+        added = []
+        with patch("custom_components.qvantum.number.cleanup_disabled_entities"):
+            await async_setup_entry(
+                hass, config_entry, lambda entities: added.extend(entities)
+            )
+        assert any(isinstance(e, QvantumFanAdaptCeilingNumber) for e in added)
+
+        # A QG entry gets no ceiling number.
+        qg_coordinator = _make_coordinator(model="QG-14")
+        config_entry.runtime_data = RuntimeData(
+            coordinator=qg_coordinator, device=device, client=qg_coordinator.client
+        )
+        added = []
+        with patch("custom_components.qvantum.number.cleanup_disabled_entities"):
+            await async_setup_entry(
+                hass, config_entry, lambda entities: added.extend(entities)
+            )
+        assert not any(isinstance(e, QvantumFanAdaptCeilingNumber) for e in added)
+
+    @pytest.mark.asyncio
+    async def test_switch_setup_creates_fan_switch_only_when_allowed(self, hass):
+        from homeassistant.helpers.device_registry import DeviceInfo
+
+        from custom_components.qvantum import RuntimeData
+        from custom_components.qvantum.switch import (
+            QvantumFanAdaptSwitch,
+            async_setup_entry,
+        )
+
+        coordinator = _make_coordinator()
+        device = DeviceInfo(
+            identifiers={("qvantum", "qvantum-dev1")},
+            manufacturer="Qvantum",
+            model="QE-6",
+        )
+        config_entry = MagicMock()
+        config_entry.runtime_data = RuntimeData(
+            coordinator=coordinator, device=device, client=coordinator.client
+        )
+        added = []
+        with patch(
+            "custom_components.qvantum.switch.finalize_platform_setup"
+        ) as finalize:
+            await async_setup_entry(
+                hass, config_entry, lambda entities: added.extend(entities)
+            )
+        assert finalize.called
+        assert any(isinstance(e, QvantumFanAdaptSwitch) for e in finalize.call_args[0][3])
+
+        qg_coordinator = _make_coordinator(model="QG-14")
+        config_entry.runtime_data = RuntimeData(
+            coordinator=qg_coordinator, device=device, client=qg_coordinator.client
+        )
+        with patch(
+            "custom_components.qvantum.switch.finalize_platform_setup"
+        ) as finalize:
+            await async_setup_entry(hass, config_entry, lambda entities: None)
+        assert not any(
+            isinstance(e, QvantumFanAdaptSwitch) for e in finalize.call_args[0][3]
+        )

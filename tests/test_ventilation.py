@@ -1,0 +1,147 @@
+"""Tests for the pure adaptive fan regulation helpers (ventilation.py)."""
+
+import pytest
+
+from custom_components.qvantum.ventilation import (
+    default_ceiling_pct,
+    fan_step,
+    qe_fan_adapt_allowed,
+)
+
+BASE = 65
+CEILING = 90
+
+
+def step(**overrides):
+    kwargs = {
+        "bt15": 0.0,
+        "compressor_running": True,
+        "defrost_active": False,
+        "current_pct": BASE,
+        "base_pct": BASE,
+        "ceiling_pct": CEILING,
+        "seconds_since_write": 3600.0,
+        "min_write_seconds": 300.0,
+    }
+    kwargs.update(overrides)
+    return fan_step(**kwargs)
+
+
+class TestFanStep:
+    def test_deadband_holds(self):
+        assert step(bt15=-1.0) is None
+        assert step(bt15=0.0) is None
+        assert step(bt15=1.0) is None
+
+    def test_steps_up_below_band(self):
+        assert step(bt15=-1.1) == 70
+        assert step(bt15=-10.0, current_pct=80) == 85
+
+    def test_steps_down_above_band_never_below_base(self):
+        assert step(bt15=1.1, current_pct=75) == 70
+        assert step(bt15=4.6, current_pct=70) == 65
+        # At the base there is nowhere down to go.
+        assert step(bt15=4.6, current_pct=BASE) is None
+
+    def test_ceiling_clamps(self):
+        assert step(bt15=-5.0, current_pct=90) is None
+        assert step(bt15=-5.0, current_pct=85) == 90
+
+    def test_no_write_when_not_running_or_defrosting(self):
+        assert step(bt15=-10.0, compressor_running=False) is None
+        assert step(bt15=-10.0, defrost_active=True) is None
+        assert step(bt15=-10.0, defrost_active=True, current_pct=85) is None
+
+    def test_no_write_without_bt15(self):
+        assert step(bt15=None) is None
+
+    def test_throttle_blocks_regular_steps(self):
+        assert step(bt15=-5.0, seconds_since_write=60.0) is None
+        assert step(bt15=-5.0, seconds_since_write=299.0) is None
+        assert step(bt15=-5.0, seconds_since_write=300.0) == 70
+
+    def test_ceiling_correction_bypasses_throttle(self):
+        # A ceiling lowered under the current value writes down immediately.
+        assert step(current_pct=85, ceiling_pct=75, seconds_since_write=0.0) == 75
+
+    def test_below_base_correction_bypasses_throttle(self):
+        assert step(current_pct=55, seconds_since_write=0.0) == BASE
+
+
+class TestDefaultCeiling:
+    def test_typical_base(self):
+        assert default_ceiling_pct(65) == 90
+
+    def test_high_base_raises_ceiling_at_least_one_step(self):
+        assert default_ceiling_pct(90) == 95
+        assert default_ceiling_pct(95) == 100
+
+    def test_maximal_base_has_no_headroom(self):
+        assert default_ceiling_pct(100) == 100
+
+
+def qe_values(**overrides):
+    values = {
+        "bt14": 20.8,
+        "bt15": 0.1,
+        "fan_speed_2": 65,
+        "fanspeedselector": "normal",
+        "time_to_defrost": 0,
+        "ventilation_filter_time_left": 4000,
+        "fanrpm": 2204,
+    }
+    values.update(overrides)
+    return values
+
+
+class TestQeFanAdaptAllowed:
+    def test_known_qe_model(self):
+        assert qe_fan_adapt_allowed("QE-6", qe_values()) is True
+        assert qe_fan_adapt_allowed("QE-4", qe_values()) is True
+
+    def test_known_other_models_never(self):
+        assert qe_fan_adapt_allowed("QA-15", qe_values()) is False
+        assert qe_fan_adapt_allowed("QH100", qe_values()) is False
+        assert qe_fan_adapt_allowed("QG-14", qe_values()) is False
+        assert qe_fan_adapt_allowed("QG-12", qe_values()) is False
+
+    def test_unknown_model_inferred_qe(self):
+        assert qe_fan_adapt_allowed(None, qe_values()) is True
+
+    def test_unknown_model_qg_by_per_unit_block(self):
+        values = qe_values(ep10_compressor_rpm=2000, ep11_compressor_rpm=2000)
+        assert qe_fan_adapt_allowed(None, values) is False
+
+    def test_unknown_model_qg_by_brine(self):
+        values = qe_values(ep10_brine_pump=1)
+        assert qe_fan_adapt_allowed(None, values) is False
+
+    def test_unknown_model_without_ventilation_evidence(self):
+        values = qe_values(fanspeedselector=None, ventilation_filter_time_left=None)
+        assert qe_fan_adapt_allowed(None, values) is False
+
+    def test_missing_operational_keys(self):
+        for key in ("bt14", "bt15", "fan_speed_2", "fanspeedselector", "time_to_defrost"):
+            values = qe_values(**{key: None})
+            assert qe_fan_adapt_allowed("QE-6", values) is False, key
+
+    def test_curated_payload_without_model_is_never_inferred(self):
+        assert (
+            qe_fan_adapt_allowed(None, qe_values(), curated_payload=True) is False
+        )
+
+    def test_curated_payload_with_qe_model(self):
+        assert (
+            qe_fan_adapt_allowed("QE-6", qe_values(), curated_payload=True) is True
+        )
+
+    def test_unknown_model_string(self):
+        assert qe_fan_adapt_allowed("XX-1", qe_values()) is False
+
+
+@pytest.mark.parametrize("base", [50, 65, 80, 90, 95])
+def test_default_ceiling_above_base(base):
+    ceiling = default_ceiling_pct(base)
+    assert ceiling > base
+    assert ceiling <= 100
+    assert ceiling % 5 == 0
