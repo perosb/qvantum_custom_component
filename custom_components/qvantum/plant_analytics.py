@@ -83,6 +83,29 @@ def _clamp01(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
+def two_unit_runtime_scale(
+    *, has_ep10: bool, has_ep11: bool, model: str | None
+) -> float:
+    """Multiplier for the legacy run-time counter delta on two-unit QG.
+
+    Measured on a QG-14 (hourly data 2026-10-11 → 2026-12-29, issue #459):
+    input 88 advances only ~0.5 h per clock hour whenever the compressor
+    runs at all — identical rates for single-unit and dual-unit hours —
+    while the energy counter (95/96) sums both units. Scaling the delta
+    by 2 recovers wall-clock compressor-on time for duty and for the
+    starts-per-running-hour denominator. Two-unit evidence is either both
+    per-unit speed series answered (Modbus block) or the two-unit model
+    names (QG-14, renamed QG-12); single-unit QG-7/QG-6 and every other
+    family keep scale 1.0 — their counter semantics are not measured to
+    run at half rate, and absence of evidence must not rescale them.
+    """
+    if has_ep10 and has_ep11:
+        return 2.0
+    if model in ("QG-14", "QG-12"):
+        return 2.0
+    return 1.0
+
+
 def starts_per_hour(
     starts_delta: object,
     run_hours_delta: object,

@@ -160,8 +160,9 @@ advances only ~0.48–0.50 h per clock hour whenever the compressor runs at
 all — the same rate for single-unit and dual-unit hours (same dataset) —
 so `compressor_run_hours_24h` and the derived `compressor_duty_cycle` read
 roughly half the true on-time on two-unit QG, and starts-per-running-hour
-roughly double. Cross-family comparisons of those fields need that
-reservation; the energy counters are unaffected. `[L]`
+roughly double. The integration scales the run-time delta ×2 for two-unit
+pumps from schema 36 (edited in place before any release carried it; see
+`docs/telemetry.md`); the energy counters were never affected. `[L]`
 
 ## 5. Alarm codes seen in the app but missing from the public list
 

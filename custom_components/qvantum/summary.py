@@ -502,6 +502,12 @@ _ENTITY_PREFIXES = (
 #: is not exported); `model` reports the per-installation BT15 feed-forward
 #: fit's health (validity gates, sample count, residual spread, R²) without
 #: its coefficients. Additive.
+#: v36 also rescales the run-time-derived figures on two-unit QG: input 88
+#: advances only ~0.5 h per clock hour there (measured issue #459), so the
+#: exported `compressor_run_hours_24h`, `compressor_duty_cycle` and
+#: `compressor_starts_per_hour` are doubled for two-unit pumps. The energy
+#: counters were never split (95/96 sums both units) and are unchanged.
+#: Edited in place: schema 36 has not been carried by a release yet.
 SUMMARY_SCHEMA_VERSION = 36
 
 #: Plant settings that describe the control loops. Everything else in the

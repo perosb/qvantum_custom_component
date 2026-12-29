@@ -264,7 +264,11 @@ defrost counter counts cycle requests and can exceed starts (measured
 2026-12-07..14: 210 defrosts against 198 starts, timestamps coinciding). The
 raw figure measured the frost-protection cadence and fed the health grade's
 cycling component, so comparable rows must not pool rates across the bump:
-rows at schema ≤ 28 carry the raw rate. `fitted.defrosts_24h` is the
+rows at schema ≤ 28 carry the raw rate. From schema 36 (edited in place before any release carried it) the run-time delta
+behind the rate (and behind `compressor_duty_cycle` /
+`compressor_run_hours_24h`) is scaled ×2 on two-unit QG, whose input 88
+advances at half rate (measured issue #459); pre-37 QG rows read duty
+~half and starts ~double. `fitted.defrosts_24h` is the
 subtrahend beside it, exported with the same rules as the rate (`null` when
 the cycling series is unusable or stalled, a measured 0.0 when the counter
 never advanced). A missing defrost series subtracts nothing.

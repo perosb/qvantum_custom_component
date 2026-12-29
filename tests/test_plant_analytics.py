@@ -23,7 +23,33 @@ from custom_components.qvantum.plant_analytics import (
     score_cycling,
     score_scop,
     starts_per_hour,
+    two_unit_runtime_scale,
 )
+
+
+class TestTwoUnitRuntimeScale:
+    """Input 88 advances at half rate on two-unit QG (measured issue #459)."""
+
+    def test_both_ep_series_scale(self):
+        assert (
+            two_unit_runtime_scale(has_ep10=True, has_ep11=True, model=None) == 2.0
+        )
+
+    def test_one_ep_series_alone_does_not_scale(self):
+        assert (
+            two_unit_runtime_scale(has_ep10=True, has_ep11=False, model=None) == 1.0
+        )
+        assert (
+            two_unit_runtime_scale(has_ep10=False, has_ep11=True, model=None) == 1.0
+        )
+
+    @pytest.mark.parametrize("model", ["QG-14", "QG-12"])
+    def test_two_unit_models_scale(self, model):
+        assert two_unit_runtime_scale(has_ep10=False, has_ep11=False, model=model) == 2.0
+
+    @pytest.mark.parametrize("model", ["QG-7", "QG-6", "QE-6", "QA-15", None])
+    def test_single_unit_and_other_families_do_not_scale(self, model):
+        assert two_unit_runtime_scale(has_ep10=False, has_ep11=False, model=model) == 1.0
 
 
 class TestStartsPerHour:

@@ -489,6 +489,18 @@ without the flag never advances the counter, so the rate keeps its pre-v29
 meaning there. `defrosts_24h` travels beside the rate in the export and the
 diagnostics dump: a ratio is auditable only beside its inputs.
 
+**Two-unit QG run-time is scaled ×2 (schema 36).** On a two-unit QG the
+legacy run-time counter (input 88) advances only ~0.5 h per clock hour
+whenever the compressor runs at all — identical rates for single-unit and
+dual-unit hours (measured on a QG-14, issue #459: 0.47–0.50 h/h across
+1485 hours) — while the energy counter next to it sums both units. The
+run-time delta is therefore doubled for two-unit pumps before the rate
+and the duty cycle are computed, where two-unit means both per-unit speed
+series answered with the second unit actually running, or the model is
+QG-14/QG-12. Pre-36 QG rows read duty ~half and starts ~double; the
+energy-derived figures (SCOP, aux share, electricity per degree-hour)
+were never affected.
+
 **This letter is not the EU energy label's letter.** The EU label declares a
 heat pump's class from its **seasonal space heating energy efficiency**
 `ηs = SCOP / CC · 100` with `CC = 2.5` (Regulation 811/2013), scored against

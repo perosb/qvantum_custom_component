@@ -70,6 +70,7 @@ from .plant_analytics import (
     health_grade,
     mean_while_running,
     starts_per_hour,
+    two_unit_runtime_scale,
 )
 from .solar_gain import (
     SolarDailyModel,
@@ -803,6 +804,26 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             run_hours_delta = None
             defrost_delta = None
             run_coverage_days = 0.0
+        if run_hours_delta is not None:
+            # Two-unit QG: input 88 advances at half rate (measured issue
+            # #459), so duty and starts-per-running-hour would read ~half
+            # and ~double without the scale. Stall detection above reads
+            # the raw delta and is unaffected.
+            _main_device = getattr(self._main, "_device", None)
+            # Both per-unit entities resolving only proves the optional
+            # block answered; a single-unit QG that answers it has EP11
+            # flat at zero, so the second unit must actually have run.
+            _ep11_ran = any(
+                value > 0.0
+                for _, value in unit_series.get("ep11_compressor_rpm", [])
+            )
+            run_hours_delta *= two_unit_runtime_scale(
+                has_ep10="ep10_compressor_rpm" in unit_series,
+                has_ep11="ep11_compressor_rpm" in unit_series and _ep11_ran,
+                model=_main_device.get("model")
+                if isinstance(_main_device, dict)
+                else None,
+            )
         cycling_rate = starts_per_hour(
             starts_delta, run_hours_delta, defrost_delta=defrost_delta
         )
