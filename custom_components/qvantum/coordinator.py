@@ -1007,8 +1007,14 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         current = self._fan_pct_from_values(values)
         if current is None:
             return
-        defrost = values.get("time_to_defrost")
-        if defrost is True or defrost == 1:
+        # Same coercion as _count_defrosts: payload flags are not guaranteed
+        # to arrive as int/bool on every transport.
+        defrost_raw = values.get("time_to_defrost")
+        try:
+            defrost_active = defrost_raw is not None and float(defrost_raw) > 0.0
+        except (TypeError, ValueError):
+            defrost_active = False
+        if defrost_active:
             return
         speed_present = any(
             isinstance(values.get(key), (int, float))

@@ -179,6 +179,17 @@ class TestStep:
         coordinator.client.update_setting.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_no_write_when_defrost_flag_is_string(self, coordinator):
+        # Cloud payloads are not guaranteed to carry the flag as int/bool;
+        # a string "1" must gate exactly like _count_defrosts reads it.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, time_to_defrost="1")
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_no_write_when_compressor_still(self, coordinator):
         await coordinator.async_set_fan_adapt_enabled(True)
         coordinator.data["values"].update(bt15=-9.9, compressormeasuredspeed=0)
