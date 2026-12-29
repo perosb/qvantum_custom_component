@@ -197,7 +197,11 @@ stalled or missing cycling series looks like a genuine idle day (`0 h`/`0 %`);
 when it is `true`, `compressor_run_hours_24h`, `compressor_duty_cycle` and
 `compressor_starts_per_hour` are `null`, and a missing series is `null` with
 the flag `null`. It is independent of `compressor_counter_stalled`, which
-describes the 30-day energy counters.
+describes the 30-day energy counters. On two-unit QG the run-time counter
+behind all three figures advances at roughly half rate (~0.5 h per clock
+hour, measured issue #459), so QG duty reads ~half the true on-time and
+starts-per-hour ~double — cross-family comparisons of the cycling figures
+need that reservation.
 
 v27 also carries `counters.revert_reasons.pump_left_user_defined`: the curve
 was demoted because the pump left User defined (someone moved it in the app,
@@ -308,13 +312,17 @@ v30 carries the per-compressor-unit activity of a two-unit QG, additive and neve
 applied: `fitted.ep10_compressor_hours_30d` / `ep11_compressor_hours_30d` (hourly
 buckets in the 30-day SCOP window in which that unit's mean speed was above zero)
 and `ep10_compressor_rpm_mean_30d` / `ep11_compressor_rpm_mean_30d` (the mean of
-those hourly means, rpm). They answer one open question: the legacy
-`compressorenergy` counter is a single register pair (input 95/96) and nothing
-says whether it sums both units — measured on the pool 2026-12-20, two of three
-QG rows sit at 1.36–1.55 kW average compressor power against a 2.53 kW pool
-median, with an implied compressor COP of 7.0 and 9.7. If the two units show
-similar activity the counter is seeing one of them and the total is about twice
-it. `null` when the optional block was not answered (single-unit QG, other
+those hourly means, rpm). They were added to answer one open question:
+whether the legacy `compressorenergy` counter (single register pair,
+inputs 95/96) sums both units. Measured on a QG-14 with hourly per-unit
+data (issue #459, 2026-12-29): it does — only-EP10 hours average 0.47 kWh/h,
+only-EP11 0.50, both units 1.27, near-equal least-squares weights. The two
+pool rows that motivated the question (implied compressor COP 7.0 and 9.7
+when first measured) remain counter-pair anomalies — most likely
+`heatingenergy` over-read on those installations — not a split counter.
+The same dataset shows the legacy run-time counter advancing ~0.5 h per
+clock hour on QG, so the duty/starts figures carry that reservation (see
+the v27 cycling note). `null` when the optional block was not answered (single-unit QG, other
 families, cloud) or no hour fell in the window; `0.0` hours is a measured idle
 window, not missing.
 

@@ -143,10 +143,25 @@ metric list costs no permanently unavailable entities.
 `ep10_compressor_rpm_mean_30d` and the `ep11_` twins: the hourly buckets in which
 that unit's mean speed was above zero, and the mean of those hourly means. They
 exist to test whether the legacy `compressorenergy` counter (single register
-pair, inputs 95/96) sees one unit or both — equal activity on the two units
-implies the total is about twice the counter. `null` when the optional block was
-not answered (cloud, single-unit QG, other families); `0.0` hours is a measured
-idle window.
+pair, inputs 95/96) sees one unit or both. **Answered by measurement**
+(QG-14, hourly data 2026-10-11 → 2026-12-29, 1880 element-free hours,
+reported in issue #459): the counter **sums both units** — only-EP10 hours
+average 0.47 kWh/h (215 h), only-EP11 0.50 (78 h), both units together
+1.27 (1193 h), and a least-squares fit over all element-free hours gives
+near-equal weights (Δ ≈ 0.245·EP10 + 0.24·EP11 krpm). A two-unit pump's
+SCOP/COP therefore needs no rescaling from this counter; a pool row
+implying COP ≥ 6 on QG is a counter-pair anomaly (most likely a
+`heatingenergy` over-read on that installation), not a split counter. `[L]`
+`null` when the optional block was not answered (cloud, single-unit QG,
+other families); `0.0` hours is a measured idle window.
+
+The legacy run-time counter (input 88) behaves differently: on a QG-14 it
+advances only ~0.48–0.50 h per clock hour whenever the compressor runs at
+all — the same rate for single-unit and dual-unit hours (same dataset) —
+so `compressor_run_hours_24h` and the derived `compressor_duty_cycle` read
+roughly half the true on-time on two-unit QG, and starts-per-running-hour
+roughly double. Cross-family comparisons of those fields need that
+reservation; the energy counters are unaffected. `[L]`
 
 ## 5. Alarm codes seen in the app but missing from the public list
 
