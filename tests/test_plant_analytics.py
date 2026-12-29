@@ -51,6 +51,13 @@ class TestTwoUnitRuntimeScale:
     def test_single_unit_and_other_families_do_not_scale(self, model):
         assert two_unit_runtime_scale(has_ep10=False, has_ep11=False, model=model) == 1.0
 
+    @pytest.mark.parametrize("model", ["QG-7", "QG-6", "QE-6", "QA-15"])
+    def test_known_model_vetoes_series_evidence(self, model):
+        # Series evidence alone is only trusted when no model string says
+        # otherwise: a single-unit (or non-QG) pump whose EP11 series
+        # answers nonzero garbage must not be scaled.
+        assert two_unit_runtime_scale(has_ep10=True, has_ep11=True, model=model) == 1.0
+
 
 class TestStartsPerHour:
     def test_the_rate(self):

@@ -811,8 +811,9 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             # the raw delta and is unaffected.
             _main_device = getattr(self._main, "_device", None)
             # Both per-unit entities resolving only proves the optional
-            # block answered; a single-unit QG that answers it has EP11
-            # flat at zero, so the second unit must actually have run.
+            # block answered; require the second unit to have actually
+            # run (a known single-unit/non-QG model vetoes this path in
+            # two_unit_runtime_scale itself).
             _ep11_ran = any(
                 value > 0.0
                 for _, value in unit_series.get("ep11_compressor_rpm", [])

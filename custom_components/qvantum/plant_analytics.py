@@ -95,13 +95,18 @@ def two_unit_runtime_scale(
     by 2 recovers wall-clock compressor-on time for duty and for the
     starts-per-running-hour denominator. Two-unit evidence is either both
     per-unit speed series answered with the second unit actually running
-    (a single-unit QG that answers the optional block has EP11 flat at
-    zero, so ``has_ep11`` must mean "answered **and** observed running",
-    not merely resolved) or the two-unit model names (QG-14, renamed
-    QG-12); single-unit QG-7/QG-6 and every other family keep scale 1.0 —
-    their counter semantics are not measured to run at half rate, and
-    absence of evidence must not rescale them.
+    (``has_ep11`` must mean "answered **and** observed running", not
+    merely resolved — what a single-unit QG reports on the optional block
+    is unmeasured, see docs/compressor-units.md) or the two-unit model
+    names (QG-14, renamed QG-12). A known model vetoes the series path:
+    QG-7/QG-6 (single-unit) and every non-QG family keep scale 1.0
+    regardless of series evidence, and absence of evidence must not
+    rescale anyone.
     """
+    if model in ("QG-7", "QG-6"):
+        return 1.0
+    if model is not None and not model.startswith("QG"):
+        return 1.0
     if has_ep10 and has_ep11:
         return 2.0
     if model in ("QG-14", "QG-12"):
