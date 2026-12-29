@@ -594,6 +594,18 @@ async def _async_update_listener(hass: HomeAssistant, config_entry: ConfigEntry)
                         "Could not revert adaptive curve while disabling writes: %s",
                         err,
                     )
+            # Same hand-back for the fan: restore the commissioned speed
+            # while writes are still possible, or the pump keeps the
+            # adapted value unsupervised once the option is off.
+            main_coordinator = getattr(runtime, "coordinator", None)
+            if main_coordinator is not None:
+                try:
+                    await main_coordinator.async_restore_fan_adapt_on_unload()
+                except Exception as err:
+                    _LOGGER.debug(
+                        "Could not restore fan adapt base while disabling writes: %s",
+                        err,
+                    )
         client.writable = write_enabled
 
     changed = runtime.coordinator.apply_poll_interval(config_entry)
@@ -936,6 +948,10 @@ async def async_remove_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
         await _async_restore_away_on_removal(hass, config_entry, reason="removing")
     except Exception as err:
         _LOGGER.debug("Could not restore away-borrowed settings on removal: %s", err)
+    try:
+        await _async_restore_fan_adapt_on_removal(hass, config_entry)
+    except Exception as err:
+        _LOGGER.debug("Could not restore fan adapt base on removal: %s", err)
 
 
 async def _async_restore_away_on_removal(
@@ -1096,6 +1112,100 @@ async def _async_restore_away_on_removal(
         config_entry.entry_id,
         restored_pair,
         restored_offset,
+    )
+    return True
+
+
+async def _async_restore_fan_adapt_on_removal(
+    hass: HomeAssistant, config_entry: ConfigEntry
+) -> bool:
+    """Give the pump its commissioned fan speed back on removal.
+
+    Unload already restores the base while the entry's client can write;
+    removal is the case that matters when it cannot (Modbus writes switched
+    off, cloud elevation lapsed) — the entry is gone afterwards and its
+    store with it, so the adapted speed would otherwise stay forever.
+    Mirrors the away hand-back: the live coordinator first (forced past its
+    write-access guard, its client is the entry's own), then a fresh client
+    from the stored credentials / a temporary Modbus unit. Best effort:
+    every failure path returns False without failing the removal.
+    """
+    runtime = getattr(config_entry, "runtime_data", None)
+    main = getattr(runtime, "coordinator", None) if runtime is not None else None
+    if main is not None and _qvantum_entry_is_active(config_entry):
+        try:
+            if await main.async_restore_fan_adapt_on_unload(force=True):
+                return True
+        except Exception as err:
+            _LOGGER.debug(
+                "Could not restore fan adapt base through the live coordinator: %s",
+                err,
+            )
+    from homeassistant.helpers.storage import Store
+
+    store = Store(hass, 1, f"{DOMAIN}.fan_adapt.{config_entry.entry_id}")
+    try:
+        data = await store.async_load()
+    except Exception as err:
+        _LOGGER.debug("Could not read fan adapt state for removal: %s", err)
+        return False
+    if not isinstance(data, dict):
+        return False
+    if data.get("enabled") is not True and data.get("restore_pending") is not True:
+        return False
+    raw_base = data.get("base_pct")
+    if isinstance(raw_base, bool) or not isinstance(raw_base, (int, float)):
+        return False
+    base = int(round(float(raw_base)))
+    if not 0 <= base <= 100:
+        return False
+    device_id = getattr(main, "device_id", None) or config_entry.unique_id
+    if not device_id:
+        return False
+    transport = resolve_transport(config_entry)
+    if transport == TRANSPORT_CLOUD:
+        username = config_entry.data.get(CONF_USERNAME)
+        password = config_entry.data.get(CONF_PASSWORD)
+        if not (username and password):
+            return False
+        client: QvantumCloudClient | QvantumModbusClient = QvantumCloudClient(
+            username,
+            password,
+            user_agent=(
+                f"Home Assistant/{MAJOR_VERSION}.{MINOR_VERSION}.{PATCH_VERSION} "
+                f"Qvantum/{VERSION}"
+            ),
+            session=async_get_clientsession(hass),
+        )
+        unit_context = None
+    else:
+        unit_context = _async_temporary_modbus_unit(hass, config_entry)
+        client = None  # type: ignore[assignment]
+    restored = False
+    try:
+        if unit_context is not None:
+            async with unit_context as unit:
+                if unit is None:
+                    return False
+                client = QvantumModbusClient(unit, writable=True)
+                response = await client.update_setting(device_id, "fan_speed_2", base)
+                restored = bool(result_applied(response))
+        else:
+            response = await client.update_setting(device_id, "fan_speed_2", base)
+            restored = bool(result_applied(response))
+    finally:
+        try:
+            await client.close()
+        except Exception:
+            _LOGGER.debug("Could not close the removal client", exc_info=True)
+    if not restored:
+        _LOGGER.warning(
+            "Fan adapt base was not restored before removing %s",
+            config_entry.entry_id,
+        )
+        return False
+    _LOGGER.info(
+        "Fan adapt base restored before removing %s", config_entry.entry_id
     )
     return True
 

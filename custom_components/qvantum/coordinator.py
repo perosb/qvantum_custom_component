@@ -859,20 +859,26 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
     async def async_set_fan_adapt_enabled(self, enabled: bool) -> None:
         """Switch adaptive fan regulation (switch entity entry point).
 
-        Enabling captures the commissioned fan speed once and persists it;
-        the base is never re-captured from the register afterwards, or an
-        adapted value would become the new floor after a restart. Disabling
-        writes the captured base back.
+        Enabling captures the commissioned fan speed and persists it.
+        A fresh enable after a confirmed disable restore re-captures: the
+        register then holds the pump's commissioned speed, possibly
+        recommissioned in the app since the last disable, and that new
+        value must win. While a restore is still pending the register may
+        hold an adapted value, so the captured base is kept instead.
+        Disabling writes the captured base back.
         """
         if enabled:
-            if self._fan_adapt_base_pct is None:
+            if self._fan_adapt_base_pct is None or (
+                not self._fan_adapt_enabled and not self._fan_adapt_restore_pending
+            ):
                 values = (self.data or {}).get("values", {}) if self.data else {}
                 base = self._fan_pct_from_values(values)
-                if base is None:
+                if base is None and self._fan_adapt_base_pct is None:
                     raise HomeAssistantError(
                         "Fan speed is not available yet; cannot enable adaptive fan control"
                     )
-                self._fan_adapt_base_pct = base
+                if base is not None:
+                    self._fan_adapt_base_pct = base
             if self._fan_adapt_ceiling_pct is None:
                 self._fan_adapt_ceiling_pct = default_ceiling_pct(
                     self._fan_adapt_base_pct
@@ -1025,24 +1031,26 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         if target is not None and target != current:
             await self._async_write_fan_speed(target, log_context="adaptive fan step")
 
-    async def async_restore_fan_adapt_on_unload(self) -> None:
-        """Best-effort base restore before unload.
+    async def async_restore_fan_adapt_on_unload(self, *, force: bool = False) -> bool:
+        """Best-effort base restore before unload; True when the base is in place.
 
         A reload re-engages the regulation from the persisted state starting
         at the base, and an entry removal goes through unload first — so
-        restoring here covers both without a fresh-client path. Failures are
-        logged by the write helper and never block the unload.
+        restoring here covers both without a fresh-client path. ``force``
+        skips the write-access guard for the removal hand-back, which writes
+        through a fresh client when this one may not. Failures are logged by
+        the write helper and never block the unload.
         """
         if self._fan_adapt_base_pct is None:
-            return
+            return False
         if not (self._fan_adapt_enabled or self._fan_adapt_restore_pending):
-            return
-        if not write_access(self):
-            return
+            return False
+        if not force and not write_access(self):
+            return False
         values = (self.data or {}).get("values", {}) if self.data else {}
         if self._fan_pct_from_values(values) == self._fan_adapt_base_pct:
-            return
-        await self._async_write_fan_speed(
+            return True
+        return await self._async_write_fan_speed(
             self._fan_adapt_base_pct, log_context="restore base on unload"
         )
 

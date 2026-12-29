@@ -77,6 +77,39 @@ class TestEnableDisable:
             await coordinator.async_set_fan_adapt_enabled(True)
 
     @pytest.mark.asyncio
+    async def test_reenable_recaptures_recommissioned_base(self, coordinator):
+        # After a confirmed disable restore the register holds the pump's
+        # commissioned speed again — possibly recommissioned in the app —
+        # so a fresh enable captures that value instead of defending the
+        # stale base captured by the previous enable.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        await coordinator.async_set_fan_adapt_enabled(False)
+        assert coordinator._fan_adapt_restore_pending is False
+        coordinator.data["values"]["fan_speed_2"] = 70
+
+        await coordinator.async_set_fan_adapt_enabled(True)
+
+        assert coordinator.fan_adapt_base_pct == 70
+
+    @pytest.mark.asyncio
+    async def test_enable_during_pending_restore_keeps_captured_base(
+        self, coordinator
+    ):
+        # While a restore is still pending the register may hold an adapted
+        # value; re-enabling then must not capture it as the new base.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"]["fan_speed_2"] = 80
+        coordinator.client.update_setting = AsyncMock(
+            side_effect=RuntimeError("boom")
+        )
+        await coordinator.async_set_fan_adapt_enabled(False)
+        assert coordinator._fan_adapt_restore_pending is True
+
+        await coordinator.async_set_fan_adapt_enabled(True)
+
+        assert coordinator.fan_adapt_base_pct == 65
+
+    @pytest.mark.asyncio
     async def test_disable_writes_base_back(self, coordinator):
         await coordinator.async_set_fan_adapt_enabled(True)
         coordinator.data["values"]["fan_speed_2"] = 80
