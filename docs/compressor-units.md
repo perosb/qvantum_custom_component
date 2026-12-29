@@ -21,7 +21,11 @@ optional component.
 
 ## 1. Why a second block exists
 
-A QG-14 has **two compressor units**; QG-7 has one. `[M]` Each unit has its own
+A QG-14 has **two compressor units**; QG-7 has one. `[M]` (Qvantum's current
+product leaflet renames the class by nominal output: the two-unit model is
+now **QG-12** — "two 6 kW compressor units" — and the one-unit model
+**QG-6**; cloud inventory reports the new names, e.g. a `QG-12` pool row.
+The integration treats QG-12 as two-unit by name.) Each unit has its own
 compressor, evaporator, condenser, brine pump (GP4) and its own temperature and
 pressure sensors. The handbook labels them **EP10** (compressor unit 1) and
 **EP11** (compressor unit 2); those labels are the QG compressor-unit
