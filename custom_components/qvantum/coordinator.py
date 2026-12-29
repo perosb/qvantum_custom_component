@@ -920,16 +920,37 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_ceiling_pct = value
         await self._persist_fan_adapt_state()
 
-    async def _async_write_fan_speed(self, pct: int | None, *, log_context: str) -> bool:
-        """Write ``fan_speed_2`` via ``update_setting`` with optimistic update."""
+    async def _async_write_fan_speed(
+        self,
+        pct: int | None,
+        *,
+        log_context: str,
+        current_values: Mapping[str, Any] | None = None,
+    ) -> bool:
+        """Write ``fan_speed_2`` via ``update_setting`` with optimistic update.
+
+        ``current_values`` is the in-flight poll's values dict when called
+        from the poll step: the already-applied check reads it (or the last
+        published data otherwise), and an applied write is folded back into
+        it, so the snapshot the poll publishes and the register agree. The
+        last-written bookkeeping wins over a stale published value: a poll
+        publishes the pre-write register value for one interval, and a
+        disable landing in that window must not mistake it for the base.
+        """
         if pct is None:
             return False
         device_id = self.device_id
         if not device_id:
             _LOGGER.debug("Fan adapt: no device id to write (%s)", log_context)
             return False
-        values = (self.data or {}).get("values", {}) if self.data else {}
-        if self._fan_pct_from_values(values) == pct:
+        if current_values is None:
+            current_values = (
+                (self.data or {}).get("values", {}) if self.data else {}
+            )
+        if (
+            self._fan_pct_from_values(current_values) == pct
+            and self._fan_adapt_last_written_pct in (None, pct)
+        ):
             self._fan_adapt_last_written_pct = pct
             return True
         try:
@@ -941,11 +962,12 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         if applied:
             self._fan_adapt_last_written_pct = pct
             self._fan_adapt_last_write_ts = time.monotonic()
+            if isinstance(current_values, dict):
+                current_values["fan_speed_2"] = pct
             # Optimistic update only against already-published data: on the
             # first refresh `self.data` is still None and the helper would
-            # raise, and on later polls it would mutate the previous data
-            # dict that this refresh is about to replace. The fresh poll
-            # values carry the written register either way.
+            # raise. The in-flight values mutation above is what the poll
+            # itself publishes.
             if isinstance(self.data, dict) and isinstance(
                 self.data.get("values"), dict
             ):
@@ -968,6 +990,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 if await self._async_write_fan_speed(
                     self._fan_adapt_base_pct,
                     log_context="retry base restore",
+                    current_values=values,
                 ):
                     self._fan_adapt_restore_pending = False
                     await self._persist_fan_adapt_state()
@@ -1010,7 +1033,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         if not (running and mode_active and selector_normal and bt15 is not None):
             if current != base and self._fan_adapt_last_written_pct != base:
                 await self._async_write_fan_speed(
-                    base, log_context="restore base while inactive"
+                    base,
+                    log_context="restore base while inactive",
+                    current_values=values,
                 )
             return
         poll_seconds = (
@@ -1032,7 +1057,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             min_write_seconds=max(2 * poll_seconds, 300.0),
         )
         if target is not None and target != current:
-            await self._async_write_fan_speed(target, log_context="adaptive fan step")
+            await self._async_write_fan_speed(
+                target, log_context="adaptive fan step", current_values=values
+            )
 
     async def async_restore_fan_adapt_on_unload(self, *, force: bool = False) -> bool:
         """Best-effort base restore before unload; True when the base is in place.

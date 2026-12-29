@@ -233,6 +233,37 @@ class TestStep:
         )
 
     @pytest.mark.asyncio
+    async def test_step_folds_write_into_inflight_values(self, coordinator):
+        # The poll fetched fan_speed_2 before the step; the applied write
+        # must land in that same dict, or the snapshot this poll publishes
+        # would carry the pre-write value for a full interval.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+
+        await coordinator._async_fan_adapt_step(values)
+
+        assert values["fan_speed_2"] == 70
+
+    @pytest.mark.asyncio
+    async def test_disable_inside_stale_window_still_writes_base(self, coordinator):
+        # After a step the published data can lag the register by one poll:
+        # disabling then must not mistake the stale published base for the
+        # register value. The last-written bookkeeping wins the comparison.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.reset_mock()
+        # Simulate the stale published snapshot (pre-step value).
+        coordinator.data["values"]["fan_speed_2"] = 65
+
+        await coordinator.async_set_fan_adapt_enabled(False)
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+        assert coordinator._fan_adapt_restore_pending is False
+
+    @pytest.mark.asyncio
     async def test_missing_bt15_restores_base_instead_of_freezing(self, coordinator):
         # A missing BT15 (entity disabled or register unanswered) must not
         # leave the fan holding the last adapted speed: restore the base.
