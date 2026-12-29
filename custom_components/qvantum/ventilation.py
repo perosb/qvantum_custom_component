@@ -27,6 +27,13 @@ BT15_HIGH_C = 1.0
 #: One regulation step, the register's own granularity in the number entity.
 FAN_STEP_PCT = 5
 
+#: Minimum BT15 rise since the last upward step for another step to be
+#: allowed. Without an effect check the regulation would saturate against
+#: the ceiling whenever BT15 cannot be lifted (DHW full load measured:
+#: BT15 still −1.5 °C at 90 % fan) — stopping when a step buys nothing
+#: keeps the fan at the last level that helped.
+BT15_EFFECT_EPSILON_C = 0.3
+
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.
 FAN_CEILING_DEFAULT_PCT = 90
@@ -53,6 +60,7 @@ def fan_step(
     ceiling_pct: int,
     seconds_since_write: float,
     min_write_seconds: float,
+    last_up_bt15: float | None = None,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
 
@@ -61,6 +69,11 @@ def fan_step(
     ceiling, and a manual write below the commissioned base is corrected
     back. Everything else waits out ``min_write_seconds`` so the previous
     step's effect is visible in BT15 before the next one.
+
+    An upward step is additionally refused when the previous upward step
+    bought less than ``BT15_EFFECT_EPSILON_C`` of BT15 rise
+    (``last_up_bt15`` is BT15 at that write): the fan holds the level that
+    last helped instead of saturating against the ceiling blindly.
     """
     if defrost_active or not compressor_running or bt15 is None:
         return None
@@ -71,6 +84,8 @@ def fan_step(
     if seconds_since_write < min_write_seconds:
         return None
     if bt15 < BT15_LOW_C:
+        if last_up_bt15 is not None and bt15 < last_up_bt15 + BT15_EFFECT_EPSILON_C:
+            return None
         stepped = min(ceiling_pct, current_pct + FAN_STEP_PCT)
     elif bt15 > BT15_HIGH_C and current_pct > base_pct:
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)

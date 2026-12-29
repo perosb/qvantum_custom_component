@@ -43,6 +43,16 @@ class TestFanStep:
         # At the base there is nowhere down to go.
         assert step(bt15=4.6, current_pct=BASE) is None
 
+    def test_no_second_step_without_bt15_improvement(self):
+        # The previous upward step was taken at BT15 -9.0; without a rise
+        # of at least the effect epsilon there is no further step.
+        assert step(bt15=-9.0, current_pct=70, last_up_bt15=-9.0) is None
+        assert step(bt15=-8.8, current_pct=70, last_up_bt15=-9.0) is None
+        assert step(bt15=-8.6, current_pct=70, last_up_bt15=-9.0) == 75
+
+    def test_effect_gate_does_not_block_downward_steps(self):
+        assert step(bt15=2.0, current_pct=75, last_up_bt15=-9.0) == 70
+
     def test_ceiling_clamps(self):
         assert step(bt15=-5.0, current_pct=90) is None
         assert step(bt15=-5.0, current_pct=85) == 90

@@ -495,6 +495,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_ceiling_pct: int | None = None
         self._fan_adapt_last_write_ts: float | None = None
         self._fan_adapt_last_written_pct: int | None = None
+        self._fan_adapt_last_up_bt15: float | None = None
         self._fan_adapt_restore_pending: bool = False
         self._store_account_mismatch = False
 
@@ -892,6 +893,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_restore_pending = False
             self._fan_adapt_last_write_ts = None
             self._fan_adapt_last_written_pct = None
+            self._fan_adapt_last_up_bt15 = None
             await self._persist_fan_adapt_state()
             return
         self._fan_adapt_enabled = False
@@ -1043,6 +1045,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                     log_context="restore base while inactive",
                     current_values=values,
                 )
+            self._fan_adapt_last_up_bt15 = None
             return
         poll_seconds = (
             self.update_interval.total_seconds() if self.update_interval else 120.0
@@ -1061,11 +1064,16 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             ceiling_pct=self.fan_adapt_ceiling_pct,
             seconds_since_write=seconds_since,
             min_write_seconds=max(2 * poll_seconds, 300.0),
+            last_up_bt15=self._fan_adapt_last_up_bt15,
         )
         if target is not None and target != current:
-            await self._async_write_fan_speed(
+            if await self._async_write_fan_speed(
                 target, log_context="adaptive fan step", current_values=values
-            )
+            ):
+                # Remember BT15 at an upward step (the effect gate reads it
+                # next tick); a downward step clears the tracker so a later
+                # starved episode starts stepping from a clean slate.
+                self._fan_adapt_last_up_bt15 = bt15 if target > current else None
 
     async def async_restore_fan_adapt_on_unload(self, *, force: bool = False) -> bool:
         """Best-effort base restore before unload; True when the base is in place.

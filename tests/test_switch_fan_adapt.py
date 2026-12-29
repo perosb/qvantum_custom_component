@@ -1,5 +1,6 @@
 """Tests for the adaptive fan regulation wiring on the main coordinator."""
 
+import time
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -273,6 +274,40 @@ class TestStep:
             "dev1", "fan_speed_2", 65
         )
         assert coordinator._fan_adapt_restore_pending is False
+
+    @pytest.mark.asyncio
+    async def test_no_second_step_without_bt15_improvement(self, coordinator):
+        # First step up at BT15 -9.9 applies; when BT15 barely moves by the
+        # next eligible tick the regulation holds instead of saturating.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -9.9
+
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -9.8
+        await coordinator._async_fan_adapt_step(values)
+
+        assert coordinator.client.update_setting.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_downward_step_clears_effect_tracker(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator._fan_adapt_last_up_bt15 == -9.9
+
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = 2.0
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+        assert coordinator._fan_adapt_last_up_bt15 is None
 
     @pytest.mark.asyncio
     async def test_missing_bt15_restores_base_instead_of_freezing(self, coordinator):
