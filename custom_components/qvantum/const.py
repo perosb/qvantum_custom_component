@@ -393,6 +393,11 @@ DEFAULT_DISABLED_HTTP_METRICS = [
     # cloud list is unverified for these names. Disabled by default so the
     # entity exists as an opt-in registry entry instead of sitting in the
     # fetch-universe loop (not fetched -> no entity -> never fetched).
+    # `time_to_defrost` is the exception since the fan regulation: it is also
+    # in REQUIRED_METRICS (requested on cloud too), but whether `/values`
+    # answers it there is still unverified — the QE gate requires it
+    # answered, so a cloud entry that does not return it gets no fan
+    # entities rather than a blind defrost gate.
     "unit_state",
     "time_to_defrost",
     "compressor_blocked",
