@@ -197,7 +197,11 @@ stalled or missing cycling series looks like a genuine idle day (`0 h`/`0 %`);
 when it is `true`, `compressor_run_hours_24h`, `compressor_duty_cycle` and
 `compressor_starts_per_hour` are `null`, and a missing series is `null` with
 the flag `null`. It is independent of `compressor_counter_stalled`, which
-describes the 30-day energy counters.
+describes the 30-day energy counters. On two-unit QG the run-time counter
+behind all three figures advances at roughly half rate (~0.5 h per clock
+hour, measured issue #459), so QG duty reads ~half the true on-time and
+starts-per-hour ~double — cross-family comparisons of the cycling figures
+need that reservation.
 
 v27 also carries `counters.revert_reasons.pump_left_user_defined`: the curve
 was demoted because the pump left User defined (someone moved it in the app,

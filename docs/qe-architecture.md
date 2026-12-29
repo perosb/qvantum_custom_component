@@ -589,7 +589,7 @@ This explains why a 12–20 kW draw can last only minutes before the tank cools,
 | Input 103/104 | `dhwenergy` | Tap-water energy, secondary side | Not the compressor's DHW output; flat during charging. |
 | Input 101/102 | `coolingenergy` | Cooling energy | If present. |
 | Input 93 | `compressor_power` | Compressor electrical power | W; direct measurement. |
-| Input 88/89 | `compressor_run_time` / `starts` | Run time / starts | Lifetime; never reset. |
+| Input 88/89 | `compressor_run_time` / `starts` | Run time / starts | Lifetime; never reset. On two-unit QG the run-time counter advances only ~0.5 h per clock hour (measured, issue #459) — see `docs/compressor-units.md`. |
 | Input 90 | `ventilation_fan_run_time` | Fan run time | Lifetime; never reset. |
 | Input 91 | `ventilation_filter_time_left` | Filter hours remaining | Counts down. |
 
