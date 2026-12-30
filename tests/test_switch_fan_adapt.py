@@ -180,6 +180,23 @@ class TestStep:
         coordinator.client.update_setting.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_missing_defrost_flag_restores_base_instead_of_regulating(
+        self, coordinator
+    ):
+        # A payload that stops answering time_to_defrost must not let the
+        # tick regulate blind: restore the commissioned base once.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].pop("time_to_defrost", None)
+        coordinator.data["values"]["fan_speed_2"] = 70
+        coordinator.data["values"]["bt15"] = -9.9
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
     async def test_no_write_when_defrost_flag_is_string(self, coordinator):
         # Cloud payloads are not guaranteed to carry the flag as int/bool;
         # a string "1" must gate exactly like _count_defrosts reads it.

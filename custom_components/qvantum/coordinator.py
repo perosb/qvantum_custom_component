@@ -1017,12 +1017,29 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             return
         # Same coercion as _count_defrosts: payload flags are not guaranteed
         # to arrive as int/bool on every transport.
+        # Same coercion as _count_defrosts: payload flags are not guaranteed
+        # to arrive as int/bool on every transport. A missing or unparseable
+        # flag is not evidence of "no defrost": the creation gate refuses
+        # the entities on a payload that never answers it, and this tick
+        # must not be blinder than that gate — restore the base once, like
+        # a resting compressor, instead of regulating blind.
         defrost_raw = values.get("time_to_defrost")
         try:
             defrost_active = defrost_raw is not None and float(defrost_raw) > 0.0
+            defrost_answered = defrost_raw is not None
         except (TypeError, ValueError):
             defrost_active = False
+            defrost_answered = False
         if defrost_active:
+            return
+        if not defrost_answered:
+            if current != base and self._fan_adapt_last_written_pct != base:
+                await self._async_write_fan_speed(
+                    base,
+                    log_context="restore base without defrost flag",
+                    current_values=values,
+                )
+            self._fan_adapt_last_up_bt15 = None
             return
         speed_present = any(
             isinstance(values.get(key), (int, float))
