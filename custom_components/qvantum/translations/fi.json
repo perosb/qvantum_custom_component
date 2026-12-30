@@ -61,6 +61,9 @@
       },
       "adaptive_curve_away_mode": {
         "name": "Adaptiivinen lämmityskäyrä: poissa"
+      },
+      "adaptive_fan_control": {
+        "name": "Mukautuva puhallin: ohjaus"
       }
     },
     "select": {
@@ -858,6 +861,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Adaptiivinen lämmityskäyrä: poissaolon alennus"
+      },
+      "adaptive_fan_ceiling": {
+        "name": "Mukautuva puhallin: katto"
       },
       "room_sensor_offset": {
         "name": "Huoneanturin offset: {sensor}"

@@ -1,0 +1,818 @@
+"""Tests for the adaptive fan regulation wiring on the main coordinator."""
+
+import time
+from datetime import timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from homeassistant.exceptions import HomeAssistantError
+
+from custom_components.qvantum.const import (
+    DOMAIN,
+    HP_STATUS_DEFROSTING,
+    HP_STATUS_HEATING,
+    HP_STATUS_HOT_WATER,
+)
+from custom_components.qvantum.coordinator import QvantumDataUpdateCoordinator
+from tests.conftest import make_client_mock
+
+
+def _values(**overrides):
+    values = {
+        "hpid": "dev1",
+        "bt14": 20.8,
+        "bt15": 0.1,
+        "fan_speed_2": 65,
+        "fanspeedselector": "normal",
+        "compressormeasuredspeed": 1500,
+        "hp_status": HP_STATUS_HEATING,
+        "time_to_defrost": 0,
+    }
+    values.update(overrides)
+    return values
+
+
+def _make_coordinator(values=None, model="QE-6"):
+    with patch(
+        "homeassistant.helpers.update_coordinator.DataUpdateCoordinator.__init__"
+    ) as mock_super_init:
+        mock_super_init.return_value = None
+        mock_hass = MagicMock()
+        mock_hass.data = {DOMAIN: MagicMock()}
+        config_entry = MagicMock()
+        config_entry.options.get.return_value = 30
+        config_entry.unique_id = "dev1"
+        config_entry.entry_id = "entry1"
+        client = make_client_mock(modbus=True)
+        client.update_setting = AsyncMock(return_value={"status": "APPLIED"})
+        coordinator = QvantumDataUpdateCoordinator(
+            mock_hass, config_entry, client=client
+        )
+    coordinator.data = {"values": _values() if values is None else values}
+    coordinator._device = {"id": "dev1", "model": model}
+    coordinator.async_set_updated_data = MagicMock()
+    coordinator.update_interval = timedelta(seconds=30)
+    return coordinator
+
+
+@pytest.fixture
+def coordinator():
+    return _make_coordinator()
+
+
+class TestEnableDisable:
+    @pytest.mark.asyncio
+    async def test_enable_captures_base_and_default_ceiling(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+
+        assert coordinator.fan_adapt_enabled is True
+        assert coordinator.fan_adapt_base_pct == 65
+        assert coordinator.fan_adapt_ceiling_pct == 90
+
+    @pytest.mark.asyncio
+    async def test_enable_refuses_when_ceiling_not_above_base(self, coordinator):
+        coordinator._fan_adapt_ceiling_pct = 65
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_enabled(True)
+        assert coordinator.fan_adapt_enabled is False
+
+    @pytest.mark.asyncio
+    async def test_enable_without_fan_value_raises(self, coordinator):
+        coordinator.data = {"values": _values(fan_speed_2=None)}
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_enabled(True)
+
+    @pytest.mark.asyncio
+    async def test_reenable_recaptures_recommissioned_base(self, coordinator):
+        # After a confirmed disable restore the register holds the pump's
+        # commissioned speed again — possibly recommissioned in the app —
+        # so a fresh enable captures that value instead of defending the
+        # stale base captured by the previous enable.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        await coordinator.async_set_fan_adapt_enabled(False)
+        assert coordinator._fan_adapt_restore_pending is False
+        coordinator.data["values"]["fan_speed_2"] = 70
+
+        await coordinator.async_set_fan_adapt_enabled(True)
+
+        assert coordinator.fan_adapt_base_pct == 70
+
+    @pytest.mark.asyncio
+    async def test_enable_during_pending_restore_keeps_captured_base(
+        self, coordinator
+    ):
+        # While a restore is still pending the register may hold an adapted
+        # value; re-enabling then must not capture it as the new base.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"]["fan_speed_2"] = 80
+        coordinator.client.update_setting = AsyncMock(
+            side_effect=RuntimeError("boom")
+        )
+        await coordinator.async_set_fan_adapt_enabled(False)
+        assert coordinator._fan_adapt_restore_pending is True
+
+        await coordinator.async_set_fan_adapt_enabled(True)
+
+        assert coordinator.fan_adapt_base_pct == 65
+
+    @pytest.mark.asyncio
+    async def test_disable_writes_base_back(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"]["fan_speed_2"] = 80
+
+        await coordinator.async_set_fan_adapt_enabled(False)
+
+        assert coordinator.fan_adapt_enabled is False
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+
+class TestCeiling:
+    @pytest.mark.asyncio
+    async def test_ceiling_at_or_below_base_rejected(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_ceiling(65)
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_fan_adapt_ceiling(60)
+
+    @pytest.mark.asyncio
+    async def test_ceiling_above_base_persists(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        await coordinator.async_set_fan_adapt_ceiling(75)
+        assert coordinator.fan_adapt_ceiling_pct == 75
+
+
+class TestRestore:
+    @pytest.mark.asyncio
+    async def test_restore_keeps_stored_base_not_register_value(self, coordinator):
+        coordinator._fan_adapt_store.async_load = AsyncMock(
+            return_value={"enabled": True, "base_pct": 65, "ceiling_pct": 85}
+        )
+        # The register currently sits at an adapted value; the base must come
+        # from the store, never be re-captured from the register.
+        coordinator.data["values"]["fan_speed_2"] = 80
+
+        await coordinator.async_restore_fan_adapt_state()
+
+        assert coordinator.fan_adapt_enabled is True
+        assert coordinator.fan_adapt_base_pct == 65
+        assert coordinator.fan_adapt_ceiling_pct == 85
+
+
+class TestStep:
+    @pytest.mark.asyncio
+    async def test_steps_up_when_bt15_starved(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_no_write_during_defrost(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, time_to_defrost=1)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_missing_defrost_signals_restore_base_instead_of_regulating(
+        self, coordinator
+    ):
+        # A payload that answers neither time_to_defrost nor hp_status must
+        # not let the tick regulate blind: restore the commissioned base once.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].pop("time_to_defrost", None)
+        coordinator.data["values"].pop("hp_status", None)
+        coordinator.data["values"]["fan_speed_2"] = 70
+        coordinator.data["values"]["bt15"] = -9.9
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_hp_status_defrost_gates_without_the_flag(self, coordinator):
+        # Cloud `/values` omits time_to_defrost but answers hp_status, which
+        # reads 1 while defrosting. No write under it, and the settle window
+        # starts when hp_status leaves 1.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = coordinator.data["values"]
+        values.pop("time_to_defrost", None)
+        values.update(
+            hp_status=HP_STATUS_DEFROSTING,
+            bt15=-9.9,
+            compressormeasuredspeed=4483,
+            fan_speed_2=70,
+        )
+
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_defrost_was_active is True
+
+        # hp_status returns to heating: settle window blocks the step.
+        values["hp_status"] = HP_STATUS_HEATING
+        values["bt15"] = -7.5
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_q_uses_fanrpm_basis(self, coordinator):
+        # Step at 65 % with fanrpm 2204: q is captured on fanrpm. If fanrpm
+        # then drops to 1900 while BT15 rises 0.5 K, the extraction index
+        # fell even though the setting percent rose -> revert.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(
+            bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65, fanrpm=2204
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_flow_basis == "rpm"
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.2
+        values["fanrpm"] = 1900
+        await coordinator._async_fan_adapt_step(values)  # rising -> wait
+        await coordinator._async_fan_adapt_step(values)  # settled -> judge
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_q_voided_when_flow_basis_changes(self, coordinator):
+        # fanrpm disappears between capture and comparison: the two q values
+        # would use different bases (rpm vs percent), so q is dropped and the
+        # BT15 criterion alone confirms.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(
+            bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65, fanrpm=2204
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.2
+        values.pop("fanrpm", None)
+        await coordinator._async_fan_adapt_step(values)  # rising -> wait
+        await coordinator._async_fan_adapt_step(values)  # settled -> confirm
+        # Confirmed on BT15 alone, then the still-below-band BT15 steps on
+        # to 75 with the percent basis captured.
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 75
+        )
+        assert coordinator._fan_adapt_last_up_flow_basis == "pct"
+
+    @pytest.mark.asyncio
+    async def test_no_write_when_defrost_flag_is_string(self, coordinator):
+        # Cloud payloads are not guaranteed to carry the flag as int/bool;
+        # a string "1" must gate exactly like _count_defrosts reads it.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, time_to_defrost="1")
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_no_step_up_during_post_defrost_settle_window(
+        self, coordinator, monkeypatch
+    ):
+        # The flag fell at t=0; BT15's post-defrost dip is a cold-evaporator
+        # transient, not starvation — the regulation holds the base for the
+        # settle window and steps only once it has passed.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        now = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: now[0],
+        )
+        coordinator.data["values"].update(bt15=-7.5, time_to_defrost=1)
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        now[0] += 60.0
+        coordinator.data["values"].update(time_to_defrost=0, bt15=-7.5)
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 599.0
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 2.0
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_no_write_when_compressor_still(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, compressormeasuredspeed=0)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_restores_base_once_when_compressor_stops(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            compressormeasuredspeed=0, fan_speed_2=80
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+        # data now says 65 (optimistic update applied); a second tick writes
+        # nothing more.
+        coordinator.client.update_setting.reset_mock()
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_ceiling_lowered_below_current_writes_down_next_poll(
+        self, coordinator
+    ):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        await coordinator.async_set_fan_adapt_ceiling(75)
+        coordinator.data["values"].update(fan_speed_2=85, bt15=0.0)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 75
+        )
+
+    @pytest.mark.asyncio
+    async def test_dhw_mode_regulates_too(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            hp_status=HP_STATUS_HOT_WATER, bt15=-9.3, compressormeasuredspeed=4800
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_step_folds_write_into_inflight_values(self, coordinator):
+        # The poll fetched fan_speed_2 before the step; the applied write
+        # must land in that same dict, or the snapshot this poll publishes
+        # would carry the pre-write value for a full interval.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+
+        await coordinator._async_fan_adapt_step(values)
+
+        assert values["fan_speed_2"] == 70
+
+    @pytest.mark.asyncio
+    async def test_disable_inside_stale_window_still_writes_base(self, coordinator):
+        # After a step the published data can lag the register by one poll:
+        # disabling then must not mistake the stale published base for the
+        # register value. The last-written bookkeeping wins the comparison.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.reset_mock()
+        # Simulate the stale published snapshot (pre-step value).
+        coordinator.data["values"]["fan_speed_2"] = 65
+
+        await coordinator.async_set_fan_adapt_enabled(False)
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+        assert coordinator._fan_adapt_restore_pending is False
+
+    @pytest.mark.asyncio
+    async def test_bt14_drop_erases_the_step_effect(self, coordinator):
+        # BT15 rises 0.5 K but BT14 falls 1.8 K: the air-side extraction
+        # index flow × (BT14 − BT15) falls, so the step is not confirmed
+        # and is reverted to the base.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.2
+        values["bt14"] = 19.0
+        # First tick: BT15 still rising -> wait, no judgement.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        # Settled: extraction fell -> not effective -> revert to 65.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_rising_bt15_waits_before_next_up_step(self, coordinator):
+        # After a step, BT15 still climbing poll-to-poll must not trigger
+        # another step even when the throttle has elapsed; once it settles
+        # (not rising) the next step is allowed if still below the band.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.6  # +0.1 -> still rising
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        values["bt15"] = -2.4  # +0.2 -> rising; effect confirmed, tracker cleared
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_last_up_bt15 is None
+
+        # Settled: same reading twice -> not rising -> next step allowed.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 75
+        )
+
+    @pytest.mark.asyncio
+    async def test_ineffective_up_step_reverts_and_waits_for_deeper_bt15(
+        self, coordinator
+    ):
+        # First step up at BT15 -9.9 applies; when BT15 barely moves by the
+        # next eligible tick the step is reverted (70 -> 65) and the trial
+        # level is kept so the retry waits for BT15 to fall 1 K below it.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -9.9
+
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -9.8
+        # First tick: +0.1 is still rising, so it waits instead of judging.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once()
+        # Settled: same reading -> effect judged ineffective -> revert.
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -9.9
+
+        # Next tick: at base and not deeper enough -> no write, no oscillation.
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        # Conditions deepened by >= 1 K: a fresh trial is allowed.
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -11.0
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_confirmed_effect_clears_tracker_so_later_decay_steps_up(
+        self, coordinator
+    ):
+        # A step that worked (BT15 rose >= epsilon above the trial level)
+        # must clear the tracker even without a write in the deadband —
+        # otherwise a later decay would read as ineffective and block.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-1.1, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -1.1
+
+        # Effect confirmed in the deadband (-0.5 >= -1.1 + 0.3): no write,
+        # tracker cleared.
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -0.5
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_last_up_bt15 is None
+
+        # Later decay below -1 allows a fresh upward step to 75.
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -1.5
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 75
+        )
+
+    @pytest.mark.asyncio
+    async def test_rpm_fall_holds_step_inconclusive_until_rpm_recovers(
+        self, coordinator
+    ):
+        # The compressor falls > 50 rpm after the step: the BT15 rise is
+        # confounded by lower load, so the step is neither confirmed nor
+        # reverted — the tracker stays until the comparison is clean.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator._fan_adapt_last_up_bt15 == -2.7
+        assert coordinator._fan_adapt_last_up_rpm == 4483
+        coordinator.client.update_setting.reset_mock()
+
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.4
+        values["compressormeasuredspeed"] = 4400  # -83 rpm
+        # First tick: BT15 still rising -> waits, updates prev.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        # Settled: rise qualifies but rpm fell -> inconclusive, hold.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_last_up_bt15 == -2.7
+        assert coordinator._fan_adapt_last_up_rpm == 4483
+
+        # rpm recovers to the step level: the effect now confirms, tracker
+        # clears and the next step to 75 is allowed.
+        values["compressormeasuredspeed"] = 4483
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 75
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -2.4
+        assert coordinator._fan_adapt_last_up_rpm == 4483
+
+    @pytest.mark.asyncio
+    async def test_numeric_selector_normal_regulates(self, coordinator):
+        # The cloud `/values` payload returns fanspeedselector as the raw
+        # integer 1 (Modbus maps it to "normal" in the client); it must
+        # regulate the same way.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65,
+            fanspeedselector=1,
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_non_qe_pump_is_inert_even_with_persisted_state(self, coordinator):
+        # A persisted enabled store survives a reconfigure to another pump on
+        # the same entry: on QG/QA BT15 is not extract air and the entities
+        # are not created, so the tick must be inert too — and must not write
+        # a pending base restore to the new pump.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._device = {"id": "dev1", "model": "QG-14"}
+        coordinator.client.update_setting.reset_mock()
+        coordinator.data["values"].update(bt15=-9.9, fan_speed_2=80)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        coordinator._fan_adapt_restore_pending = True
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_downward_step_clears_effect_tracker(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator._fan_adapt_last_up_bt15 == -9.9
+
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = 2.0
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+        assert coordinator._fan_adapt_last_up_bt15 is None
+
+    @pytest.mark.asyncio
+    async def test_missing_bt15_restores_base_instead_of_freezing(self, coordinator):
+        # A missing BT15 (entity disabled or register unanswered) must not
+        # leave the fan holding the last adapted speed: restore the base.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].pop("bt15", None)
+        coordinator.data["values"]["fan_speed_2"] = 80
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_selector_not_normal_restores_base(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(fanspeedselector="extra", fan_speed_2=80)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+
+class TestReviewFixes:
+    """Regression tests for the pre-PR review findings."""
+
+    @pytest.mark.asyncio
+    async def test_first_poll_write_does_not_crash_on_missing_data(self, coordinator):
+        # Persisted enabled state, first refresh: coordinator.data is still
+        # None while the poll's fresh values carry a starved BT15. The write
+        # must apply and bookkeep without the optimistic-update helper
+        # dereferencing the missing data dict.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data = None
+        values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_written_pct == 70
+
+    @pytest.mark.asyncio
+    async def test_no_poll_writes_without_write_access(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(bt15=-9.9, compressormeasuredspeed=4483)
+        with patch(
+            "custom_components.qvantum.coordinator.write_access", return_value=False
+        ):
+            await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_failed_disable_restore_is_retried_next_poll(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"]["fan_speed_2"] = 80
+        coordinator.client.update_setting = AsyncMock(
+            side_effect=[RuntimeError("boom"), {"status": "APPLIED"}]
+        )
+
+        await coordinator.async_set_fan_adapt_enabled(False)
+        assert coordinator._fan_adapt_restore_pending is True
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        assert coordinator._fan_adapt_restore_pending is False
+        assert coordinator.client.update_setting.await_count == 2
+
+
+class TestGate:
+    def test_qe_model_allowed(self, coordinator):
+        assert coordinator.fan_adapt_allowed() is True
+
+    def test_qg_model_never_allowed(self):
+        coord = _make_coordinator(model="QG-14")
+        assert coord.fan_adapt_allowed() is False
+
+    def test_qa_model_never_allowed(self):
+        coord = _make_coordinator(model="QA-15")
+        assert coord.fan_adapt_allowed() is False
+
+    def test_unknown_model_modbus_qe_values_allowed(self):
+        coord = _make_coordinator(model=None)
+        assert coord.fan_adapt_allowed() is True
+
+    def test_unknown_model_with_brine_block_rejected(self):
+        values = _values(ep10_compressor_rpm=2000)
+        coord = _make_coordinator(values=values, model=None)
+        assert coord.fan_adapt_allowed() is False
+
+
+class TestPlatformSetup:
+    """The gate decides entity creation on both platforms."""
+
+    @pytest.mark.asyncio
+    async def test_number_setup_creates_ceiling_only_when_allowed(self, hass):
+        from homeassistant.helpers.device_registry import DeviceInfo
+
+        from custom_components.qvantum import RuntimeData
+        from custom_components.qvantum.number import (
+            QvantumFanAdaptCeilingNumber,
+            async_setup_entry,
+        )
+
+        coordinator = _make_coordinator()
+        device = DeviceInfo(
+            identifiers={("qvantum", "qvantum-dev1")},
+            manufacturer="Qvantum",
+            model="QE-6",
+        )
+        config_entry = MagicMock()
+        config_entry.runtime_data = RuntimeData(
+            coordinator=coordinator, device=device, client=coordinator.client
+        )
+        added = []
+        with patch("custom_components.qvantum.number.cleanup_disabled_entities"):
+            await async_setup_entry(
+                hass, config_entry, lambda entities: added.extend(entities)
+            )
+        assert any(isinstance(e, QvantumFanAdaptCeilingNumber) for e in added)
+
+        # A QG entry gets no ceiling number.
+        qg_coordinator = _make_coordinator(model="QG-14")
+        config_entry.runtime_data = RuntimeData(
+            coordinator=qg_coordinator, device=device, client=qg_coordinator.client
+        )
+        added = []
+        with patch("custom_components.qvantum.number.cleanup_disabled_entities"):
+            await async_setup_entry(
+                hass, config_entry, lambda entities: added.extend(entities)
+            )
+        assert not any(isinstance(e, QvantumFanAdaptCeilingNumber) for e in added)
+
+    @pytest.mark.asyncio
+    async def test_switch_setup_creates_fan_switch_only_when_allowed(self, hass):
+        from homeassistant.helpers.device_registry import DeviceInfo
+
+        from custom_components.qvantum import RuntimeData
+        from custom_components.qvantum.switch import (
+            QvantumFanAdaptSwitch,
+            async_setup_entry,
+        )
+
+        coordinator = _make_coordinator()
+        device = DeviceInfo(
+            identifiers={("qvantum", "qvantum-dev1")},
+            manufacturer="Qvantum",
+            model="QE-6",
+        )
+        config_entry = MagicMock()
+        config_entry.runtime_data = RuntimeData(
+            coordinator=coordinator, device=device, client=coordinator.client
+        )
+        added = []
+        with patch(
+            "custom_components.qvantum.switch.finalize_platform_setup"
+        ) as finalize:
+            await async_setup_entry(
+                hass, config_entry, lambda entities: added.extend(entities)
+            )
+        assert finalize.called
+        assert any(isinstance(e, QvantumFanAdaptSwitch) for e in finalize.call_args[0][3])
+
+        qg_coordinator = _make_coordinator(model="QG-14")
+        config_entry.runtime_data = RuntimeData(
+            coordinator=qg_coordinator, device=device, client=qg_coordinator.client
+        )
+        with patch(
+            "custom_components.qvantum.switch.finalize_platform_setup"
+        ) as finalize:
+            await async_setup_entry(hass, config_entry, lambda entities: None)
+        assert not any(
+            isinstance(e, QvantumFanAdaptSwitch) for e in finalize.call_args[0][3]
+        )
+
+
+@pytest.mark.asyncio
+async def test_failed_write_is_throttled_not_retried_every_poll(coordinator):
+    # A rejected write (e.g. the cloud refusing fan_speed_2) must not be
+    # retried on every poll: the attempt stamps the throttle.
+    await coordinator.async_set_fan_adapt_enabled(True)
+    coordinator.client.update_setting = AsyncMock(
+        side_effect=RuntimeError("rejected")
+    )
+    values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+
+    await coordinator._async_fan_adapt_step(values)
+    assert coordinator.client.update_setting.await_count == 1
+    assert coordinator._fan_adapt_last_up_bt15 is None
+
+    await coordinator._async_fan_adapt_step(values)
+    assert coordinator.client.update_setting.await_count == 1

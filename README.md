@@ -43,7 +43,7 @@ Sign in with your Qvantum account email and password.
 - **Efficiency analytics:** COP and rolling SCOP, auxiliary-heat share, heat-loss coefficient, degree hours, weather-normalized consumption, DHW standing loss, DHW heat-meter check, compressor cycling/speed/power and an A–F health grade — no extra hardware. [Details →](docs/derived-metrics.md)
 - **Thermal mass:** Envelope time constant and heat capacity identified from cool-downs.
 - **Solar:** Current irradiance and a self-calibrated solar-gain estimate from Open-Meteo; no PV system required.
-- **Control and hot water:** Operation modes, targets, vacation mode, ventilation, settings, and a `water_heater` entity with Eco/Normal/Extra/Smart/Off modes.
+- **Control and hot water:** Operation modes, targets, vacation mode, ventilation (incl. adaptive fan regulation on QE), settings, and a `water_heater` entity with Eco/Normal/Extra/Smart/Off modes.
 - **Energy Dashboard:** Compressor, heating, DHW, additional and total energy sensors are ready for one-click setup.
 - **Device automations:** Triggers and conditions for defrost, compressor blocking, freeze protection, connectivity and ventilation filter.
 - **External room temperature feed:** Sends one or more Home Assistant room sensors (with per-sensor offsets) to the pump as its external room temperature.
@@ -84,7 +84,7 @@ The integration refreshes the value at least every 4 minutes so the pump's watch
 
 ### Summary export and anonymous sharing (opt-in)
 
-`qvantum.export_summary` produces a compact, whitelist-built summary: pump model and firmware, settings, identified envelope/curve figures and counters. It contains no entity ids, names, coordinates, energy totals, schedules or series, and sends nothing by itself. Download it from `/api/qvantum/summary` or find `config/qvantum_summary.json`.
+`qvantum.export_summary` produces a compact, whitelist-built summary: pump model and firmware, settings (incl. adaptive fan state), identified envelope/curve figures and counters. It contains no entity ids, names, coordinates, energy totals, schedules or series, and sends nothing by itself. Download it from `/api/qvantum/summary` or find `config/qvantum_summary.json`.
 
 Sharing is **opt-in and never implied**: after a week a repair issue asks once, and accepting uploads the same summary every five days. Declining changes nothing else, including the adaptive curve. Details, field list and erasure: [docs/telemetry.md](docs/telemetry.md).
 

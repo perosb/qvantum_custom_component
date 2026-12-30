@@ -52,7 +52,7 @@ custom_components/qvantum/
   services.py / services.yaml
   # pure math, no HA imports:
   numeric.py, efficiency.py, heating_curve.py, solar_gain.py, building.py,
-  dhw_loss.py, plant_analytics.py, house_room.py
+  dhw_loss.py, plant_analytics.py, house_room.py, ventilation.py
   open_meteo.py               # forecast/history fetch (temperature, GHI, wind)
   www/                        # Lovelace card (qvantum-curve-card.js)
   translations/               # cs da de en es fi fr hu nl pl sv
@@ -102,8 +102,8 @@ Four things every DHW metric depends on:
   `Idle` because the coordinator rewrites a `hp_status` of `0` from
   `compressor_state`. That rewrite means the `hp_status` **entity is derived, not
   the register** — the pump reports input 41 as `0` while it heats. Never cite
-  the entity state as a register reading, and never treat `hp_status = 1` as a
-  defrost signal: the input-67 flag is the only one
+  the entity state as a register reading; the input-67 flag is the primary
+  defrost gate and `hp_status = 1` the measured cloud fallback
   (`docs/qe-architecture.md` §3.5).
 - BT30 is **one point in the stratified tank**, BT31 is the DHW primary inlet at
   EP31, BT33/BT34 are cold/hot tap water, and BT14/BT15 are **air** in/out of the
@@ -146,6 +146,17 @@ valid. Mechanics: `docs/client-library.md`.
 - Extra-DHW **duration** and its derived calc stay in HA. Cloud encodes minutes;
   Modbus writes Extra/Normal and `ExtraDhwTimer` restores Normal — construct the
   timer only when Modbus is enabled.
+- Adaptive fan regulation is **QE only** (`ventilation.py`, switch + ceiling
+  number): it writes `fan_speed_2` exclusively via `client.update_setting` (the
+  number entity's own path, both transports), captures the commissioned base
+  once at enable and persists it with the ceiling in the `fan_adapt` Store —
+  never re-captures from the register, or an adapted value becomes the new
+  floor after a restart. The regulation tick is QE-gated by family exactly
+  like the entities (a persisted enabled state survives a reconfigure to
+  another pump on the same entry, where BT15 is not extract air). The defrost
+  gate prefers `time_to_defrost` and falls back to `hp_status == 1` when the
+  flag is not answered (cloud). BT15 is the only regulation signal; BT22's
+  DHW full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
 - Sessions: cloud uses `async_get_clientsession(hass)` (never own one); Modbus
   uses HA 2026.9 `async_get_unit` and the client never opens/closes TCP. Poll
   `latency` is coordinator telemetry, not a register. Prefer named setters:
@@ -544,9 +555,9 @@ decision, and `E501` would flag forty lines, most of them log format strings.
 B as B)` stays one statement — without it every alias gets its own block.
 Run it locally with `uv run --with ruff==0.17.6 ruff check --fix`.
 
-Type checking is a gate **only for the eight Home-Assistant-free modules** —
+Type checking is a gate **only for the nine Home-Assistant-free modules** —
 `numeric`, `efficiency`, `building`, `dhw_loss`, `plant_analytics`,
-`heating_curve`, `solar_gain`, `house_room` — listed in `mypy.ini` and run by the `types` job
+`heating_curve`, `solar_gain`, `house_room`, `ventilation` — listed in `mypy.ini` and run by the `types` job
 (`mypy==2.4.1`). They carry the curve's and the solar term's arithmetic, where a
 type error becomes a wrong number in the pump rather than a missing field in a
 report. The HA-facing modules are deliberately out: their

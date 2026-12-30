@@ -393,6 +393,12 @@ DEFAULT_DISABLED_HTTP_METRICS = [
     # cloud list is unverified for these names. Disabled by default so the
     # entity exists as an opt-in registry entry instead of sitting in the
     # fetch-universe loop (not fetched -> no entity -> never fetched).
+    # `time_to_defrost` is the exception since the fan regulation: it is also
+    # in REQUIRED_METRICS (requested on cloud too). Measured on the dev QE-6
+    # cloud entry 2026-12-30: `/values` answers bt14, bt15, fan_speed_2,
+    # fanrpm, hp_status and fanspeedselector (raw int 1) but NOT
+    # time_to_defrost — the fan gate and tick therefore fall back to
+    # hp_status == 1 (defrosting), which is measured to track the flag.
     "unit_state",
     "time_to_defrost",
     "compressor_blocked",
@@ -468,6 +474,19 @@ REQUIRED_METRICS = [
     # the moment the coarse energy counters step have almost always cleared, so
     # this is what attributes element energy to the tank instead of losing it.
     "additiondhwdemand",
+    # Required by the adaptive fan regulation's defrost gate on both
+    # transports: the binary sensor itself is disabled by default, so
+    # without this the flag never reaches the payload and a cloud entry's
+    # gate would be blind (the gate also requires the flag to be answered
+    # before it creates the fan entities at all).
+    "time_to_defrost",
+    # The adaptive fan regulation's signals: required so disabling the BT15
+    # or BT14 sensor entity cannot blind the regulation with the fan left at
+    # an adapted speed (the coordinator restores the base on a missing BT15,
+    # and BT14 is the house-side half of the extraction index
+    # flow × (BT14 − BT15) the effect gate reads).
+    "bt15",
+    "bt14",
     *HEATING_CURVE_HTTP_KEYS.values(),
 ]
 

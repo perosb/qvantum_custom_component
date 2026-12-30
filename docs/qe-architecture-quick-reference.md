@@ -79,7 +79,7 @@ This is why a 12–20 kW draw can last only minutes before the tank cools.
 
 - **5 kW total**, split as **1+2+2 kW**, switched in 1–5 kW steps.
 - It heats the **buffer tank/heating water**, not the tap water directly.
-- It can run **in parallel with the compressor** and can be the **only heat source** when the compressor is off. `hp_status` then reports `Idle`. A **defrost** also stops the compressor, but `hp_status` keeps the previous mode — the input-67 flag is the signal.
+- It can run **in parallel with the compressor** and can be the **only heat source** when the compressor is off. `hp_status` then reports `Idle`. A **defrost** also stops the compressor; the input-67 flag is the primary signal (measured 2026-12-30: `hp_status` reads 1 during defrost, the cloud fallback).
 - `additiondhwdemand` is its DHW flag; `additionalenergy` meters its electrical energy. Element-only DHW is capped at COP 1.0.
 - Maximum tank temperature **90 °C** with the immersion heater; the safety temperature limiter trips at **95 °C**.
 
@@ -108,7 +108,7 @@ This is why a 12–20 kW draw can last only minutes before the tank cools.
 | "Ventilation flow and tap flow are related." | Independent: l/s air vs l/min water. |
 | "`cop_dhw` is the instantaneous COP of the draw." | It is a charge-segment COP with a tank balance. |
 | "Cooling uses the DHW plate heat exchanger." | Cooling uses the heating system and the four-way valve. |
-| "Defrost is always a reversed refrigerant circuit." | On the QE-6 it is a passive off-cycle defrost: the compressor stops and circulated heating water melts the evaporator. `hp_status` stays `3`, so the only defrost signal is the input-67 flag. |
+| "Defrost is always a reversed refrigerant circuit." | On the QE-6 it is a passive off-cycle defrost: the compressor stops and circulated heating water melts the evaporator. The input-67 flag is the primary defrost signal; `hp_status` reads 1 during defrost (measured 2026-12-30) and is the cloud fallback. |
 | "The QE is an air-to-water heat pump with an outdoor unit." | It is an exhaust-air heat pump with indoor units. |
 | "The tank can be used for a legionella cycle." | There is no stored potable-water volume; DHW is through-flow. |
 | "`compressor_power` is heating output." | It is electrical input. |

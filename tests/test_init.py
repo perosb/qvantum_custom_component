@@ -738,6 +738,51 @@ class TestIntegrationSetup:
         assert mock_api.writable is False
 
     @pytest.mark.asyncio
+    async def test_async_update_listener_restores_fan_base_when_writes_disabled(
+        self, hass, mock_config_entry
+    ):
+        """Turning off Modbus writing must hand the fan back while possible."""
+        from tests.conftest import make_client_mock
+
+        hass.config_entries.async_reload = AsyncMock()
+        mock_api = make_client_mock(modbus=True)
+        mock_api._modbus_tcp = True
+        mock_api._modbus_write = True
+        mock_api._modbus_host = "Qvantum-HP"
+        mock_api._modbus_port = 502
+        mock_api._modbus_unit_id = 1
+        mock_api.writable = True
+
+        mock_coordinator = MagicMock()
+        mock_coordinator.modbus_enabled = True
+        mock_coordinator.client = mock_api
+        mock_coordinator.apply_poll_interval = MagicMock(return_value=False)
+        mock_coordinator.async_restore_fan_adapt_on_unload = AsyncMock()
+
+        mock_config_entry.runtime_data = MagicMock()
+        mock_config_entry.runtime_data.coordinator = mock_coordinator
+        mock_config_entry.runtime_data.client = mock_api
+        mock_config_entry.runtime_data.extra_dhw = None
+        mock_config_entry.runtime_data.modbus_host = "Qvantum-HP"
+        mock_config_entry.runtime_data.modbus_port = 502
+        mock_config_entry.runtime_data.modbus_unit_id = 1
+        mock_api.writable = True
+        mock_config_entry.options = {
+            "modbus_tcp": True,
+            "modbus_host": "Qvantum-HP",
+            "modbus_port": 502,
+            "modbus_unit_id": 1,
+            "modbus_scan_interval": 10,
+            "modbus_write": False,
+        }
+        mock_config_entry.data = {}
+
+        await _async_update_listener(hass, mock_config_entry)
+
+        mock_coordinator.async_restore_fan_adapt_on_unload.assert_awaited_once_with()
+        assert mock_api.writable is False
+
+    @pytest.mark.asyncio
     async def test_async_update_listener_reverts_curve_when_writes_disabled(
         self, hass, mock_config_entry
     ):
@@ -948,6 +993,7 @@ class TestIntegrationSetup:
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator.async_restore_dhw_state = AsyncMock()
         mock_coordinator.async_restore_cop_state = AsyncMock()
+        mock_coordinator.async_restore_fan_adapt_state = AsyncMock()
         mock_config_entry.add_update_listener = MagicMock()
 
         mock_firmware_coordinator = MagicMock()
@@ -983,6 +1029,7 @@ class TestIntegrationSetup:
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator.async_restore_dhw_state = AsyncMock()
         mock_coordinator.async_restore_cop_state = AsyncMock()
+        mock_coordinator.async_restore_fan_adapt_state = AsyncMock()
         timer = MagicMock()
 
         with (
@@ -1021,6 +1068,7 @@ class TestIntegrationSetup:
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator.async_restore_dhw_state = AsyncMock()
         mock_coordinator.async_restore_cop_state = AsyncMock()
+        mock_coordinator.async_restore_fan_adapt_state = AsyncMock()
         mock_config_entry.add_update_listener = MagicMock()
 
         with (
@@ -1061,6 +1109,7 @@ class TestIntegrationSetup:
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator.async_restore_dhw_state = AsyncMock()
         mock_coordinator.async_restore_cop_state = AsyncMock()
+        mock_coordinator.async_restore_fan_adapt_state = AsyncMock()
         mock_config_entry.add_update_listener = MagicMock()
         unit = MagicMock()
         mock_firmware_coordinator = MagicMock()
@@ -1124,6 +1173,7 @@ class TestIntegrationSetup:
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator.async_restore_dhw_state = AsyncMock()
         mock_coordinator.async_restore_cop_state = AsyncMock()
+        mock_coordinator.async_restore_fan_adapt_state = AsyncMock()
 
         mock_firmware_coordinator = MagicMock()
         mock_firmware_coordinator.async_config_entry_first_refresh = AsyncMock(
@@ -1165,6 +1215,7 @@ class TestIntegrationSetup:
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
         mock_coordinator.async_restore_dhw_state = AsyncMock()
         mock_coordinator.async_restore_cop_state = AsyncMock()
+        mock_coordinator.async_restore_fan_adapt_state = AsyncMock()
 
         mock_firmware_coordinator = MagicMock()
         mock_firmware_coordinator.async_config_entry_first_refresh = AsyncMock(
@@ -1196,6 +1247,7 @@ class TestIntegrationSetup:
         mock_coordinator.async_config_entry_first_refresh = AsyncMock(side_effect=[None, None])
         mock_coordinator.async_restore_dhw_state = AsyncMock()
         mock_coordinator.async_restore_cop_state = AsyncMock()
+        mock_coordinator.async_restore_fan_adapt_state = AsyncMock()
 
         with patch("custom_components.qvantum.QvantumCloudClient", return_value=mock_api), patch("custom_components.qvantum.QvantumModbusClient", return_value=mock_api), \
             patch("custom_components.qvantum.QvantumDataUpdateCoordinator", return_value=mock_coordinator), \
@@ -2209,3 +2261,163 @@ class TestAwayDhwRestoreOnRemoval:
                 hass, entry, reason="removing"
             )
         store.async_save.assert_not_awaited()
+
+
+class TestFanAdaptRestoreOnRemoval:
+    """The commissioned fan speed is given back on entry removal."""
+
+    @staticmethod
+    def _entry(cloud=False):
+        entry = MagicMock()
+        entry.entry_id = "entry-fan"
+        entry.unique_id = "3010100244154033"
+        entry.options = {} if cloud else {"modbus_tcp": True, "modbus_write": True}
+        entry.data = {"username": "u", "password": "p"} if cloud else {}
+        entry.runtime_data = None
+        return entry
+
+    @staticmethod
+    def _store(**overrides):
+        store = MagicMock()
+        state = {"enabled": True, "base_pct": 65, "ceiling_pct": 85}
+        state.update(overrides)
+        store.async_load = AsyncMock(return_value=state)
+        store.async_save = AsyncMock()
+        return store
+
+    @pytest.mark.asyncio
+    async def test_modbus_removal_restores_base_via_temporary_unit(self, hass):
+        from contextlib import asynccontextmanager
+
+        from custom_components.qvantum import _async_restore_fan_adapt_on_removal
+
+        entry = self._entry()
+        store = self._store()
+        client = MagicMock()
+        client.update_setting = AsyncMock(return_value={"status": "APPLIED"})
+        client.close = AsyncMock()
+
+        @asynccontextmanager
+        async def unit(_hass, _entry):
+            yield MagicMock()
+
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit",
+                new=unit,
+            ),
+            patch(
+                "custom_components.qvantum.QvantumModbusClient",
+                return_value=client,
+            ),
+        ):
+            assert await _async_restore_fan_adapt_on_removal(hass, entry)
+
+        client.update_setting.assert_awaited_once_with(
+            entry.unique_id, "fan_speed_2", 65
+        )
+        client.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_cloud_removal_uses_a_fresh_client(self, hass):
+        from custom_components.qvantum import _async_restore_fan_adapt_on_removal
+
+        entry = self._entry(cloud=True)
+        store = self._store()
+        client = MagicMock()
+        client.update_setting = AsyncMock(
+            return_value={"status": "APPLIED", "res": {}}
+        )
+        client.close = AsyncMock()
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum.QvantumCloudClient",
+                return_value=client,
+            ),
+            patch(
+                "custom_components.qvantum.async_get_clientsession",
+                return_value=MagicMock(),
+            ),
+        ):
+            assert await _async_restore_fan_adapt_on_removal(hass, entry)
+        client.update_setting.assert_awaited_once_with(
+            entry.unique_id, "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_loaded_entry_restores_through_live_coordinator(self, hass):
+        from homeassistant.config_entries import ConfigEntryState
+
+        from custom_components.qvantum import _async_restore_fan_adapt_on_removal
+
+        entry = self._entry()
+        entry.state = ConfigEntryState.LOADED
+        coordinator = MagicMock()
+        coordinator.async_restore_fan_adapt_on_unload = AsyncMock(return_value=True)
+        entry.runtime_data = MagicMock()
+        entry.runtime_data.coordinator = coordinator
+        with patch("homeassistant.helpers.storage.Store") as store_cls:
+            assert await _async_restore_fan_adapt_on_removal(hass, entry)
+        coordinator.async_restore_fan_adapt_on_unload.assert_awaited_once_with(
+            force=True
+        )
+        store_cls.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_modbus_writes_opted_out_is_a_noop(self, hass):
+        # Same consent gate as the away/curve hand-backs: a removal does
+        # not override the Modbus write opt-in.
+        from custom_components.qvantum import _async_restore_fan_adapt_on_removal
+
+        entry = self._entry()
+        entry.options = {"modbus_tcp": True, "modbus_write": False}
+        store = self._store()
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit"
+            ) as temporary,
+        ):
+            assert not await _async_restore_fan_adapt_on_removal(hass, entry)
+        temporary.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_disabled_state_is_a_noop(self, hass):
+        from custom_components.qvantum import _async_restore_fan_adapt_on_removal
+
+        entry = self._entry()
+        store = self._store(enabled=False)
+        with patch("homeassistant.helpers.storage.Store", return_value=store):
+            assert not await _async_restore_fan_adapt_on_removal(hass, entry)
+
+    @pytest.mark.asyncio
+    async def test_unapplied_write_is_reported_as_failure(self, hass):
+        from contextlib import asynccontextmanager
+
+        from custom_components.qvantum import _async_restore_fan_adapt_on_removal
+
+        entry = self._entry()
+        store = self._store()
+        client = MagicMock()
+        client.update_setting = AsyncMock(return_value={"status": "FAILED"})
+        client.close = AsyncMock()
+
+        @asynccontextmanager
+        async def unit(_hass, _entry):
+            yield MagicMock()
+
+        with (
+            patch("homeassistant.helpers.storage.Store", return_value=store),
+            patch(
+                "custom_components.qvantum._async_temporary_modbus_unit",
+                new=unit,
+            ),
+            patch(
+                "custom_components.qvantum.QvantumModbusClient",
+                return_value=client,
+            ),
+        ):
+            assert not await _async_restore_fan_adapt_on_removal(hass, entry)
+        client.close.assert_awaited_once()

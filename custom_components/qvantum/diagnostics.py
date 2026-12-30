@@ -519,6 +519,31 @@ def _coordinator_diagnostics(coordinator: Any) -> dict[str, Any]:
     }
 
 
+def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
+    """Return the adaptive fan regulation state (QE only; see ventilation.py).
+
+    The persisted base/ceiling and the pending-restore flag are the fields a
+    support report needs when the fan speed looks stuck: without them there
+    is no way to tell a regulation-held value from a commissioned one.
+    """
+    if coordinator is None:
+        return None
+    return {
+        "enabled": bool(getattr(coordinator, "fan_adapt_enabled", False)),
+        "base_pct": getattr(coordinator, "fan_adapt_base_pct", None),
+        "ceiling_pct": getattr(coordinator, "fan_adapt_ceiling_pct", None),
+        "ceiling_setting_pct": getattr(
+            coordinator, "fan_adapt_ceiling_setting_pct", None
+        ),
+        "restore_pending": bool(
+            getattr(coordinator, "_fan_adapt_restore_pending", False)
+        ),
+        "last_written_pct": getattr(
+            coordinator, "_fan_adapt_last_written_pct", None
+        ),
+    }
+
+
 def _extra_dhw_diagnostics(timer: Any) -> dict[str, Any] | None:
     """Return the local extra-DHW restore timer state (Modbus only)."""
     if timer is None:
@@ -1326,6 +1351,7 @@ async def async_get_config_entry_diagnostics(
     diagnostics["extra_dhw"] = _extra_dhw_diagnostics(
         getattr(runtime, "extra_dhw", None)
     )
+    diagnostics["fan_adapt"] = _fan_adapt_diagnostics(coordinator)
     diagnostics["maintenance"] = _maintenance_diagnostics(
         getattr(runtime, "maintenance_coordinator", None)
     )

@@ -544,6 +544,10 @@ def test_a_cloud_sensor_mode_name_is_exported_as_the_register_value() -> None:
     )
     # An integer from Modbus passes straight through.
     assert plant_summary({"sensor_mode": 0})["sensor_mode"] == 0
+    # The fan_adapt sub-block coerces like the other plant fields.
+    assert plant_summary(
+        {}, {"enabled": True, "base_pct": 65, "ceiling_pct": 80}
+    )["fan_adapt"] == {"enabled": True, "base_pct": 65, "ceiling_pct": 80}
     # An unknown name stays unknown rather than becoming a number.
     assert plant_summary({"sensor_mode": "bt3_pending"})["sensor_mode"] is None
 
@@ -551,7 +555,13 @@ def test_a_cloud_sensor_mode_name_is_exported_as_the_register_value() -> None:
 def test_plant_carries_only_the_whitelisted_settings() -> None:
     plant = plant_summary(VALUES)
 
-    assert set(plant) == set(PLANT_KEYS)
+    assert set(plant) == set(PLANT_KEYS) | {"fan_adapt"}
+    # The fan_adapt sub-block (schema 36) defaults to disabled/unset.
+    assert plant["fan_adapt"] == {
+        "enabled": False,
+        "base_pct": None,
+        "ceiling_pct": None,
+    }
     assert plant["room_comp_factor"] == 5.0
     assert plant["sensor_mode"] == 4
     # Readings are not settings and must not ride along.

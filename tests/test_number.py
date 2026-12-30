@@ -890,6 +890,9 @@ class TestNumberSetup:
 
         # Set modbus_enabled to False to enable HTTP numbers
         mock_coordinator.modbus_enabled = False
+        # The adaptive fan ceiling number is covered in
+        # test_switch_fan_adapt.py; keep this count about NUMBER_CONFIG.
+        mock_coordinator.fan_adapt_allowed.return_value = False
 
         mock_config_entry.runtime_data = RuntimeData(
             coordinator=mock_coordinator, device=mock_device, client=MagicMock())

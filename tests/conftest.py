@@ -169,6 +169,8 @@ def mock_coordinator():
     coordinator.async_config_entry_first_refresh = AsyncMock()
     coordinator.async_restore_dhw_state = AsyncMock()
     coordinator.async_restore_cop_state = AsyncMock()
+    coordinator.async_restore_fan_adapt_state = AsyncMock()
+    coordinator.async_restore_fan_adapt_on_unload = AsyncMock()
     # A transport mock with a spec, so a test that asserts on a client method
     # the client does not have fails instead of passing silently.
     coordinator.client = make_client_mock()

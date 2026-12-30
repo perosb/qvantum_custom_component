@@ -62,6 +62,13 @@ async def async_setup_entry(
             )
             switch_metrics.add("adaptive_curve_away_mode")
 
+    # Adaptive fan regulation is QE-only by construction (the gate checks
+    # the model prefix, or the answered exhaust-air metrics on Modbus):
+    # the BT15 signal it regulates does not mean the same thing on QA/QG.
+    if coordinator.fan_adapt_allowed():
+        sensors.append(QvantumFanAdaptSwitch(coordinator, device))
+        switch_metrics.add("adaptive_fan_control")
+
     finalize_platform_setup(
         hass,
         coordinator,
@@ -293,3 +300,62 @@ class QvantumCurveAwaySwitch(QvantumEntity, SwitchEntity):
         if not getattr(self._curve, "active", False):
             raise HomeAssistantError("Adaptive curve control is off")
         await self._curve.async_set_away(False)
+
+
+class QvantumFanAdaptSwitch(QvantumEntity, SwitchEntity):
+    """Adaptive exhaust-air fan regulation (QE only; see ventilation.py).
+
+    On: the commissioned fan speed is captured once and the coordinator
+    steps `fan_speed_2` around it by BT15. Off: the captured base is
+    written back. The ceiling lives on the sibling number entity.
+    """
+
+    _attr_device_class = SwitchDeviceClass.SWITCH
+    _attr_icon = "mdi:fan-auto"
+
+    def __init__(
+        self,
+        coordinator: QvantumDataUpdateCoordinator,
+        device: DeviceInfo,
+    ) -> None:
+        super().__init__(coordinator, "adaptive_fan_control", device)
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """Stable English slug."""
+        return "adaptive_fan_control"
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.fan_adapt_enabled
+
+    @property
+    def available(self) -> bool:
+        """Only offer the switch when a write could actually succeed.
+
+        The QE gate decides creation, not availability: if BT15 stops being
+        answered the regulation restores the base by itself, and the switch
+        must stay reachable as the manual way back off.
+        """
+        if not super().available:
+            return False
+        return self._has_write_access
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "base_pct": self.coordinator.fan_adapt_base_pct,
+            "ceiling_pct": self.coordinator.fan_adapt_ceiling_pct,
+        }
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Capture the commissioned fan speed and start regulating."""
+        self._require_write_access()
+        await self.coordinator.async_set_fan_adapt_enabled(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop regulating and write the commissioned fan speed back."""
+        self._require_write_access()
+        await self.coordinator.async_set_fan_adapt_enabled(False)
+        self.async_write_ha_state()

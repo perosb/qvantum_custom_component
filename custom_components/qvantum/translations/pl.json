@@ -61,6 +61,9 @@
       },
       "adaptive_curve_away_mode": {
         "name": "Adaptacyjna krzywa grzewcza: nieobecność"
+      },
+      "adaptive_fan_control": {
+        "name": "Adaptacyjny wentylator: sterowanie"
       }
     },
     "select": {
@@ -858,6 +861,9 @@
       },
       "adaptive_curve_away_lowering": {
         "name": "Adaptacyjna krzywa grzewcza: obniżenie nieobecność"
+      },
+      "adaptive_fan_ceiling": {
+        "name": "Adaptacyjny wentylator: sufit"
       },
       "room_sensor_offset": {
         "name": "Przesunięcie czujnika pomieszczenia: {sensor}"

@@ -57,6 +57,7 @@ from .statistics import (
     async_statistics_during_period,
     resolve_statistic_entity_ids,
 )
+from .ventilation import device_capabilities
 
 #: Where the summary can be downloaded while logged in. The browser session
 #: carries the auth, so no token travels in the URL.
@@ -492,6 +493,12 @@ _ENTITY_PREFIXES = (
 #: thrown out of active control. Schema 35 shipped in 2026.12.16 with the old
 #: meaning, so this is a bump, not an edit in place; the total now equals the
 #: sum of `revert_reasons` minus `switched_off`.
+#: v36 also adds `plant.fan_adapt` (`enabled`, `base_pct`, `ceiling_pct`): while
+#: the adaptive fan regulation is active, `plant.fan_speed_2` holds an
+#: integration-stepped value rather than the commissioned one, so a pool row
+#: must say which it is — the same reason the curve's own writes travel in the
+#: `curve` block. `ceiling_pct` is the persisted user ceiling (null when never
+#: set; the effective default is not exported). Additive.
 SUMMARY_SCHEMA_VERSION = 36
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -719,9 +726,23 @@ def _plant_value(key: str, value: Any) -> Any:
     return _number(value)
 
 
-def plant_summary(values: Mapping[str, Any]) -> dict[str, Any]:
+def _fan_adapt_summary(fan_adapt: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Adaptive fan state for the plant block, coerced like the other fields."""
+    fan_adapt = fan_adapt if isinstance(fan_adapt, Mapping) else {}
+    return {
+        "enabled": fan_adapt.get("enabled") is True,
+        "base_pct": _number(fan_adapt.get("base_pct")),
+        "ceiling_pct": _number(fan_adapt.get("ceiling_pct")),
+    }
+
+
+def plant_summary(
+    values: Mapping[str, Any], fan_adapt: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Whitelisted control-loop settings, coerced to numbers or ``None``."""
-    return {key: _plant_value(key, values.get(key)) for key in PLANT_KEYS}
+    plant = {key: _plant_value(key, values.get(key)) for key in PLANT_KEYS}
+    plant["fan_adapt"] = _fan_adapt_summary(fan_adapt)
+    return plant
 
 
 def device_metadata(hass: Any, device_id: str, entry_id: str) -> Any:
@@ -759,67 +780,6 @@ def _display_firmware(sw_version: object) -> str | None:
     if text is None:
         return None
     return text.split("/", 1)[0] or None
-
-
-def _answered(values: Mapping[str, Any] | None, key: str) -> bool:
-    """True when the payload carries a real answer for ``key``.
-
-    A key in the dict is not an answer. The cloud is asked for a fixed name
-    list — `ventilation_filter_time_left` is in `REQUIRED_METRICS` on every
-    install, because the filter calendar reads it — so a pump without the
-    register still has the name in its payload. Only a value separates the two.
-    """
-    if not isinstance(values, Mapping):
-        return False
-    return values.get(key) is not None
-
-
-#: Metric keys that identify a hardware family when the model string is absent.
-#: The per-compressor-unit block and the brine pump exist on the ground-source
-#: units; the ventilation filter/selector is the exhaust-air side; an air-source
-#: fan without ventilation is the air/water family. BT14/BT15 are deliberately
-#: **not** family evidence: they are evaporator air on QE/QA but ground-source
-#: water on QG, and the two-unit block is optional on a single-unit QG.
-#: `fan_speed_2` (the cloud's `fan_speed_reduced`) is not evidence either: every
-#: family answers that setting, so counting it made `ventilation` true on a
-#: QA-15 and a QG-14 (measured on the pool 2026-12-04).
-def device_capabilities(
-    values: Mapping[str, Any] | None, *, curated_payload: bool = False
-) -> tuple[str | None, dict[str, Any]]:
-    """Family inferred from the answered metrics, plus the evidence behind it.
-
-    ``curated_payload`` is the cloud, whose payload is a fixed list rather than
-    the pump's own answer set: every name is requested on every model, so the
-    inventory says nothing about the hardware. The capabilities still travel
-    (they describe what the payload held), but no family is inferred from them;
-    a model-less cloud entry is `null`, which is the honest answer. The case the
-    inference exists for is Modbus, where the register set is the answer set.
-    """
-    keys = {str(key) for key in values} if isinstance(values, Mapping) else set()
-    units = [
-        prefix for prefix in ("ep10_", "ep11_") if any(key.startswith(prefix) for key in keys)
-    ]
-    capabilities = {
-        "air_side": any(_answered(values, key) for key in ("bt14", "bt15")),
-        "ventilation": any(
-            _answered(values, key)
-            for key in ("ventilation_filter_time_left", "fanspeedselector")
-        ),
-        "fan": _answered(values, "fanrpm"),
-        "compressor_units": len(units),
-        "brine": any(key.endswith("brine_pump") for key in keys),
-    }
-    if curated_payload:
-        return None, capabilities
-    if units or capabilities["brine"]:
-        family = "QG"
-    elif capabilities["ventilation"]:
-        family = "QE"
-    elif capabilities["fan"]:
-        family = "QA"
-    else:
-        family = None
-    return family, capabilities
 
 
 def device_summary(
@@ -1510,6 +1470,13 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
                 else None
             ),
             values=values,
+            fan_adapt={
+                "enabled": getattr(coordinator, "fan_adapt_enabled", False),
+                "base_pct": getattr(coordinator, "fan_adapt_base_pct", None),
+                "ceiling_pct": getattr(
+                    coordinator, "fan_adapt_ceiling_setting_pct", None
+                ),
+            },
             curve=getattr(runtime, "curve_coordinator", None),
             efficiency=getattr(efficiency, "data", None),
             observed_outdoor=observed,
@@ -1549,6 +1516,7 @@ def build_summary(
     transport: str,
     device: Any = None,
     values: Mapping[str, Any] | None = None,
+    fan_adapt: Mapping[str, Any] | None = None,
     curve: Any = None,
     efficiency: Any = None,
     verdicts: Mapping[str, Any] | None = None,
@@ -1569,7 +1537,7 @@ def build_summary(
         "device": device_summary(
             device, values or {}, curated_payload=transport == TRANSPORT_CLOUD
         ),
-        "plant": plant_summary(values or {}),
+        "plant": plant_summary(values or {}, fan_adapt),
         "climate": climate_summary(curve, observed_outdoor),
         "curve": curve_summary(curve),
         "counters": counters_summary(curve),
