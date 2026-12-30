@@ -107,7 +107,7 @@
         "name": "Adaptiv värmekurva: borta"
       },
       "adaptive_fan_control": {
-        "name": "Adaptiv fläktstyrning"
+        "name": "Adaptiv fläkt: styrning"
       }
     },
     "button": {
@@ -863,7 +863,7 @@
         "name": "Adaptiv värmekurva: sänkning borta"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptiv fläktstyrning: tak"
+        "name": "Adaptiv fläkt: tak"
       },
       "room_sensor_offset": {
         "name": "Rumsgivar-offset: {sensor}"

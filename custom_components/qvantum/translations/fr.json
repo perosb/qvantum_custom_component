@@ -63,7 +63,7 @@
         "name": "Courbe de chauffage adaptative : absent"
       },
       "adaptive_fan_control": {
-        "name": "Contrôle adaptatif du ventilateur"
+        "name": "Ventilateur adaptatif : contrôle"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Courbe de chauffage adaptative : abaissement absent"
       },
       "adaptive_fan_ceiling": {
-        "name": "Contrôle adaptatif du ventilateur : plafond"
+        "name": "Ventilateur adaptatif : plafond"
       },
       "room_sensor_offset": {
         "name": "Décalage du capteur de pièce : {sensor}"

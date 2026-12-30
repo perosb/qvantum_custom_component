@@ -63,7 +63,7 @@
         "name": "Adaptive Heizkurve: Abwesenheit"
       },
       "adaptive_fan_control": {
-        "name": "Adaptive Lüftersteuerung"
+        "name": "Adaptiver Lüfter: Steuerung"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Adaptive Heizkurve: Absenkung Abwesenheit"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptive Lüftersteuerung: Obergrenze"
+        "name": "Adaptiver Lüfter: Obergrenze"
       },
       "room_sensor_offset": {
         "name": "Raumsensor-Offset: {sensor}"

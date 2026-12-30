@@ -63,7 +63,7 @@
         "name": "Adaptive heating curve: away"
       },
       "adaptive_fan_control": {
-        "name": "Adaptive fan control"
+        "name": "Adaptive fan: control"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Adaptive heating curve: away lowering"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptive fan ceiling"
+        "name": "Adaptive fan: ceiling"
       },
       "room_sensor_offset": {
         "name": "Room sensor offset: {sensor}"

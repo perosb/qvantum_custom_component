@@ -63,7 +63,7 @@
         "name": "Adaptivní topná křivka: pryč"
       },
       "adaptive_fan_control": {
-        "name": "Adaptivní řízení ventilátoru"
+        "name": "Adaptivní ventilátor: ovládání"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Adaptivní topná křivka: snížení pryč"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptivní řízení ventilátoru: strop"
+        "name": "Adaptivní ventilátor: strop"
       },
       "room_sensor_offset": {
         "name": "Offset senzoru místnosti: {sensor}"

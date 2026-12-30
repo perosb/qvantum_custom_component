@@ -63,7 +63,7 @@
         "name": "Adaptív fűtési görbe: távol"
       },
       "adaptive_fan_control": {
-        "name": "Adaptív ventilátorvezérlés"
+        "name": "Adaptív ventilátor: vezérlés"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Adaptív fűtési görbe: távolléti csökkentés"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptív ventilátorvezérlés: plafon"
+        "name": "Adaptív ventilátor: plafond"
       },
       "room_sensor_offset": {
         "name": "Szobaszenzor offset: {sensor}"

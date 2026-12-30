@@ -63,7 +63,7 @@
         "name": "Adaptacyjna krzywa grzewcza: nieobecność"
       },
       "adaptive_fan_control": {
-        "name": "Adaptacyjne sterowanie wentylatorem"
+        "name": "Adaptacyjny wentylator: sterowanie"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Adaptacyjna krzywa grzewcza: obniżenie nieobecność"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptacyjne sterowanie wentylatorem: sufit"
+        "name": "Adaptacyjny wentylator: sufit"
       },
       "room_sensor_offset": {
         "name": "Przesunięcie czujnika pomieszczenia: {sensor}"

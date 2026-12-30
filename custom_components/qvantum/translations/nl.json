@@ -63,7 +63,7 @@
         "name": "Adaptieve stooklijn: afwezig"
       },
       "adaptive_fan_control": {
-        "name": "Adaptieve ventilatorregeling"
+        "name": "Adaptieve ventilator: regeling"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Adaptieve stooklijn: afwezigheidsverlaging"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptieve ventilatorregeling: plafond"
+        "name": "Adaptieve ventilator: plafond"
       },
       "room_sensor_offset": {
         "name": "Ruimsensor-offset: {sensor}"

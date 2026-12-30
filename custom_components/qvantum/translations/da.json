@@ -63,7 +63,7 @@
         "name": "Adaptiv varmekurve: væk"
       },
       "adaptive_fan_control": {
-        "name": "Adaptiv ventilatorstyring"
+        "name": "Adaptiv ventilator: styring"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Adaptiv varmekurve: sænkning væk"
       },
       "adaptive_fan_ceiling": {
-        "name": "Adaptiv ventilatorstyring: loft"
+        "name": "Adaptiv ventilator: loft"
       },
       "room_sensor_offset": {
         "name": "Offset for rumsensor: {sensor}"

@@ -63,7 +63,7 @@
         "name": "Curva de calefacción adaptativa: ausencia"
       },
       "adaptive_fan_control": {
-        "name": "Control adaptativo del ventilador"
+        "name": "Ventilador adaptativo: control"
       }
     },
     "select": {
@@ -863,7 +863,7 @@
         "name": "Curva de calefacción adaptativa: reducción ausencia"
       },
       "adaptive_fan_ceiling": {
-        "name": "Control adaptativo del ventilador: techo"
+        "name": "Ventilador adaptativo: techo"
       },
       "room_sensor_offset": {
         "name": "Desplazamiento de sensor de habitación: {sensor}"
