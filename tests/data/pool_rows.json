@@ -3383,7 +3383,13 @@
    "fan_adapt": {
     "enabled": false,
     "base_pct": null,
-    "ceiling_pct": null
+    "ceiling_pct": null,
+    "model": {
+     "valid": false,
+     "n": null,
+     "residual_sd": null,
+     "r2": null
+    }
    }
   },
   "climate": {

@@ -90,15 +90,40 @@ from .ventilation import (
     BT15_HIGH_C,
     BT15_RISE_EPSILON_C,
     DEFROST_SETTLE_SECONDS,
+    FAN_MODEL_MIN_SAMPLES,
+    FAN_MODEL_REFIT_SAMPLES,
+    FAN_MODEL_REFIT_SECONDS,
+    FAN_MODEL_SAMPLE_SPACING_SECONDS,
     air_heat_index,
     default_ceiling_pct,
+    fan_model_append,
+    fan_model_valid,
     fan_step,
+    feed_forward_step,
+    fit_fan_bt15_model,
+    predict_bt15,
     qe_fan_adapt_allowed,
     qe_fan_adapt_family,
     step_effect,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class _FanAdaptStore(Store):
+    """Fan-adapt Store with a no-op migration from the pre-model v1 layout.
+
+    The model/samples keys are additive, so v1 data loads unchanged — but a
+    version bump without a migrate function raises ``NotImplementedError``
+    (hit live on 2026-12-30), and a v2 store must stay readable.
+    """
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: Any
+    ) -> Any:
+        if old_major_version in (1, 2):
+            return old_data
+        raise NotImplementedError
 
 #: Minimum seconds between COP snapshot writes. The figures change every poll,
 #: so the store is throttled directly instead of waiting for a quiet period.
@@ -497,8 +522,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._device_store: Store = Store(
             hass, 1, f"{DOMAIN}.device.{config_entry.entry_id}"
         )
-        self._fan_adapt_store: Store = Store(
-            hass, 1, f"{DOMAIN}.fan_adapt.{config_entry.entry_id}"
+        self._fan_adapt_store: Store = _FanAdaptStore(
+            hass, 2, f"{DOMAIN}.fan_adapt.{config_entry.entry_id}"
         )
         self._fan_adapt_enabled: bool = False
         self._fan_adapt_base_pct: int | None = None
@@ -513,6 +538,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_defrost_was_active: bool = False
         self._fan_adapt_defrost_off_ts: float | None = None
         self._fan_adapt_restore_pending: bool = False
+        self._fan_adapt_model: dict | None = None
+        self._fan_adapt_samples: list = []
+        self._fan_adapt_model_new_samples: int = 0
+        self._fan_adapt_model_last: dict | None = None
         self._store_account_mismatch = False
 
         # External room temperature feed (Modbus holding 14). The EMA smooths
@@ -801,6 +830,18 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         """Commissioned fan speed captured when regulation was enabled."""
         return self._fan_adapt_base_pct
 
+    def fan_adapt_model_summary(self) -> dict[str, Any]:
+        """Model health for the summary export (schema 36 plant.fan_adapt)."""
+        model = self._fan_adapt_model
+        if not isinstance(model, dict):
+            return {"valid": False, "n": None, "residual_sd": None, "r2": None}
+        return {
+            "valid": fan_model_valid(model, time.time()),
+            "n": model.get("n"),
+            "residual_sd": model.get("residual_sd"),
+            "r2": model.get("r2"),
+        }
+
     def _fan_adapt_allowed_for(self, values: Mapping[str, Any]) -> bool:
         model = self._device.get("model") if isinstance(self._device, dict) else None
         return qe_fan_adapt_allowed(model, values, curated_payload=is_cloud(self))
@@ -869,6 +910,26 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             data.get("ceiling_pct")
         )
         self._fan_adapt_restore_pending = data.get("restore_pending") is True
+        model = data.get("model")
+        samples = data.get("samples")
+        # The model and its samples describe BT15 at one commissioned base:
+        # a stored block whose base differs from the restored base (or a
+        # store without the block, i.e. the old format) starts over — the
+        # reactive loop is the fallback. Samples without a model are kept so
+        # a restart mid-collection resumes instead of blanking the window.
+        if isinstance(samples, list) and data.get("base_pct") == self._fan_adapt_base_pct:
+            self._fan_adapt_samples = samples
+        else:
+            self._fan_adapt_samples = []
+        if (
+            isinstance(model, dict)
+            and self._fan_adapt_samples
+            and model.get("base_pct") == self._fan_adapt_base_pct
+        ):
+            self._fan_adapt_model = model
+        else:
+            self._fan_adapt_model = None
+        self._fan_adapt_model_new_samples = 0
 
     async def _persist_fan_adapt_state(self) -> None:
         await self._fan_adapt_store.async_save(
@@ -877,6 +938,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 "base_pct": self._fan_adapt_base_pct,
                 "ceiling_pct": self._fan_adapt_ceiling_pct,
                 "restore_pending": self._fan_adapt_restore_pending,
+                "model": self._fan_adapt_model,
+                "samples": self._fan_adapt_samples,
             }
         )
 
@@ -895,6 +958,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             if self._fan_adapt_base_pct is None or (
                 not self._fan_adapt_enabled and not self._fan_adapt_restore_pending
             ):
+                previous_base = self._fan_adapt_base_pct
                 values = (self.data or {}).get("values", {}) if self.data else {}
                 base = self._fan_pct_from_values(values)
                 if base is None and self._fan_adapt_base_pct is None:
@@ -903,6 +967,12 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                     )
                 if base is not None:
                     self._fan_adapt_base_pct = base
+                    if previous_base is not None and base != previous_base:
+                        # The model describes BT15 at one base; a fresh base
+                        # starts the fit over.
+                        self._fan_adapt_model = None
+                        self._fan_adapt_samples = []
+                        self._fan_adapt_model_new_samples = 0
             if self._fan_adapt_ceiling_pct is None:
                 self._fan_adapt_ceiling_pct = default_ceiling_pct(
                     self._fan_adapt_base_pct
@@ -923,6 +993,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_defrost_was_active = False
             self._fan_adapt_defrost_off_ts = None
+            self._fan_adapt_model_last = None
             await self._persist_fan_adapt_state()
             return
         self._fan_adapt_enabled = False
@@ -1191,6 +1262,56 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             if self._fan_adapt_last_up_flow_basis == flow_basis
             else None
         )
+        bt1_raw = values.get("bt1")
+        outdoor = (
+            float(bt1_raw)
+            if isinstance(bt1_raw, (int, float)) and not isinstance(bt1_raw, bool)
+            else None
+        )
+        now_ts = time.time()
+        # Sample BT15 at the commissioned base in heating only: the model
+        # describes what the base fan gives at a given load (DHW has a
+        # different relation and is deliberately excluded).
+        if (
+            current == base
+            and values.get("hp_status") == HP_STATUS_HEATING
+            and rpm is not None
+            and bt14 is not None
+            and outdoor is not None
+            and (
+                not self._fan_adapt_samples
+                # Space samples by wall time, not by poll, so the bounded
+                # store spans >= 3 days whatever scan interval the entry runs.
+                or now_ts - float(self._fan_adapt_samples[-1][0])
+                >= FAN_MODEL_SAMPLE_SPACING_SECONDS
+            )
+        ):
+            self._fan_adapt_samples = fan_model_append(
+                self._fan_adapt_samples, [now_ts, bt15, rpm, bt14, outdoor]
+            )
+            self._fan_adapt_model_new_samples += 1
+            model = self._fan_adapt_model
+            fitted = None
+            if (
+                len(self._fan_adapt_samples) >= FAN_MODEL_MIN_SAMPLES
+                and (
+                    model is None
+                    or self._fan_adapt_model_new_samples >= FAN_MODEL_REFIT_SAMPLES
+                    or now_ts - float(model.get("fitted_at", 0.0))
+                    >= FAN_MODEL_REFIT_SECONDS
+                )
+            ):
+                fitted = fit_fan_bt15_model(
+                    self._fan_adapt_samples, base_pct=base, now=now_ts
+                )
+                if fitted is not None:
+                    self._fan_adapt_model = fitted
+                    self._fan_adapt_model_new_samples = 0
+            # Persist on a cadence during collection too: the initial
+            # >=240-sample window must survive a restart, not exist only
+            # in memory.
+            if fitted is not None or self._fan_adapt_model_new_samples % 50 == 0:
+                await self._persist_fan_adapt_state()
         if self._fan_adapt_last_up_bt15 is not None:
             state = step_effect(
                 bt15=bt15,
@@ -1217,23 +1338,56 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             and bt15 >= self._fan_adapt_prev_bt15 + BT15_RISE_EPSILON_C
         )
         self._fan_adapt_prev_bt15 = bt15
-        target = fan_step(
-            bt15=bt15,
-            bt14=bt14,
-            compressor_running=True,
-            defrost_active=False,
-            current_pct=current,
-            base_pct=base,
-            ceiling_pct=self.fan_adapt_ceiling_pct,
-            seconds_since_write=seconds_since,
-            min_write_seconds=max(2 * poll_seconds, 300.0),
-            last_up_bt15=self._fan_adapt_last_up_bt15,
-            last_up_q=last_up_q,
-            bt15_rising=bt15_rising,
-            rpm=rpm,
-            last_up_rpm=self._fan_adapt_last_up_rpm,
-            flow=flow,
-        )
+        predicted = predict_bt15(self._fan_adapt_model, rpm, bt14, outdoor)
+        min_write_seconds = max(2 * poll_seconds, 300.0)
+        ff_target = None
+        if (
+            self._fan_adapt_last_up_bt15 is None
+            and values.get("hp_status") == HP_STATUS_HEATING
+        ):
+            # The model is fitted on heating samples only (DHW has a
+            # different BT15 relation); DHW keeps the reactive loop.
+            ff_target = feed_forward_step(
+                model=self._fan_adapt_model,
+                now=now_ts,
+                rpm=rpm,
+                bt14=bt14,
+                outdoor=outdoor,
+                bt15=bt15,
+                current_pct=current,
+                base_pct=base,
+                ceiling_pct=self.fan_adapt_ceiling_pct,
+                seconds_since_write=seconds_since,
+                min_write_seconds=min_write_seconds,
+                bt15_rising=bt15_rising,
+            )
+        target = ff_target
+        if target is None:
+            # The reactive loop is the judge of every trial; the step-effect
+            # prior is only used inside feed_forward_step (a wrong prior
+            # there merely defers to this loop).
+            target = fan_step(
+                bt15=bt15,
+                bt14=bt14,
+                compressor_running=True,
+                defrost_active=False,
+                current_pct=current,
+                base_pct=base,
+                ceiling_pct=self.fan_adapt_ceiling_pct,
+                seconds_since_write=seconds_since,
+                min_write_seconds=min_write_seconds,
+                last_up_bt15=self._fan_adapt_last_up_bt15,
+                last_up_q=last_up_q,
+                bt15_rising=bt15_rising,
+                rpm=rpm,
+                last_up_rpm=self._fan_adapt_last_up_rpm,
+                flow=flow,
+            )
+        self._fan_adapt_model_last = {
+            "bt15_pred_c": predicted,
+            "rpm": rpm,
+            "action": "stepped" if target is not None and target != current else None,
+        }
         if target is not None and target != current:
             if await self._async_write_fan_speed(
                 target, log_context="adaptive fan step", current_values=values

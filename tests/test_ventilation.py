@@ -180,6 +180,12 @@ class TestFanStep:
             == 75
         )
 
+    def test_reactive_trial_recovered_into_band_is_held(self):
+        # A reactive step started below the band (-1.1) that lifts BT15 to
+        # -0.95 (inside the band, rise < epsilon) is held, not reverted —
+        # the inside-band revert only applies to trials started inside it.
+        assert step(bt15=-0.95, current_pct=70, last_up_bt15=-1.1) is None
+
     def test_q_uses_the_flow_argument(self):
         # Flow passed as fan rpm: q = 2204 × (20.8 + 2.7). A drop to 1900 rpm
         # with BT15 +0.5 fails the 3 % extraction gate even though the
@@ -318,3 +324,149 @@ def test_default_ceiling_above_base(base):
     assert ceiling > base
     assert ceiling <= 100
     assert ceiling % 5 == 0
+
+
+class TestFanModel:
+    def _samples(self, n=300, coef=(2.0, -0.005, 1.2, 0.1)):
+        import random
+
+        rng = random.Random(7)
+        out = []
+        ts = 1_767_000_000.0
+        for i in range(n):
+            rpm = 900 + (i % 60) * 40
+            bt14 = 19.0 + (i % 10) * 0.2
+            out_t = 0.0 + (i % 7)
+            noise = rng.gauss(0.0, 0.2)
+            bt15 = coef[0] + coef[1] * rpm + coef[2] * bt14 + coef[3] * out_t + noise
+            out.append([ts + i * 1200.0, bt15, rpm, bt14, out_t])
+        return out
+
+    def test_fit_recovers_the_coefficients_and_predicts(self):
+        from custom_components.qvantum.ventilation import (
+            fan_model_valid,
+            fit_fan_bt15_model,
+            predict_bt15,
+        )
+
+        now = 1_767_000_000.0 + 400 * 1200.0
+        model = fit_fan_bt15_model(self._samples(), base_pct=65, now=now)
+        assert model is not None
+        assert abs(model["coef"]["rpm"] - -0.005) < 0.0005
+        assert abs(model["coef"]["bt14"] - 1.2) < 0.15
+        assert fan_model_valid(model, now) is True
+        pred = predict_bt15(model, 1500.0, 20.8, 3.0)
+        expected = (
+            model["coef"]["intercept"]
+            + model["coef"]["rpm"] * 1500.0
+            + model["coef"]["bt14"] * 20.8
+            + model["coef"]["outdoor"] * 3.0
+        )
+        assert pred == pytest.approx(expected)
+        # Outside any observed span (rpm, bt14, outdoor) no prediction is made.
+        assert predict_bt15(model, 5000.0, 20.8, 3.0) is None
+        assert predict_bt15(model, 1500.0, 30.0, 3.0) is None
+        assert predict_bt15(model, 1500.0, 20.8, 50.0) is None
+
+    def test_validity_gates(self):
+        from custom_components.qvantum.ventilation import (
+            fan_model_valid,
+            fit_fan_bt15_model,
+        )
+
+        now = 1_767_000_000.0 + 400 * 1200.0
+        assert fit_fan_bt15_model(self._samples(n=100), base_pct=65, now=now) is None
+        model = fit_fan_bt15_model(self._samples(), base_pct=65, now=now)
+        assert model is not None
+        assert fan_model_valid(model, now + 8 * 86400) is False
+        bad = dict(model, residual_sd=2.0)
+        assert fan_model_valid(bad, now) is False
+        low_r2 = dict(model, r2=0.3)
+        assert fan_model_valid(low_r2, now) is False
+        assert fan_model_valid(None, now) is False
+
+    def test_append_is_bounded(self):
+        from custom_components.qvantum.ventilation import (
+            FAN_MODEL_MAX_SAMPLES,
+            fan_model_append,
+        )
+
+        samples = []
+        for i in range(FAN_MODEL_MAX_SAMPLES + 10):
+            samples = fan_model_append(samples, [i, 0.0, 1500.0, 20.0, 2.0])
+        assert len(samples) == FAN_MODEL_MAX_SAMPLES
+        assert samples[0][0] == 10
+
+
+class TestFeedForward:
+    def _model(self, predicted_intercept=10.0):
+        import time
+
+        return {
+            "base_pct": 65,
+            "coef": {
+                "intercept": predicted_intercept,
+                "rpm": -0.006,
+                "bt14": 1.0,
+                "outdoor": 0.0,
+            },
+            "n": 300,
+            "days": 5,
+            "residual_sd": 1.0,
+            "r2": 0.9,
+            "rpm_min": 800.0,
+            "rpm_max": 4000.0,
+            "bt14_min": 15.0,
+            "bt14_max": 25.0,
+            "outdoor_min": -15.0,
+            "outdoor_max": 20.0,
+            "fitted_at": time.time(),
+        }
+
+    def _ff(self, **overrides):
+        import time
+
+        from custom_components.qvantum.ventilation import feed_forward_step
+
+        kwargs = {
+            "model": self._model(-14.5),  # predicts -2.7 at rpm 1500, bt14 20.8
+            "now": time.time(),
+            "rpm": 1500.0,
+            "bt14": 20.8,
+            "outdoor": 2.8,
+            "current_pct": 65,
+            "base_pct": 65,
+            "ceiling_pct": 90,
+            "seconds_since_write": 3600.0,
+            "min_write_seconds": 300.0,
+        }
+        kwargs.update(overrides)
+        return feed_forward_step(**kwargs)
+
+    def test_steps_when_prediction_is_below_the_band(self):
+        assert self._ff() == 70
+
+    def test_skips_the_futile_step_at_high_rpm(self):
+        # 5 % buys ~0 K at 3100 rpm: do not walk to the ceiling.
+        assert self._ff(rpm=3100.0) is None
+
+    def test_declines_at_the_band_high_edge(self):
+        # Measured BT15 already at/above the high edge: an optimistic model
+        # must not step into the down-step that would re-arm it.
+        assert self._ff(bt15=1.0) is None
+        assert self._ff(bt15=0.9) == 70
+
+    def test_requires_prediction_to_clear_model_noise(self):
+        # Predicting -2.0 with residual_sd 1.0 does not clear 0.5 + 1.0 K
+        # below the band edge; the same prediction with sd 0.2 does.
+        assert self._ff(model=self._model(-13.8)) is None
+        quiet = self._model(-13.8)
+        quiet["residual_sd"] = 0.2
+        assert self._ff(model=quiet) == 70
+
+    def test_no_step_without_margin_or_model(self):
+        # Predicted -1.2 sits inside the 0.5 K margin below -1.0.
+        assert self._ff(model=self._model(-13.0)) is None
+        assert self._ff(model=None) is None
+        assert self._ff(current_pct=70) is None
+        assert self._ff(seconds_since_write=60.0) is None

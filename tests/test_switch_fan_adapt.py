@@ -816,3 +816,269 @@ async def test_failed_write_is_throttled_not_retried_every_poll(coordinator):
 
     await coordinator._async_fan_adapt_step(values)
     assert coordinator.client.update_setting.await_count == 1
+
+
+def _ff_model(pred_intercept=-14.5, base_pct=65):
+    return {
+        "base_pct": base_pct,
+        "coef": {
+            "intercept": pred_intercept,
+            "rpm": -0.006,
+            "bt14": 1.0,
+            "outdoor": 0.0,
+        },
+        "n": 300,
+        "days": 5,
+        "residual_sd": 1.0,
+        "r2": 0.9,
+        "rpm_min": 800.0,
+        "rpm_max": 4000.0,
+        "bt14_min": 15.0,
+        "bt14_max": 25.0,
+        "outdoor_min": -15.0,
+        "outdoor_max": 20.0,
+        "fitted_at": time.time(),
+    }
+
+
+class TestFeedForward:
+    @pytest.mark.asyncio
+    async def test_feed_forward_steps_before_bt15_falls(self, coordinator):
+        # The model predicts BT15 = -2.0 at the base for this load, so the
+        # step is taken while measured BT15 is still inside the band.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_model = _ff_model()
+        values = _values(
+            bt15=0.4,
+            compressormeasuredspeed=1500,
+            fan_speed_2=65,
+            bt1=2.8,
+        )
+
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == 0.4
+        assert coordinator._fan_adapt_model_last["action"] == "stepped"
+
+    @pytest.mark.asyncio
+    async def test_feed_forward_declines_futile_high_rpm_but_reactive_steps(
+        self, coordinator
+    ):
+        # At 3100 rpm the model's step-effect prior says a 5 % step buys ~0 K,
+        # so the feed-forward declines — the reactive loop still takes and
+        # judges its own trial (the prior is not a gate on reactive steps).
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_model = _ff_model()
+        values = _values(
+            bt15=-5.0,
+            compressormeasuredspeed=3100,
+            fan_speed_2=65,
+            bt1=2.8,
+        )
+
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_model_last["action"] == "stepped"
+
+    @pytest.mark.asyncio
+    async def test_feed_forward_ineffective_step_reverts_inside_band(
+        self, coordinator
+    ):
+        # An FF step taken at BT15 +0.4 that does not lift BT15 reverts even
+        # though BT15 never leaves the deadband.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_model = _ff_model()
+        values = _values(
+            bt15=0.4,
+            compressormeasuredspeed=1500,
+            fan_speed_2=65,
+            bt1=2.8,
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["fan_speed_2"] = 70
+
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_feed_forward_does_not_rearm_after_band_down_step(
+        self, coordinator
+    ):
+        # Measured BT15 at the high edge: the FF declines; after a band
+        # down-step clears the tracker the next tick at BT15 > 1.0 must not
+        # re-fire the FF (the oscillation the optimistic model would cause).
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_model = _ff_model()
+        values = _values(
+            bt15=1.2,
+            compressormeasuredspeed=1500,
+            fan_speed_2=70,
+            bt1=2.8,
+        )
+        coordinator._fan_adapt_last_up_bt15 = 0.4
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["fan_speed_2"] = 65
+
+        await coordinator._async_fan_adapt_step(values)
+
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_feed_forward_not_applied_in_dhw(self, coordinator):
+        # The model is heating-only: a valid model must not step the fan
+        # during DHW charging (the reactive loop stays in charge there).
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_model = _ff_model()
+        values = _values(
+            bt15=0.4,
+            compressormeasuredspeed=1500,
+            fan_speed_2=65,
+            bt1=2.8,
+            hp_status=HP_STATUS_HOT_WATER,
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        # Below the band the reactive loop still steps as before.
+        values["bt15"] = -5.0
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
+    async def test_model_samples_collected_only_at_base_in_heating(
+        self, coordinator
+    ):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(
+            bt15=0.0,
+            compressormeasuredspeed=1500,
+            fan_speed_2=65,
+            bt1=2.8,
+        )
+        await coordinator._async_fan_adapt_step(values)
+        assert len(coordinator._fan_adapt_samples) == 1
+
+        # DHW charging has a different relation: not sampled.
+        values["hp_status"] = HP_STATUS_HOT_WATER
+        await coordinator._async_fan_adapt_step(values)
+        assert len(coordinator._fan_adapt_samples) == 1
+
+        # An adapted fan is not the base: not sampled either.
+        values["hp_status"] = HP_STATUS_HEATING
+        values["fan_speed_2"] = 70
+        await coordinator._async_fan_adapt_step(values)
+        assert len(coordinator._fan_adapt_samples) == 1
+
+    @pytest.mark.asyncio
+    async def test_samples_spaced_by_wall_time_not_by_poll(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(
+            bt15=0.0, compressormeasuredspeed=1500, fan_speed_2=65, bt1=2.8
+        )
+        await coordinator._async_fan_adapt_step(values)
+        await coordinator._async_fan_adapt_step(values)
+        assert len(coordinator._fan_adapt_samples) == 1
+
+        # An old enough last sample allows the next one.
+        coordinator._fan_adapt_samples[0][0] -= 200.0
+        await coordinator._async_fan_adapt_step(values)
+        assert len(coordinator._fan_adapt_samples) == 2
+
+    @pytest.mark.asyncio
+    async def test_model_restore_drops_stale_base(self, coordinator):
+        coordinator._fan_adapt_store.async_load = AsyncMock(
+            return_value={
+                "enabled": True,
+                "base_pct": 65,
+                "ceiling_pct": 80,
+                "model": _ff_model(base_pct=60),
+                "samples": [[1.0, 0.0, 1500.0, 20.0, 2.0]],
+            }
+        )
+        await coordinator.async_restore_fan_adapt_state()
+        assert coordinator._fan_adapt_model is None
+        # Samples survive when the restored base matches (collection resumes).
+        assert len(coordinator._fan_adapt_samples) == 1
+
+        coordinator._fan_adapt_store.async_load = AsyncMock(
+            return_value={
+                "enabled": True,
+                "base_pct": 65,
+                "ceiling_pct": 80,
+                "model": _ff_model(base_pct=65),
+                "samples": [[1.0, 0.0, 1500.0, 20.0, 2.0]],
+            }
+        )
+        await coordinator.async_restore_fan_adapt_state()
+        assert coordinator._fan_adapt_model is not None
+        assert len(coordinator._fan_adapt_samples) == 1
+
+    @pytest.mark.asyncio
+    async def test_model_restore_keeps_samples_without_model(self, coordinator):
+        # A restart during the initial collection resumes it instead of
+        # blanking the samples.
+        coordinator._fan_adapt_store.async_load = AsyncMock(
+            return_value={
+                "enabled": True,
+                "base_pct": 65,
+                "ceiling_pct": 80,
+                "model": None,
+                "samples": [[1.0, 0.0, 1500.0, 20.0, 2.0]],
+            }
+        )
+        await coordinator.async_restore_fan_adapt_state()
+        assert coordinator._fan_adapt_model is None
+        assert len(coordinator._fan_adapt_samples) == 1
+
+    @pytest.mark.asyncio
+    async def test_samples_persisted_on_a_cadence_during_collection(
+        self, coordinator
+    ):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_samples = [
+            [1.0 + i, 0.0, 1500.0, 20.0, 2.0] for i in range(49)
+        ]
+        coordinator._fan_adapt_model_new_samples = 49
+        coordinator._fan_adapt_store.async_save = AsyncMock()
+        values = _values(
+            bt15=0.0, compressormeasuredspeed=1500, fan_speed_2=65, bt1=2.8
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator._fan_adapt_store.async_save.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_fan_adapt_store_migrates_v1_without_losing_state(coordinator):
+    # A Store version bump without a migrate function raises
+    # NotImplementedError on load (hit live 2026-12-30): the store is v2 with
+    # a no-op migration, so v1 data (no model/samples) loads unchanged.
+    store = coordinator._fan_adapt_store
+    assert store.version == 2
+    data = {
+        "enabled": True,
+        "base_pct": 65,
+        "ceiling_pct": 80,
+        "restore_pending": False,
+    }
+    assert await store._async_migrate_func(1, 1, data) == data
