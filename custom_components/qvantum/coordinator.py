@@ -86,7 +86,12 @@ from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
 from .heating_curve import room_reading_is_plausible
 from .house_room import normalized_offset, select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
-from .ventilation import default_ceiling_pct, fan_step, qe_fan_adapt_allowed
+from .ventilation import (
+    BT15_HIGH_C,
+    default_ceiling_pct,
+    fan_step,
+    qe_fan_adapt_allowed,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1071,9 +1076,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 target, log_context="adaptive fan step", current_values=values
             ):
                 # Remember BT15 at an upward step (the effect gate reads it
-                # next tick); a downward step clears the tracker so a later
-                # starved episode starts stepping from a clean slate.
-                self._fan_adapt_last_up_bt15 = bt15 if target > current else None
+                # next tick). A downward step clears the tracker only when
+                # it is the band's own down-step (BT15 above the band); the
+                # revert of an ineffective upward step keeps the trial
+                # level, so the retry waits for BT15 to fall
+                # BT15_EFFECT_RETRY_C below it instead of oscillating.
+                if target > current:
+                    self._fan_adapt_last_up_bt15 = bt15
+                elif bt15 > BT15_HIGH_C:
+                    self._fan_adapt_last_up_bt15 = None
 
     async def async_restore_fan_adapt_on_unload(self, *, force: bool = False) -> bool:
         """Best-effort base restore before unload; True when the base is in place.

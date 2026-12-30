@@ -276,9 +276,12 @@ class TestStep:
         assert coordinator._fan_adapt_restore_pending is False
 
     @pytest.mark.asyncio
-    async def test_no_second_step_without_bt15_improvement(self, coordinator):
+    async def test_ineffective_up_step_reverts_and_waits_for_deeper_bt15(
+        self, coordinator
+    ):
         # First step up at BT15 -9.9 applies; when BT15 barely moves by the
-        # next eligible tick the regulation holds instead of saturating.
+        # next eligible tick the step is reverted (70 -> 65) and the trial
+        # level is kept so the retry waits for BT15 to fall 1 K below it.
         await coordinator.async_set_fan_adapt_enabled(True)
         values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
         await coordinator._async_fan_adapt_step(values)
@@ -291,7 +294,24 @@ class TestStep:
         values["bt15"] = -9.8
         await coordinator._async_fan_adapt_step(values)
 
-        assert coordinator.client.update_setting.await_count == 1
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -9.9
+
+        # Next tick: at base and not deeper enough -> no write, no oscillation.
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        # Conditions deepened by >= 1 K: a fresh trial is allowed.
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -11.0
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 70
+        )
 
     @pytest.mark.asyncio
     async def test_downward_step_clears_effect_tracker(self, coordinator):

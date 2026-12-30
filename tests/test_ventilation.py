@@ -43,12 +43,21 @@ class TestFanStep:
         # At the base there is nowhere down to go.
         assert step(bt15=4.6, current_pct=BASE) is None
 
-    def test_no_second_step_without_bt15_improvement(self):
-        # The previous upward step was taken at BT15 -9.0; without a rise
-        # of at least the effect epsilon there is no further step.
-        assert step(bt15=-9.0, current_pct=70, last_up_bt15=-9.0) is None
-        assert step(bt15=-8.8, current_pct=70, last_up_bt15=-9.0) is None
+    def test_ineffective_up_step_reverts_one_step(self):
+        # The previous upward step was taken at BT15 -9.0 and bought less
+        # than the effect epsilon: back off one step instead of holding it.
+        assert step(bt15=-9.0, current_pct=70, last_up_bt15=-9.0) == 65
+        assert step(bt15=-8.8, current_pct=70, last_up_bt15=-9.0) == 65
+        # Already at the base: nothing to revert.
+        assert step(bt15=-9.0, current_pct=65, last_up_bt15=-9.0) is None
+        # Effective (>= epsilon rise): another step up is allowed.
         assert step(bt15=-8.6, current_pct=70, last_up_bt15=-9.0) == 75
+
+    def test_trial_repeats_only_when_conditions_deepen(self):
+        # Not enough deeper: the revert stands, no fresh attempt.
+        assert step(bt15=-9.9, current_pct=65, last_up_bt15=-9.0) is None
+        # Deeper by the retry margin: a fresh trial is allowed.
+        assert step(bt15=-10.1, current_pct=65, last_up_bt15=-9.0) == 70
 
     def test_effect_gate_does_not_block_downward_steps(self):
         assert step(bt15=2.0, current_pct=75, last_up_bt15=-9.0) == 70

@@ -34,6 +34,13 @@ FAN_STEP_PCT = 5
 #: keeps the fan at the last level that helped.
 BT15_EFFECT_EPSILON_C = 0.3
 
+#: How far BT15 must fall below the level where an upward step was tried
+#: (and bought nothing) before another attempt is made. Without this the
+#: revert to the base and the next upward step would alternate every
+#: throttle window (65↔70); a trial is only repeated when conditions
+#: deepened by this much.
+BT15_EFFECT_RETRY_C = 1.0
+
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.
 FAN_CEILING_DEFAULT_PCT = 90
@@ -70,10 +77,14 @@ def fan_step(
     back. Everything else waits out ``min_write_seconds`` so the previous
     step's effect is visible in BT15 before the next one.
 
-    An upward step is additionally refused when the previous upward step
-    bought less than ``BT15_EFFECT_EPSILON_C`` of BT15 rise
-    (``last_up_bt15`` is BT15 at that write): the fan holds the level that
-    last helped instead of saturating against the ceiling blindly.
+    An upward step is additionally gated on the previous upward step's
+    effect (``last_up_bt15`` is BT15 at that write): if BT15 rose less
+    than ``BT15_EFFECT_EPSILON_C`` since then, the step is **reverted**
+    one step down (never below the base) instead of holding an
+    ineffective higher speed. The trial is not repeated until BT15 falls
+    ``BT15_EFFECT_RETRY_C`` below the level it was tried at — otherwise
+    the revert and the next upward step would alternate every throttle
+    window. A normal downward step (BT15 above the band) is unchanged.
     """
     if defrost_active or not compressor_running or bt15 is None:
         return None
@@ -85,7 +96,12 @@ def fan_step(
         return None
     if bt15 < BT15_LOW_C:
         if last_up_bt15 is not None and bt15 < last_up_bt15 + BT15_EFFECT_EPSILON_C:
-            return None
+            if bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C:
+                # The previous step bought nothing: back off to the level
+                # that last helped rather than holding it.
+                stepped = max(base_pct, current_pct - FAN_STEP_PCT)
+                return stepped if stepped != current_pct else None
+            # Conditions deepened far enough: a fresh trial is allowed.
         stepped = min(ceiling_pct, current_pct + FAN_STEP_PCT)
     elif bt15 > BT15_HIGH_C and current_pct > base_pct:
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)
