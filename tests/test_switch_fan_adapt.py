@@ -488,6 +488,23 @@ class TestStep:
         assert coordinator._fan_adapt_last_up_rpm == 4483
 
     @pytest.mark.asyncio
+    async def test_numeric_selector_normal_regulates(self, coordinator):
+        # The cloud `/values` payload returns fanspeedselector as the raw
+        # integer 1 (Modbus maps it to "normal" in the client); it must
+        # regulate the same way.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.data["values"].update(
+            bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65,
+            fanspeedselector=1,
+        )
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
     async def test_non_qe_pump_is_inert_even_with_persisted_state(self, coordinator):
         # A persisted enabled store survives a reconfigure to another pump on
         # the same entry: on QG/QA BT15 is not extract air and the entities

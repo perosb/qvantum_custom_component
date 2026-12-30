@@ -1090,7 +1090,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             HP_STATUS_HEATING,
             HP_STATUS_HOT_WATER,
         )
-        selector_normal = values.get("fanspeedselector") == "normal"
+        # Modbus maps 1 → "normal" in the client; the cloud `/values` payload
+        # returns the raw integer (measured on the dev QE-6 cloud entry
+        # 2026-12-30), so accept both spellings.
+        selector_raw = values.get("fanspeedselector")
+        selector_normal = selector_raw == "normal" or (
+            isinstance(selector_raw, int)
+            and not isinstance(selector_raw, bool)
+            and selector_raw == 1
+        )
         bt15_raw = values.get("bt15")
         bt15 = (
             float(bt15_raw)
