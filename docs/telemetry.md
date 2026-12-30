@@ -291,11 +291,10 @@ significance exactly as they are for prior-alone. v33 already shipped
 v36 narrows `counters.reverts` to kick-outs: a manual switch-off is still
 counted under `counters.revert_reasons.switched_off` but no longer in the
 total, which had mixed the user's own decision with the integration being
-thrown out of control. Schema 36 had not shipped when the field's meaning
-changed (last release carried v35), so it is an edit in place, not a bump; a
-v36 row's `reverts` is not comparable with earlier rows that included manual
-switch-offs. The total now equals the sum of `revert_reasons` minus
-`switched_off`.
+thrown out of active control. Schema 35 shipped in 2026.12.16 with the old
+meaning, so this is a bump, not an edit in place; a v36 row's `reverts` is not
+comparable with earlier rows that included manual switch-offs. The total now
+equals the sum of `revert_reasons` minus `switched_off`.
 
 v35 re-bases `curve.wind_c`: the relative wind coefficient divides `w` by the
 identified envelope loss (`fitted.heat_loss_w_per_k`) where efficiency has one,

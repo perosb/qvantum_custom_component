@@ -484,7 +484,13 @@ _ENTITY_PREFIXES = (
 #: value basis is not comparable with schema 34 rows (the measured install
 #: moved up to eight-fold). Schema 34 shipped in 2026.12.15, so this is a bump,
 #: not an edit in place.
-SUMMARY_SCHEMA_VERSION = 35
+#: v36 narrows `counters.reverts` to kick-outs: a manual switch-off is still
+#: counted under `counters.revert_reasons.switched_off` but no longer in the
+#: total, which had mixed the user's own decision with the integration being
+#: thrown out of active control. Schema 35 shipped in 2026.12.16 with the old
+#: meaning, so this is a bump, not an edit in place; the total now equals the
+#: sum of `revert_reasons` minus `switched_off`.
+SUMMARY_SCHEMA_VERSION = 36
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
