@@ -7072,10 +7072,26 @@ class TestCurveCounters:
         coordinator._mode = "active"
         coordinator._trims = {"curve_0": 0.5}
 
-        await coordinator.async_set_control_mode("shadow")
+        await coordinator._async_revert("write failed (curve_10=42)", code="write_failed")
 
         assert coordinator.counters["reverts"] == 1
         assert coordinator.counters["trim_updates"] == 0
+
+    async def test_a_manual_switch_off_is_not_counted_as_a_revert(self):
+        """The user switching control off is not a kick-out.
+
+        The code still records the event (``switched_off``), but ``reverts``
+        answers "how often was the integration thrown out of control" and a
+        deliberate off must not inflate it.
+        """
+        coordinator, _client = make_writable_coordinator()
+        coordinator._mode = "active"
+        coordinator._trims = {"curve_0": 0.5}
+
+        await coordinator.async_set_control_mode("shadow")
+
+        assert coordinator.counters["reverts"] == 0
+        assert coordinator.counters["revert_reasons"]["switched_off"] == 1
 
     async def test_revert_reasons_are_counted_by_code(self):
         """``reverts`` says how often; the codes say why."""
@@ -7092,7 +7108,8 @@ class TestCurveCounters:
             await coordinator._async_revert(reason, code=code)
 
         counters = coordinator.counters
-        assert counters["reverts"] == 3
+        # Two kick-outs plus one manual switch-off, which has its own code.
+        assert counters["reverts"] == 2
         assert counters["revert_reasons"]["write_failed"] == 2
         assert counters["revert_reasons"]["switched_off"] == 1
         assert counters["revert_reasons"]["table_invalid"] == 0
