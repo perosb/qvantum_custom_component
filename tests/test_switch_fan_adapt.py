@@ -293,6 +293,31 @@ class TestStep:
         assert coordinator._fan_adapt_restore_pending is False
 
     @pytest.mark.asyncio
+    async def test_bt14_drop_erases_the_step_effect(self, coordinator):
+        # BT15 rises 0.5 K but BT14 falls 1.8 K: the air-side extraction
+        # index flow × (BT14 − BT15) falls, so the step is not confirmed
+        # and is reverted to the base.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.2
+        values["bt14"] = 19.0
+        # First tick: BT15 still rising -> wait, no judgement.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        # Settled: extraction fell -> not effective -> revert to 65.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
     async def test_rising_bt15_waits_before_next_up_step(self, coordinator):
         # After a step, BT15 still climbing poll-to-poll must not trigger
         # another step even when the throttle has elapsed; once it settles

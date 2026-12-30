@@ -48,6 +48,13 @@ BT15_EFFECT_RETRY_C = 1.0
 #: before the effect was seen.
 BT15_RISE_EPSILON_C = 0.1
 
+#: A step must also raise the air-side heat extraction index
+#: ``flow_pct × (BT14 − BT15)`` by at least this fraction to count as an
+#: effect. BT15 alone can rise while BT14 falls (the fan pulling more
+#: heated air out of the house): the extraction then drops even though the
+#: regulated temperature improved, so the step is not kept.
+Q_EFFECT_MIN_RATIO = 0.03
+
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.
 FAN_CEILING_DEFAULT_PCT = 90
@@ -64,6 +71,24 @@ def default_ceiling_pct(base_pct: int) -> int:
     return min(FAN_PCT_MAX, max(FAN_CEILING_DEFAULT_PCT, base_pct + FAN_STEP_PCT))
 
 
+def air_heat_index(
+    flow_pct: int, bt14: float | None, bt15: float | None
+) -> float | None:
+    """Air-side heat extraction proxy: ``flow_pct × (BT14 − BT15)``.
+
+    Proportional to the heat taken from the extract air (mass flow ∝ fan
+    percentage, temperature drop BT14 − BT15). ``None`` when either
+    temperature is missing or the drop is not positive — no index, and the
+    caller falls back to the BT15-only comparison.
+    """
+    if bt14 is None or bt15 is None:
+        return None
+    drop = bt14 - bt15
+    if drop <= 0.0:
+        return None
+    return flow_pct * drop
+
+
 def fan_step(
     *,
     bt15: float | None,
@@ -75,6 +100,8 @@ def fan_step(
     seconds_since_write: float,
     min_write_seconds: float,
     last_up_bt15: float | None = None,
+    last_up_q: float | None = None,
+    bt14: float | None = None,
     bt15_rising: bool = False,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
@@ -108,13 +135,19 @@ def fan_step(
             # to settle before judging it or taking another step — either
             # would walk to the ceiling (or revert) before the effect shows.
             return None
-        if last_up_bt15 is not None and bt15 < last_up_bt15 + BT15_EFFECT_EPSILON_C:
-            if bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C:
-                # The previous step bought nothing: back off to the level
-                # that last helped rather than holding it.
-                stepped = max(base_pct, current_pct - FAN_STEP_PCT)
-                return stepped if stepped != current_pct else None
-            # Conditions deepened far enough: a fresh trial is allowed.
+        if last_up_bt15 is not None:
+            bt15_ok = bt15 >= last_up_bt15 + BT15_EFFECT_EPSILON_C
+            q_ok = True
+            if last_up_q is not None:
+                q_now = air_heat_index(current_pct, bt14, bt15)
+                q_ok = q_now is None or q_now >= last_up_q * (1.0 + Q_EFFECT_MIN_RATIO)
+            if not (bt15_ok and q_ok):
+                if bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C:
+                    # The previous step bought nothing: back off to the level
+                    # that last helped rather than holding it.
+                    stepped = max(base_pct, current_pct - FAN_STEP_PCT)
+                    return stepped if stepped != current_pct else None
+                # Conditions deepened far enough: a fresh trial is allowed.
         stepped = min(ceiling_pct, current_pct + FAN_STEP_PCT)
     elif bt15 > BT15_HIGH_C and current_pct > base_pct:
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)
@@ -216,13 +249,14 @@ def qe_fan_adapt_allowed(
     # `time_to_defrost` is required too: without the flag the defrost gate
     # cannot see a defrost coming, so the entities must not exist on a
     # payload that never answers it (it is disabled-by-default and may be
-    # absent on a curated cloud payload). BT14 is deliberately not
-    # required: the regulation input is BT15 alone, and an answered-only
-    # key outside REQUIRED_METRICS would silently drop the entities when
-    # its diagnostic sensor is disabled while persisted regulation ran on.
+    # absent on a curated cloud payload). BT14 is required now that the
+    # effect gate reads the extraction index flow × (BT14 − BT15); both
+    # are in REQUIRED_METRICS, so a disabled sensor entity cannot drop them
+    # from the fetch universe.
     return all(
         _answered(values, key)
         for key in (
+            "bt14",
             "bt15",
             "fan_speed_2",
             "fanspeedselector",

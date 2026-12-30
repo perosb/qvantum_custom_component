@@ -479,11 +479,13 @@ REQUIRED_METRICS = [
     # gate would be blind (the gate also requires the flag to be answered
     # before it creates the fan entities at all).
     "time_to_defrost",
-    # The adaptive fan regulation's signal: required so disabling the BT15
-    # sensor entity cannot blind the regulation with the fan left at an
-    # adapted speed (the coordinator restores the base on a missing signal,
-    # but fetching it keeps the regulation working as designed).
+    # The adaptive fan regulation's signals: required so disabling the BT15
+    # or BT14 sensor entity cannot blind the regulation with the fan left at
+    # an adapted speed (the coordinator restores the base on a missing BT15,
+    # and BT14 is the house-side half of the extraction index
+    # flow × (BT14 − BT15) the effect gate reads).
     "bt15",
+    "bt14",
     *HEATING_CURVE_HTTP_KEYS.values(),
 ]
 

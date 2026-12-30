@@ -62,6 +62,33 @@ class TestFanStep:
     def test_effect_gate_does_not_block_downward_steps(self):
         assert step(bt15=2.0, current_pct=75, last_up_bt15=-9.0) == 70
 
+    def test_bt14_drop_erases_the_step_effect(self):
+        # Trial at 65 %, BT14 20.8, BT15 -2.7 -> q = 65 × 23.5 = 1527.5.
+        # After the step BT15 rose 0.5 K but BT14 fell 1.8 K: q = 70 × 21.2
+        # = 1484 < 1.03 × trial -> the step did not raise extraction -> revert.
+        q_trial = 65 * (20.8 + 2.7)
+        assert (
+            step(
+                bt15=-2.2,
+                bt14=19.0,
+                current_pct=70,
+                last_up_bt15=-2.7,
+                last_up_q=q_trial,
+            )
+            == 65
+        )
+        # Same BT15 rise with BT14 steady: q = 70 × 22.7 = 1589 >= 1573 -> ok.
+        assert (
+            step(
+                bt15=-2.0,
+                bt14=20.7,
+                current_pct=70,
+                last_up_bt15=-2.7,
+                last_up_q=q_trial,
+            )
+            == 75
+        )
+
     def test_rising_bt15_blocks_further_up_step(self):
         # The previous step's effect is still unfolding: no new step.
         assert step(bt15=-5.0, current_pct=70, bt15_rising=True) is None
@@ -147,14 +174,8 @@ class TestQeFanAdaptAllowed:
         values = qe_values(fanspeedselector=None, ventilation_filter_time_left=None)
         assert qe_fan_adapt_allowed(None, values) is False
 
-    def test_missing_bt14_still_allowed(self):
-        # BT14 is not a regulation input and sits outside REQUIRED_METRICS:
-        # disabling its sensor must not drop the entities while persisted
-        # regulation would otherwise keep stepping the fan headless.
-        assert qe_fan_adapt_allowed("QE-6", qe_values(bt14=None)) is True
-
     def test_missing_operational_keys(self):
-        for key in ("bt15", "fan_speed_2", "fanspeedselector", "time_to_defrost"):
+        for key in ("bt14", "bt15", "fan_speed_2", "fanspeedselector", "time_to_defrost"):
             values = qe_values(**{key: None})
             assert qe_fan_adapt_allowed("QE-6", values) is False, key
 
