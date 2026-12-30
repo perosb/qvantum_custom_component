@@ -87,6 +87,7 @@ from .heating_curve import room_reading_is_plausible
 from .house_room import normalized_offset, select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 from .ventilation import (
+    BT15_EFFECT_EPSILON_C,
     BT15_HIGH_C,
     default_ceiling_pct,
     fan_step,
@@ -1060,6 +1061,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             if self._fan_adapt_last_write_ts is not None
             else float("inf")
         )
+        if (
+            self._fan_adapt_last_up_bt15 is not None
+            and bt15 >= self._fan_adapt_last_up_bt15 + BT15_EFFECT_EPSILON_C
+        ):
+            # The previous upward step's effect is confirmed (BT15 rose the
+            # epsilon above the trial level) — the trial succeeded, so clear
+            # the tracker. Without this a step that worked and later decayed
+            # would read as ineffective and block further upward steps.
+            self._fan_adapt_last_up_bt15 = None
         target = fan_step(
             bt15=bt15,
             compressor_running=True,

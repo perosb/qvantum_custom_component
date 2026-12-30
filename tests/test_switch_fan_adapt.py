@@ -314,6 +314,38 @@ class TestStep:
         )
 
     @pytest.mark.asyncio
+    async def test_confirmed_effect_clears_tracker_so_later_decay_steps_up(
+        self, coordinator
+    ):
+        # A step that worked (BT15 rose >= epsilon above the trial level)
+        # must clear the tracker even without a write in the deadband —
+        # otherwise a later decay would read as ineffective and block.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-1.1, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -1.1
+
+        # Effect confirmed in the deadband (-0.5 >= -1.1 + 0.3): no write,
+        # tracker cleared.
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -0.5
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_last_up_bt15 is None
+
+        # Later decay below -1 allows a fresh upward step to 75.
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -1.5
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 75
+        )
+
+    @pytest.mark.asyncio
     async def test_downward_step_clears_effect_tracker(self, coordinator):
         await coordinator.async_set_fan_adapt_enabled(True)
         values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
