@@ -94,6 +94,7 @@ from .ventilation import (
     default_ceiling_pct,
     fan_step,
     qe_fan_adapt_allowed,
+    qe_fan_adapt_family,
     step_effect,
 )
 
@@ -799,11 +800,18 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         """Commissioned fan speed captured when regulation was enabled."""
         return self._fan_adapt_base_pct
 
+    def _fan_adapt_allowed_for(self, values: Mapping[str, Any]) -> bool:
+        model = self._device.get("model") if isinstance(self._device, dict) else None
+        return qe_fan_adapt_allowed(model, values, curated_payload=is_cloud(self))
+
+    def _fan_adapt_family_for(self, values: Mapping[str, Any]) -> bool:
+        model = self._device.get("model") if isinstance(self._device, dict) else None
+        return qe_fan_adapt_family(model, values, curated_payload=is_cloud(self))
+
     def fan_adapt_allowed(self) -> bool:
         """QE-only gate for the fan-adapt entities (see ventilation.py)."""
         values = (self.data or {}).get("values", {}) if self.data else {}
-        model = self._device.get("model") if isinstance(self._device, dict) else None
-        return qe_fan_adapt_allowed(model, values, curated_payload=is_cloud(self))
+        return self._fan_adapt_allowed_for(values)
 
     def _fan_pct_from_values(self, values: Mapping[str, Any]) -> int | None:
         value = values.get("fan_speed_2")
@@ -1004,6 +1012,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         selector is not in normal mode) the commissioned base is restored
         exactly once. Under the defrost flag nothing is written at all.
         """
+        if not self._fan_adapt_family_for(values):
+            # The entities are QE-gated at creation; this tick must be too:
+            # a persisted enabled state survives a reconfigure to another
+            # pump on the same entry (same store key), and on QA/QG BT15 is
+            # not extract air. Go inert there — and skip the pending base
+            # restore as well, which would write the old pump's base to the
+            # new pump. The family check (not the full entity gate) keeps a
+            # QE whose payload lost one input on the base-restore path below.
+            return
         if self._fan_adapt_restore_pending:
             # A disable/unload base restore that has not applied yet is
             # retried here, once per poll, until it lands.

@@ -151,8 +151,11 @@ valid. Mechanics: `docs/client-library.md`.
   number entity's own path, both transports), captures the commissioned base
   once at enable and persists it with the ceiling in the `fan_adapt` Store —
   never re-captures from the register, or an adapted value becomes the new
-  floor after a restart. BT15 is the only regulation signal; BT22's DHW
-  full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
+  floor after a restart. The regulation tick is QE-gated by family exactly
+  like the entities (a persisted enabled state survives a reconfigure to
+  another pump on the same entry, where BT15 is not extract air). BT15 is
+  the only regulation signal; BT22's DHW full-load anomaly is documented in
+  `docs/qe-architecture.md` §3.2.
 - Sessions: cloud uses `async_get_clientsession(hass)` (never own one); Modbus
   uses HA 2026.9 `async_get_unit` and the client never opens/closes TCP. Poll
   `latency` is coordinator telemetry, not a register. Prefer named setters:

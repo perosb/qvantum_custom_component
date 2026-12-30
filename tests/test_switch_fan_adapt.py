@@ -488,6 +488,24 @@ class TestStep:
         assert coordinator._fan_adapt_last_up_rpm == 4483
 
     @pytest.mark.asyncio
+    async def test_non_qe_pump_is_inert_even_with_persisted_state(self, coordinator):
+        # A persisted enabled store survives a reconfigure to another pump on
+        # the same entry: on QG/QA BT15 is not extract air and the entities
+        # are not created, so the tick must be inert too — and must not write
+        # a pending base restore to the new pump.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._device = {"id": "dev1", "model": "QG-14"}
+        coordinator.client.update_setting.reset_mock()
+        coordinator.data["values"].update(bt15=-9.9, fan_speed_2=80)
+
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        coordinator._fan_adapt_restore_pending = True
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_downward_step_clears_effect_tracker(self, coordinator):
         await coordinator.async_set_fan_adapt_enabled(True)
         values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)

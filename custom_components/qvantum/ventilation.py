@@ -278,6 +278,31 @@ def device_capabilities(
     return family, capabilities
 
 
+def qe_fan_adapt_family(
+    model: str | None,
+    values: Mapping[str, Any] | None,
+    *,
+    curated_payload: bool = False,
+) -> bool:
+    """Whether the pump is a QE by model prefix or answered-metric inference.
+
+    A known model decides by prefix (``QE`` yes, ``QA``/``QH``/``QG`` never).
+    Without a model string — Modbus reports none — the family is inferred
+    from the answered metrics and must be QE, which excludes QG (brine /
+    per-unit block, where bt14/bt15 are ground-source water, not air) and
+    QA (fan without ventilation). This is the family part alone: the
+    regulation tick uses it so a non-QE pump is inert, while a QE whose
+    payload lost one input still reaches the tick's base-restore path.
+    """
+    if model:
+        prefix = model.split("-", 1)[0]
+        return prefix == "QE"
+    family, _capabilities = device_capabilities(
+        values, curated_payload=curated_payload
+    )
+    return family == "QE"
+
+
 def qe_fan_adapt_allowed(
     model: str | None,
     values: Mapping[str, Any] | None,
@@ -286,27 +311,13 @@ def qe_fan_adapt_allowed(
 ) -> bool:
     """Whether the adaptive fan entities may exist on this pump. QE only.
 
-    A known model decides by prefix (``QE`` yes, ``QA``/``QH``/``QG`` never).
-    Without a model string — Modbus reports none — the family is inferred
-    from the answered metrics and must be QE, which excludes QG (brine /
-    per-unit block, where bt14/bt15 are ground-source water, not air) and
-    QA (fan without ventilation). Either way the regulation's own inputs
-    must be answered: bt15 (the air side), `fan_speed_2` (the write
-    target), `fanspeedselector` (the mode the base applies in) and
+    Family must be QE (see ``qe_fan_adapt_family``), and the regulation's
+    own inputs must be answered: bt15 (the air side), `fan_speed_2` (the
+    write target), `fanspeedselector` (the mode the base applies in) and
     `time_to_defrost` (the defrost gate).
     """
-    if model:
-        prefix = model.split("-", 1)[0]
-        if prefix not in ("QE", "QA", "QH", "QG"):
-            return False
-        if prefix != "QE":
-            return False
-    else:
-        family, _capabilities = device_capabilities(
-            values, curated_payload=curated_payload
-        )
-        if family != "QE":
-            return False
+    if not qe_fan_adapt_family(model, values, curated_payload=curated_payload):
+        return False
     # `time_to_defrost` is required too: without the flag the defrost gate
     # cannot see a defrost coming, so the entities must not exist on a
     # payload that never answers it (it is disabled-by-default and may be
