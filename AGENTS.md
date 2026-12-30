@@ -102,8 +102,8 @@ Four things every DHW metric depends on:
   `Idle` because the coordinator rewrites a `hp_status` of `0` from
   `compressor_state`. That rewrite means the `hp_status` **entity is derived, not
   the register** — the pump reports input 41 as `0` while it heats. Never cite
-  the entity state as a register reading, and never treat `hp_status = 1` as a
-  defrost signal: the input-67 flag is the only one
+  the entity state as a register reading; the input-67 flag is the primary
+  defrost gate and `hp_status = 1` the measured cloud fallback
   (`docs/qe-architecture.md` §3.5).
 - BT30 is **one point in the stratified tank**, BT31 is the DHW primary inlet at
   EP31, BT33/BT34 are cold/hot tap water, and BT14/BT15 are **air** in/out of the
