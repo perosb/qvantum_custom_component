@@ -3707,10 +3707,15 @@ class QvantumCurveCoordinator(DataUpdateCoordinator[CurveSnapshot]):
         total is what the pool reads as "how often", the code as "why", so
         the two paths must fill the same fields or one cause disappears from
         the summary. A shadow coordinator records nothing.
+
+        A manual switch-off is the user's decision, not a kick-out: it is
+        counted under its code only, so the total keeps meaning "how often
+        the integration was thrown out of control".
         """
         if self._mode != "active":
             return
-        self._counters["reverts"] = int(self._counters.get("reverts") or 0) + 1
+        if code != "switched_off":
+            self._counters["reverts"] = int(self._counters.get("reverts") or 0) + 1
         reasons = self._counters.setdefault("revert_reasons", {})
         reasons[code] = int(reasons.get(code) or 0) + 1
 
