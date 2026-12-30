@@ -3,6 +3,7 @@
 import pytest
 
 from custom_components.qvantum.ventilation import (
+    air_heat_index,
     default_ceiling_pct,
     fan_step,
     qe_fan_adapt_allowed,
@@ -142,6 +143,60 @@ class TestFanStep:
             == 65
         )
 
+    def test_rpm_rise_holds_step_inconclusive(self):
+        # The compressor rose 600 rpm since the step: the BT15 fall may be
+        # higher load, not an ineffective fan step — hold, do not revert.
+        assert (
+            step(
+                bt15=-1.2,
+                current_pct=70,
+                last_up_bt15=-1.0,
+                rpm=2600,
+                last_up_rpm=2000,
+            )
+            is None
+        )
+        # A rise that does not explain the outcome still confirms normally:
+        # BT15 rose 0.5 K (still below the band) while rpm rose 600.
+        assert (
+            step(
+                bt15=-1.5,
+                current_pct=70,
+                last_up_bt15=-2.0,
+                rpm=2600,
+                last_up_rpm=2000,
+            )
+            == 75
+        )
+        # A full retry margin deeper is a fresh trial, not a hold.
+        assert (
+            step(
+                bt15=-2.2,
+                current_pct=70,
+                last_up_bt15=-1.0,
+                rpm=2600,
+                last_up_rpm=2000,
+            )
+            == 75
+        )
+
+    def test_q_uses_the_flow_argument(self):
+        # Flow passed as fan rpm: q = 2204 × (20.8 + 2.7). A drop to 1900 rpm
+        # with BT15 +0.5 fails the 3 % extraction gate even though the
+        # setting percent rose — revert.
+        q_trial = air_heat_index(2204.0, 20.8, -2.7)
+        assert (
+            step(
+                bt15=-2.2,
+                bt14=20.8,
+                current_pct=70,
+                last_up_bt15=-2.7,
+                last_up_q=q_trial,
+                flow=1900.0,
+            )
+            == 65
+        )
+
     def test_rising_bt15_blocks_further_up_step(self):
         # The previous step's effect is still unfolding: no new step.
         assert step(bt15=-5.0, current_pct=70, bt15_rising=True) is None
@@ -228,9 +283,20 @@ class TestQeFanAdaptAllowed:
         assert qe_fan_adapt_allowed(None, values) is False
 
     def test_missing_operational_keys(self):
-        for key in ("bt14", "bt15", "fan_speed_2", "fanspeedselector", "time_to_defrost"):
+        for key in ("bt14", "bt15", "fan_speed_2", "fanspeedselector"):
             values = qe_values(**{key: None})
             assert qe_fan_adapt_allowed("QE-6", values) is False, key
+        # Neither defrost signal answered: refuse.
+        assert (
+            qe_fan_adapt_allowed("QE-6", qe_values(time_to_defrost=None)) is False
+        )
+
+    def test_hp_status_answers_as_the_defrost_signal(self):
+        # The cloud `/values` payload omits time_to_defrost but answers
+        # hp_status; either signal satisfies the gate.
+        values = qe_values(time_to_defrost=None, hp_status=3)
+        assert qe_fan_adapt_allowed("QE-6", values) is True
+        assert qe_fan_adapt_allowed("QE-6", values, curated_payload=True) is True
 
     def test_curated_payload_without_model_is_never_inferred(self):
         assert (

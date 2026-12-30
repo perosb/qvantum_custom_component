@@ -396,9 +396,9 @@ DEFAULT_DISABLED_HTTP_METRICS = [
     # `time_to_defrost` is the exception since the fan regulation: it is also
     # in REQUIRED_METRICS (requested on cloud too). Measured on the dev QE-6
     # cloud entry 2026-12-30: `/values` answers bt14, bt15, fan_speed_2,
-    # fanrpm and fanspeedselector (raw int 1) but NOT time_to_defrost — the
-    # QE gate requires it answered, so a cloud entry gets no fan entities
-    # rather than a blind defrost gate.
+    # fanrpm, hp_status and fanspeedselector (raw int 1) but NOT
+    # time_to_defrost — the fan gate and tick therefore fall back to
+    # hp_status == 1 (defrosting), which is measured to track the flag.
     "unit_state",
     "time_to_defrost",
     "compressor_blocked",

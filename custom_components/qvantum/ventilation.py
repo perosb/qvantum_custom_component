@@ -85,28 +85,30 @@ def default_ceiling_pct(base_pct: int) -> int:
 
 
 def air_heat_index(
-    flow_pct: int, bt14: float | None, bt15: float | None
+    flow: float, bt14: float | None, bt15: float | None
 ) -> float | None:
-    """Air-side heat extraction proxy: ``flow_pct × (BT14 − BT15)``.
+    """Air-side heat extraction proxy: ``flow × (BT14 − BT15)``.
 
-    Proportional to the heat taken from the extract air (mass flow ∝ fan
-    percentage, temperature drop BT14 − BT15). ``None`` when either
-    temperature is missing or the drop is not positive — no index, and the
-    caller falls back to the BT15-only comparison.
+    Proportional to the heat taken from the extract air (mass flow ∝ flow,
+    temperature drop BT14 − BT15). ``flow`` is the actual fan speed
+    (``fanrpm``) when answered — the fan *setting* percent only as a
+    fallback, since filter loading and ducting mean % ≠ flow. ``None`` when
+    either temperature is missing or the drop is not positive — no index,
+    and the caller falls back to the BT15-only comparison.
     """
     if bt14 is None or bt15 is None:
         return None
     drop = bt14 - bt15
     if drop <= 0.0:
         return None
-    return flow_pct * drop
+    return flow * drop
 
 
 def step_effect(
     *,
     bt15: float,
     bt14: float | None,
-    flow_pct: int,
+    flow: float,
     last_up_bt15: float,
     last_up_q: float | None,
     rpm: float | None = None,
@@ -117,24 +119,33 @@ def step_effect(
 
     Confirmed requires BT15 to have risen ``BT15_EFFECT_EPSILON_C`` above the
     level at the step and the air-side extraction index not to have fallen
-    below ``1 + Q_EFFECT_MIN_RATIO``. When both pass but the compressor has
-    backed off by more than ``RPM_EFFECT_MAX_FALL``, the rise is
-    **inconclusive**: lower load raises BT15 on its own, so the caller holds
-    the level instead of confirming or reverting the step.
+    below ``1 + Q_EFFECT_MIN_RATIO``. Compressor speed is a confounder in
+    both directions (BT15 falls ~5.4 K per 1000 rpm of load): when the
+    compressor fell more than ``RPM_EFFECT_MAX_FALL`` since the step, a BT15
+    rise may be lower load, and when it rose that much a BT15 fall may be
+    higher load. Either case is **inconclusive** — the caller holds the
+    level instead of confirming or reverting the step. Movement that agrees
+    with the BT15 outcome (rpm fell and BT15 did not rise, or rpm rose and
+    BT15 rose anyway) is still judged normally.
     """
-    if bt15 < last_up_bt15 + BT15_EFFECT_EPSILON_C:
-        return "ineffective"
+    bt15_ok = bt15 >= last_up_bt15 + BT15_EFFECT_EPSILON_C
+    q_ok = True
     if last_up_q is not None:
-        q_now = air_heat_index(flow_pct, bt14, bt15)
-        if q_now is not None and q_now < last_up_q * (1.0 + Q_EFFECT_MIN_RATIO):
-            return "ineffective"
-    if (
+        q_now = air_heat_index(flow, bt14, bt15)
+        q_ok = q_now is None or q_now >= last_up_q * (1.0 + Q_EFFECT_MIN_RATIO)
+    rpm_fell = (
         rpm is not None
         and last_up_rpm is not None
         and rpm < last_up_rpm - RPM_EFFECT_MAX_FALL
-    ):
-        return "inconclusive"
-    return "confirmed"
+    )
+    rpm_rose = (
+        rpm is not None
+        and last_up_rpm is not None
+        and rpm > last_up_rpm + RPM_EFFECT_MAX_FALL
+    )
+    if bt15_ok and q_ok:
+        return "inconclusive" if rpm_fell else "confirmed"
+    return "inconclusive" if rpm_rose else "ineffective"
 
 
 def fan_step(
@@ -153,6 +164,7 @@ def fan_step(
     bt15_rising: bool = False,
     rpm: float | None = None,
     last_up_rpm: float | None = None,
+    flow: float | None = None,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
 
@@ -192,7 +204,7 @@ def fan_step(
             state = step_effect(
                 bt15=bt15,
                 bt14=bt14,
-                flow_pct=current_pct,
+                flow=current_pct if flow is None else flow,
                 last_up_bt15=last_up_bt15,
                 last_up_q=last_up_q,
                 rpm=rpm,
@@ -313,25 +325,22 @@ def qe_fan_adapt_allowed(
 
     Family must be QE (see ``qe_fan_adapt_family``), and the regulation's
     own inputs must be answered: bt15 (the air side), `fan_speed_2` (the
-    write target), `fanspeedselector` (the mode the base applies in) and
-    `time_to_defrost` (the defrost gate).
+    write target), `fanspeedselector` (the mode the base applies in) and a
+    defrost signal — `time_to_defrost` on Modbus, or `hp_status` as the
+    cloud fallback (measured: the cloud `/values` payload omits the flag
+    but answers `hp_status`, which reads 1 while defrosting).
     """
     if not qe_fan_adapt_family(model, values, curated_payload=curated_payload):
         return False
-    # `time_to_defrost` is required too: without the flag the defrost gate
-    # cannot see a defrost coming, so the entities must not exist on a
-    # payload that never answers it (it is disabled-by-default and may be
-    # absent on a curated cloud payload). BT14 is required now that the
-    # effect gate reads the extraction index flow × (BT14 − BT15); both
-    # are in REQUIRED_METRICS, so a disabled sensor entity cannot drop them
-    # from the fetch universe.
-    return all(
+    # BT14 is required now that the effect gate reads the extraction index
+    # flow × (BT14 − BT15); both are in REQUIRED_METRICS, so a disabled
+    # sensor entity cannot drop them from the fetch universe. A defrost
+    # signal is required too: without one the defrost gate cannot see a
+    # defrost coming, so the entities must not exist on a payload that
+    # answers neither the flag nor the pump status.
+    if not all(
         _answered(values, key)
-        for key in (
-            "bt14",
-            "bt15",
-            "fan_speed_2",
-            "fanspeedselector",
-            "time_to_defrost",
-        )
-    )
+        for key in ("bt14", "bt15", "fan_speed_2", "fanspeedselector")
+    ):
+        return False
+    return _answered(values, "time_to_defrost") or _answered(values, "hp_status")

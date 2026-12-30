@@ -508,6 +508,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_last_up_bt15: float | None = None
         self._fan_adapt_last_up_q: float | None = None
         self._fan_adapt_last_up_rpm: float | None = None
+        self._fan_adapt_last_up_flow_basis: str | None = None
         self._fan_adapt_prev_bt15: float | None = None
         self._fan_adapt_defrost_was_active: bool = False
         self._fan_adapt_defrost_off_ts: float | None = None
@@ -918,6 +919,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
+            self._fan_adapt_last_up_flow_basis = None
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_defrost_was_active = False
             self._fan_adapt_defrost_off_ts = None
@@ -1046,20 +1048,30 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         if current is None:
             return
         # Same coercion as _count_defrosts: payload flags are not guaranteed
-        # to arrive as int/bool on every transport.
-        # Same coercion as _count_defrosts: payload flags are not guaranteed
         # to arrive as int/bool on every transport. A missing or unparseable
         # flag is not evidence of "no defrost": the creation gate refuses
-        # the entities on a payload that never answers it, and this tick
-        # must not be blinder than that gate — restore the base once, like
-        # a resting compressor, instead of regulating blind.
+        # the entities on a payload that never answers a defrost signal, and
+        # this tick must not be blinder than that gate — restore the base
+        # once, like a resting compressor, instead of regulating blind.
         defrost_raw = values.get("time_to_defrost")
-        try:
-            defrost_active = defrost_raw is not None and float(defrost_raw) > 0.0
-            defrost_answered = defrost_raw is not None
-        except (TypeError, ValueError):
-            defrost_active = False
-            defrost_answered = False
+        defrost_active = False
+        defrost_answered = False
+        if defrost_raw is not None:
+            try:
+                defrost_active = float(defrost_raw) > 0.0
+                defrost_answered = True
+            except (TypeError, ValueError):
+                defrost_answered = False
+        if not defrost_answered:
+            # The cloud `/values` payload omits time_to_defrost (measured on
+            # the dev QE-6 entry 2026-12-30) but answers hp_status, which
+            # reads 1 while defrosting (measured live: flag on 02:00:23 →
+            # hp_status 1 at 02:00:38; flag off 02:05:23 → 3 at 02:05:38).
+            # Prefer the flag when answered; fall back to the pump status.
+            hp_raw = values.get("hp_status")
+            if isinstance(hp_raw, (int, float)) and not isinstance(hp_raw, bool):
+                defrost_active = int(hp_raw) == HP_STATUS_DEFROSTING
+                defrost_answered = True
         if defrost_active:
             self._fan_adapt_defrost_was_active = True
             return
@@ -1078,6 +1090,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
+            self._fan_adapt_last_up_flow_basis = None
             self._fan_adapt_prev_bt15 = None
             return
         speed_present = any(
@@ -1124,6 +1137,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
+            self._fan_adapt_last_up_flow_basis = None
             self._fan_adapt_prev_bt15 = None
             return
         if (
@@ -1149,13 +1163,35 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             and not isinstance(rpm_raw, bool)
             else None
         )
+        fanrpm_raw = values.get("fanrpm")
+        fanrpm = (
+            float(fanrpm_raw)
+            if isinstance(fanrpm_raw, (int, float))
+            and not isinstance(fanrpm_raw, bool)
+            else None
+        )
+        # Flow basis for the extraction index: actual fan rpm when answered
+        # (filter loading and ducting mean % ≠ flow), the setting percent as
+        # fallback. Capture and comparison must use the same basis — mixing
+        # them would compare rpm against percent.
+        if fanrpm is not None:
+            flow_basis: str = "rpm"
+            flow = fanrpm
+        else:
+            flow_basis = "pct"
+            flow = float(current)
+        last_up_q = (
+            self._fan_adapt_last_up_q
+            if self._fan_adapt_last_up_flow_basis == flow_basis
+            else None
+        )
         if self._fan_adapt_last_up_bt15 is not None:
             state = step_effect(
                 bt15=bt15,
                 bt14=bt14,
-                flow_pct=current,
+                flow=flow,
                 last_up_bt15=self._fan_adapt_last_up_bt15,
-                last_up_q=self._fan_adapt_last_up_q,
+                last_up_q=last_up_q,
                 rpm=rpm,
                 last_up_rpm=self._fan_adapt_last_up_rpm,
             )
@@ -1163,12 +1199,13 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 # The previous upward step's effect is confirmed — BT15 rose
                 # the epsilon above the trial level, the air-side heat
                 # extraction (flow × (BT14 − BT15)) rose too, and the
-                # compressor did not back off enough to explain the rise —
+                # compressor did not move enough to explain the change —
                 # so clear the tracker. A step that worked and later decayed
                 # would otherwise read as ineffective and block further steps.
                 self._fan_adapt_last_up_bt15 = None
                 self._fan_adapt_last_up_q = None
                 self._fan_adapt_last_up_rpm = None
+                self._fan_adapt_last_up_flow_basis = None
         bt15_rising = (
             self._fan_adapt_prev_bt15 is not None
             and bt15 >= self._fan_adapt_prev_bt15 + BT15_RISE_EPSILON_C
@@ -1185,10 +1222,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             seconds_since_write=seconds_since,
             min_write_seconds=max(2 * poll_seconds, 300.0),
             last_up_bt15=self._fan_adapt_last_up_bt15,
-            last_up_q=self._fan_adapt_last_up_q,
+            last_up_q=last_up_q,
             bt15_rising=bt15_rising,
             rpm=rpm,
             last_up_rpm=self._fan_adapt_last_up_rpm,
+            flow=flow,
         )
         if target is not None and target != current:
             if await self._async_write_fan_speed(
@@ -1202,12 +1240,14 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 # BT15_EFFECT_RETRY_C below it instead of oscillating.
                 if target > current:
                     self._fan_adapt_last_up_bt15 = bt15
-                    self._fan_adapt_last_up_q = air_heat_index(current, bt14, bt15)
+                    self._fan_adapt_last_up_q = air_heat_index(flow, bt14, bt15)
                     self._fan_adapt_last_up_rpm = rpm
+                    self._fan_adapt_last_up_flow_basis = flow_basis
                 elif bt15 > BT15_HIGH_C:
                     self._fan_adapt_last_up_bt15 = None
                     self._fan_adapt_last_up_q = None
                     self._fan_adapt_last_up_rpm = None
+                    self._fan_adapt_last_up_flow_basis = None
 
     async def async_restore_fan_adapt_on_unload(self, *, force: bool = False) -> bool:
         """Best-effort base restore before unload; True when the base is in place.

@@ -7,7 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.qvantum.const import DOMAIN, HP_STATUS_HEATING, HP_STATUS_HOT_WATER
+from custom_components.qvantum.const import (
+    DOMAIN,
+    HP_STATUS_DEFROSTING,
+    HP_STATUS_HEATING,
+    HP_STATUS_HOT_WATER,
+)
 from custom_components.qvantum.coordinator import QvantumDataUpdateCoordinator
 from tests.conftest import make_client_mock
 
@@ -180,13 +185,14 @@ class TestStep:
         coordinator.client.update_setting.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_missing_defrost_flag_restores_base_instead_of_regulating(
+    async def test_missing_defrost_signals_restore_base_instead_of_regulating(
         self, coordinator
     ):
-        # A payload that stops answering time_to_defrost must not let the
-        # tick regulate blind: restore the commissioned base once.
+        # A payload that answers neither time_to_defrost nor hp_status must
+        # not let the tick regulate blind: restore the commissioned base once.
         await coordinator.async_set_fan_adapt_enabled(True)
         coordinator.data["values"].pop("time_to_defrost", None)
+        coordinator.data["values"].pop("hp_status", None)
         coordinator.data["values"]["fan_speed_2"] = 70
         coordinator.data["values"]["bt15"] = -9.9
 
@@ -195,6 +201,82 @@ class TestStep:
         coordinator.client.update_setting.assert_awaited_once_with(
             "dev1", "fan_speed_2", 65
         )
+
+    @pytest.mark.asyncio
+    async def test_hp_status_defrost_gates_without_the_flag(self, coordinator):
+        # Cloud `/values` omits time_to_defrost but answers hp_status, which
+        # reads 1 while defrosting. No write under it, and the settle window
+        # starts when hp_status leaves 1.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = coordinator.data["values"]
+        values.pop("time_to_defrost", None)
+        values.update(
+            hp_status=HP_STATUS_DEFROSTING,
+            bt15=-9.9,
+            compressormeasuredspeed=4483,
+            fan_speed_2=70,
+        )
+
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_defrost_was_active is True
+
+        # hp_status returns to heating: settle window blocks the step.
+        values["hp_status"] = HP_STATUS_HEATING
+        values["bt15"] = -7.5
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_q_uses_fanrpm_basis(self, coordinator):
+        # Step at 65 % with fanrpm 2204: q is captured on fanrpm. If fanrpm
+        # then drops to 1900 while BT15 rises 0.5 K, the extraction index
+        # fell even though the setting percent rose -> revert.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(
+            bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65, fanrpm=2204
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_flow_basis == "rpm"
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.2
+        values["fanrpm"] = 1900
+        await coordinator._async_fan_adapt_step(values)  # rising -> wait
+        await coordinator._async_fan_adapt_step(values)  # settled -> judge
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_q_voided_when_flow_basis_changes(self, coordinator):
+        # fanrpm disappears between capture and comparison: the two q values
+        # would use different bases (rpm vs percent), so q is dropped and the
+        # BT15 criterion alone confirms.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(
+            bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65, fanrpm=2204
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.2
+        values.pop("fanrpm", None)
+        await coordinator._async_fan_adapt_step(values)  # rising -> wait
+        await coordinator._async_fan_adapt_step(values)  # settled -> confirm
+        # Confirmed on BT15 alone, then the still-below-band BT15 steps on
+        # to 75 with the percent basis captured.
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 75
+        )
+        assert coordinator._fan_adapt_last_up_flow_basis == "pct"
 
     @pytest.mark.asyncio
     async def test_no_write_when_defrost_flag_is_string(self, coordinator):
