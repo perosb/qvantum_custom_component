@@ -208,6 +208,37 @@ class TestStep:
         coordinator.client.update_setting.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_no_step_up_during_post_defrost_settle_window(
+        self, coordinator, monkeypatch
+    ):
+        # The flag fell at t=0; BT15's post-defrost dip is a cold-evaporator
+        # transient, not starvation — the regulation holds the base for the
+        # settle window and steps only once it has passed.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        now = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: now[0],
+        )
+        coordinator.data["values"].update(bt15=-7.5, time_to_defrost=1)
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+
+        now[0] += 60.0
+        coordinator.data["values"].update(time_to_defrost=0, bt15=-7.5)
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 599.0
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 2.0
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+    @pytest.mark.asyncio
     async def test_no_write_when_compressor_still(self, coordinator):
         await coordinator.async_set_fan_adapt_enabled(True)
         coordinator.data["values"].update(bt15=-9.9, compressormeasuredspeed=0)

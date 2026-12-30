@@ -90,6 +90,7 @@ from .ventilation import (
     BT15_EFFECT_EPSILON_C,
     BT15_HIGH_C,
     BT15_RISE_EPSILON_C,
+    DEFROST_SETTLE_SECONDS,
     Q_EFFECT_MIN_RATIO,
     air_heat_index,
     default_ceiling_pct,
@@ -507,6 +508,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_last_up_bt15: float | None = None
         self._fan_adapt_last_up_q: float | None = None
         self._fan_adapt_prev_bt15: float | None = None
+        self._fan_adapt_defrost_was_active: bool = False
+        self._fan_adapt_defrost_off_ts: float | None = None
         self._fan_adapt_restore_pending: bool = False
         self._store_account_mismatch = False
 
@@ -907,6 +910,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
             self._fan_adapt_prev_bt15 = None
+            self._fan_adapt_defrost_was_active = False
+            self._fan_adapt_defrost_off_ts = None
             await self._persist_fan_adapt_state()
             return
         self._fan_adapt_enabled = False
@@ -1038,7 +1043,13 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             defrost_active = False
             defrost_answered = False
         if defrost_active:
+            self._fan_adapt_defrost_was_active = True
             return
+        if self._fan_adapt_defrost_was_active:
+            # The flag just fell: start the settle window in which BT15's
+            # post-defrost dip is ignored.
+            self._fan_adapt_defrost_was_active = False
+            self._fan_adapt_defrost_off_ts = time.monotonic()
         if not defrost_answered:
             if current != base and self._fan_adapt_last_written_pct != base:
                 await self._async_write_fan_speed(
@@ -1086,6 +1097,14 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
             self._fan_adapt_prev_bt15 = None
+            return
+        if (
+            self._fan_adapt_defrost_off_ts is not None
+            and time.monotonic() - self._fan_adapt_defrost_off_ts
+            < DEFROST_SETTLE_SECONDS
+        ):
+            # Post-defrost transient: BT15 is deep negative while the
+            # evaporator warms up — not steady starvation. Hold the base.
             return
         poll_seconds = (
             self.update_interval.total_seconds() if self.update_interval else 120.0

@@ -55,6 +55,13 @@ BT15_RISE_EPSILON_C = 0.1
 #: regulated temperature improved, so the step is not kept.
 Q_EFFECT_MIN_RATIO = 0.03
 
+#: After a defrost ends (the flag falls), BT15 drops deep negative for a few
+#: minutes while the evaporator warms up again — a transient, not steady
+#: starvation. The regulation pauses this long after the flag falls instead
+#: of stepping the fan up into the transient (measured: −6…−8 °C for ~5 min
+#: after each of the night's six defrosts).
+DEFROST_SETTLE_SECONDS = 600.0
+
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.
 FAN_CEILING_DEFAULT_PCT = 90
