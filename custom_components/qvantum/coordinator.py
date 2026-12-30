@@ -988,8 +988,14 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             response = await self.client.update_setting(device_id, "fan_speed_2", pct)
         except Exception:
             _LOGGER.debug("Fan adapt write failed (%s)", log_context, exc_info=True)
+            # Throttle retries of a failed write (e.g. a cloud entry whose
+            # settings command refuses fan_speed_2) instead of retrying every
+            # poll.
+            self._fan_adapt_last_write_ts = time.monotonic()
             return False
         applied = result_applied(response)
+        if not applied:
+            self._fan_adapt_last_write_ts = time.monotonic()
         if applied:
             self._fan_adapt_last_written_pct = pct
             self._fan_adapt_last_write_ts = time.monotonic()

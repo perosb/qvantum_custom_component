@@ -798,3 +798,21 @@ class TestPlatformSetup:
         assert not any(
             isinstance(e, QvantumFanAdaptSwitch) for e in finalize.call_args[0][3]
         )
+
+
+@pytest.mark.asyncio
+async def test_failed_write_is_throttled_not_retried_every_poll(coordinator):
+    # A rejected write (e.g. the cloud refusing fan_speed_2) must not be
+    # retried on every poll: the attempt stamps the throttle.
+    await coordinator.async_set_fan_adapt_enabled(True)
+    coordinator.client.update_setting = AsyncMock(
+        side_effect=RuntimeError("rejected")
+    )
+    values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)
+
+    await coordinator._async_fan_adapt_step(values)
+    assert coordinator.client.update_setting.await_count == 1
+    assert coordinator._fan_adapt_last_up_bt15 is None
+
+    await coordinator._async_fan_adapt_step(values)
+    assert coordinator.client.update_setting.await_count == 1
