@@ -676,6 +676,8 @@ class TestCyclingAndHealth:
         assert snapshot.compressor_run_hours_24h == pytest.approx(23.0)
         assert snapshot.compressor_duty_cycle == pytest.approx(23.0 / 24.0)
         assert snapshot.compressor_starts_per_hour == pytest.approx(0.5)
+        assert snapshot.compressor_runtime_scale == 2.0
+        assert snapshot.compressor_runtime_scale_source == "model"
 
     async def test_ep_series_alone_trigger_the_qg_runtime_scale(self):
         """Both per-unit speed series answered is two-unit evidence on its
@@ -723,6 +725,8 @@ class TestCyclingAndHealth:
 
         assert snapshot.compressor_run_hours_24h == pytest.approx(23.0)
         assert snapshot.compressor_duty_cycle == pytest.approx(23.0 / 24.0)
+        assert snapshot.compressor_runtime_scale == 2.0
+        assert snapshot.compressor_runtime_scale_source == "series"
 
     async def test_ep_series_with_ep11_flat_at_zero_do_not_scale(self):
         """Both per-unit entities resolving is not two-unit evidence when

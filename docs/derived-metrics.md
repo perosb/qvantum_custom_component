@@ -499,7 +499,11 @@ and the duty cycle are computed, where two-unit means both per-unit speed
 series answered with the second unit actually running, or the model is
 QG-14/QG-12. Pre-36 QG rows read duty ~half and starts ~double; the
 energy-derived figures (SCOP, aux share, electricity per degree-hour)
-were never affected.
+were never affected. The applied factor travels beside the figures in the
+diagnostics dump: `compressor_runtime_scale` (1.0 or 2.0) and
+`compressor_runtime_scale_source` (`model` or `series`, null when
+unscaled), so a support dump cannot confuse a rescaled pump with an
+unscaled one.
 
 **This letter is not the EU energy label's letter.** The EU label declares a
 heat pump's class from its **seasonal space heating energy efficiency**
