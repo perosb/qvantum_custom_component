@@ -452,6 +452,42 @@ class TestStep:
         )
 
     @pytest.mark.asyncio
+    async def test_rpm_fall_holds_step_inconclusive_until_rpm_recovers(
+        self, coordinator
+    ):
+        # The compressor falls > 50 rpm after the step: the BT15 rise is
+        # confounded by lower load, so the step is neither confirmed nor
+        # reverted — the tracker stays until the comparison is clean.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator._fan_adapt_last_up_bt15 == -2.7
+        assert coordinator._fan_adapt_last_up_rpm == 4483
+        coordinator.client.update_setting.reset_mock()
+
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.4
+        values["compressormeasuredspeed"] = 4400  # -83 rpm
+        # First tick: BT15 still rising -> waits, updates prev.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        # Settled: rise qualifies but rpm fell -> inconclusive, hold.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_last_up_bt15 == -2.7
+        assert coordinator._fan_adapt_last_up_rpm == 4483
+
+        # rpm recovers to the step level: the effect now confirms, tracker
+        # clears and the next step to 75 is allowed.
+        values["compressormeasuredspeed"] = 4483
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 75
+        )
+        assert coordinator._fan_adapt_last_up_bt15 == -2.4
+        assert coordinator._fan_adapt_last_up_rpm == 4483
+
+    @pytest.mark.asyncio
     async def test_downward_step_clears_effect_tracker(self, coordinator):
         await coordinator.async_set_fan_adapt_enabled(True)
         values = _values(bt15=-9.9, compressormeasuredspeed=4483, fan_speed_2=65)

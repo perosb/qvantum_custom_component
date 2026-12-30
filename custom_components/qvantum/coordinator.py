@@ -87,15 +87,14 @@ from .heating_curve import room_reading_is_plausible
 from .house_room import normalized_offset, select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 from .ventilation import (
-    BT15_EFFECT_EPSILON_C,
     BT15_HIGH_C,
     BT15_RISE_EPSILON_C,
     DEFROST_SETTLE_SECONDS,
-    Q_EFFECT_MIN_RATIO,
     air_heat_index,
     default_ceiling_pct,
     fan_step,
     qe_fan_adapt_allowed,
+    step_effect,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -507,6 +506,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_last_written_pct: int | None = None
         self._fan_adapt_last_up_bt15: float | None = None
         self._fan_adapt_last_up_q: float | None = None
+        self._fan_adapt_last_up_rpm: float | None = None
         self._fan_adapt_prev_bt15: float | None = None
         self._fan_adapt_defrost_was_active: bool = False
         self._fan_adapt_defrost_off_ts: float | None = None
@@ -909,6 +909,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_written_pct = None
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
+            self._fan_adapt_last_up_rpm = None
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_defrost_was_active = False
             self._fan_adapt_defrost_off_ts = None
@@ -1059,6 +1060,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 )
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
+            self._fan_adapt_last_up_rpm = None
             self._fan_adapt_prev_bt15 = None
             return
         speed_present = any(
@@ -1096,6 +1098,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 )
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
+            self._fan_adapt_last_up_rpm = None
             self._fan_adapt_prev_bt15 = None
             return
         if (
@@ -1114,22 +1117,33 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             if self._fan_adapt_last_write_ts is not None
             else float("inf")
         )
+        rpm_raw = values.get("compressormeasuredspeed")
+        rpm = (
+            float(rpm_raw)
+            if isinstance(rpm_raw, (int, float))
+            and not isinstance(rpm_raw, bool)
+            else None
+        )
         if self._fan_adapt_last_up_bt15 is not None:
-            bt15_ok = bt15 >= self._fan_adapt_last_up_bt15 + BT15_EFFECT_EPSILON_C
-            q_ok = True
-            if self._fan_adapt_last_up_q is not None:
-                q_now = air_heat_index(current, bt14, bt15)
-                q_ok = q_now is None or q_now >= self._fan_adapt_last_up_q * (
-                    1.0 + Q_EFFECT_MIN_RATIO
-                )
-            if bt15_ok and q_ok:
+            state = step_effect(
+                bt15=bt15,
+                bt14=bt14,
+                flow_pct=current,
+                last_up_bt15=self._fan_adapt_last_up_bt15,
+                last_up_q=self._fan_adapt_last_up_q,
+                rpm=rpm,
+                last_up_rpm=self._fan_adapt_last_up_rpm,
+            )
+            if state == "confirmed":
                 # The previous upward step's effect is confirmed — BT15 rose
-                # the epsilon above the trial level and the air-side heat
-                # extraction (flow × (BT14 − BT15)) rose too — so clear the
-                # tracker. A step that worked and later decayed would
-                # otherwise read as ineffective and block further steps.
+                # the epsilon above the trial level, the air-side heat
+                # extraction (flow × (BT14 − BT15)) rose too, and the
+                # compressor did not back off enough to explain the rise —
+                # so clear the tracker. A step that worked and later decayed
+                # would otherwise read as ineffective and block further steps.
                 self._fan_adapt_last_up_bt15 = None
                 self._fan_adapt_last_up_q = None
+                self._fan_adapt_last_up_rpm = None
         bt15_rising = (
             self._fan_adapt_prev_bt15 is not None
             and bt15 >= self._fan_adapt_prev_bt15 + BT15_RISE_EPSILON_C
@@ -1148,6 +1162,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             last_up_bt15=self._fan_adapt_last_up_bt15,
             last_up_q=self._fan_adapt_last_up_q,
             bt15_rising=bt15_rising,
+            rpm=rpm,
+            last_up_rpm=self._fan_adapt_last_up_rpm,
         )
         if target is not None and target != current:
             if await self._async_write_fan_speed(
@@ -1162,9 +1178,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 if target > current:
                     self._fan_adapt_last_up_bt15 = bt15
                     self._fan_adapt_last_up_q = air_heat_index(current, bt14, bt15)
+                    self._fan_adapt_last_up_rpm = rpm
                 elif bt15 > BT15_HIGH_C:
                     self._fan_adapt_last_up_bt15 = None
                     self._fan_adapt_last_up_q = None
+                    self._fan_adapt_last_up_rpm = None
 
     async def async_restore_fan_adapt_on_unload(self, *, force: bool = False) -> bool:
         """Best-effort base restore before unload; True when the base is in place.

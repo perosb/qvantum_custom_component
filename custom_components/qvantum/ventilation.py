@@ -55,6 +55,12 @@ BT15_RISE_EPSILON_C = 0.1
 #: regulated temperature improved, so the step is not kept.
 Q_EFFECT_MIN_RATIO = 0.03
 
+#: How far the compressor speed may fall since an upward step before its
+#: BT15 response is confounded. BT15 falls ~5.4 K per 1000 rpm of load
+#: (measured over a fixed-fan week on a QE-6), so a 50 rpm backoff alone
+#: moves BT15 ~0.3 K — the size of ``BT15_EFFECT_EPSILON_C``.
+RPM_EFFECT_MAX_FALL = 50.0
+
 #: After a defrost ends (the flag falls), BT15 drops deep negative for a few
 #: minutes while the evaporator warms up again — a transient, not steady
 #: starvation. The regulation pauses this long after the flag falls instead
@@ -96,6 +102,41 @@ def air_heat_index(
     return flow_pct * drop
 
 
+def step_effect(
+    *,
+    bt15: float,
+    bt14: float | None,
+    flow_pct: int,
+    last_up_bt15: float,
+    last_up_q: float | None,
+    rpm: float | None = None,
+    last_up_rpm: float | None = None,
+) -> str:
+    """Judge an upward step's effect: ``confirmed``, ``ineffective`` or
+    ``inconclusive``.
+
+    Confirmed requires BT15 to have risen ``BT15_EFFECT_EPSILON_C`` above the
+    level at the step and the air-side extraction index not to have fallen
+    below ``1 + Q_EFFECT_MIN_RATIO``. When both pass but the compressor has
+    backed off by more than ``RPM_EFFECT_MAX_FALL``, the rise is
+    **inconclusive**: lower load raises BT15 on its own, so the caller holds
+    the level instead of confirming or reverting the step.
+    """
+    if bt15 < last_up_bt15 + BT15_EFFECT_EPSILON_C:
+        return "ineffective"
+    if last_up_q is not None:
+        q_now = air_heat_index(flow_pct, bt14, bt15)
+        if q_now is not None and q_now < last_up_q * (1.0 + Q_EFFECT_MIN_RATIO):
+            return "ineffective"
+    if (
+        rpm is not None
+        and last_up_rpm is not None
+        and rpm < last_up_rpm - RPM_EFFECT_MAX_FALL
+    ):
+        return "inconclusive"
+    return "confirmed"
+
+
 def fan_step(
     *,
     bt15: float | None,
@@ -110,6 +151,8 @@ def fan_step(
     last_up_q: float | None = None,
     bt14: float | None = None,
     bt15_rising: bool = False,
+    rpm: float | None = None,
+    last_up_rpm: float | None = None,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
 
@@ -126,7 +169,10 @@ def fan_step(
     ineffective higher speed. The trial is not repeated until BT15 falls
     ``BT15_EFFECT_RETRY_C`` below the level it was tried at — otherwise
     the revert and the next upward step would alternate every throttle
-    window. A normal downward step (BT15 above the band) is unchanged.
+    window. When the compressor speed fell enough to confound the BT15 rise
+    (``step_effect`` says ``inconclusive``) the level is held until the
+    comparison is clean again. A normal downward step (BT15 above the band)
+    is unchanged.
     """
     if defrost_active or not compressor_running or bt15 is None:
         return None
@@ -143,13 +189,21 @@ def fan_step(
             # would walk to the ceiling (or revert) before the effect shows.
             return None
         if last_up_bt15 is not None:
-            bt15_ok = bt15 >= last_up_bt15 + BT15_EFFECT_EPSILON_C
-            q_ok = True
-            if last_up_q is not None:
-                q_now = air_heat_index(current_pct, bt14, bt15)
-                q_ok = q_now is None or q_now >= last_up_q * (1.0 + Q_EFFECT_MIN_RATIO)
-            if not (bt15_ok and q_ok):
+            state = step_effect(
+                bt15=bt15,
+                bt14=bt14,
+                flow_pct=current_pct,
+                last_up_bt15=last_up_bt15,
+                last_up_q=last_up_q,
+                rpm=rpm,
+                last_up_rpm=last_up_rpm,
+            )
+            if state != "confirmed":
                 if bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C:
+                    if state == "inconclusive":
+                        # The compressor backed off: the BT15 rise may be
+                        # lower load rather than the fan step. Hold the level.
+                        return None
                     # The previous step bought nothing: back off to the level
                     # that last helped rather than holding it.
                     stepped = max(base_pct, current_pct - FAN_STEP_PCT)

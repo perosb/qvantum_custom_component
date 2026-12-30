@@ -89,6 +89,59 @@ class TestFanStep:
             == 75
         )
 
+    def test_rpm_backoff_makes_the_step_inconclusive(self):
+        # BT15 rose the epsilon but the compressor fell 60 rpm (> 50): the
+        # rise may be lower load, not the fan — hold the level (None), not
+        # confirm (75) or revert (65).
+        assert (
+            step(
+                bt15=-8.6,
+                current_pct=70,
+                last_up_bt15=-9.0,
+                rpm=1720,
+                last_up_rpm=1780,
+            )
+            is None
+        )
+        # Within the tolerance (40 rpm fall) the effect still confirms.
+        assert (
+            step(
+                bt15=-8.6,
+                current_pct=70,
+                last_up_bt15=-9.0,
+                rpm=1740,
+                last_up_rpm=1780,
+            )
+            == 75
+        )
+
+    def test_rpm_backoff_does_not_hold_when_conditions_deepened(self):
+        # Even with rpm confounded, BT15 a full retry margin below the trial
+        # level is a fresh trial, not a hold.
+        assert (
+            step(
+                bt15=-10.1,
+                current_pct=70,
+                last_up_bt15=-9.0,
+                rpm=1700,
+                last_up_rpm=1780,
+            )
+            == 75
+        )
+
+    def test_rpm_backoff_does_not_hide_ineffective_step(self):
+        # BT15 did not rise at all (and rpm fell): still ineffective -> revert.
+        assert (
+            step(
+                bt15=-9.0,
+                current_pct=70,
+                last_up_bt15=-9.0,
+                rpm=1700,
+                last_up_rpm=1780,
+            )
+            == 65
+        )
+
     def test_rising_bt15_blocks_further_up_step(self):
         # The previous step's effect is still unfolding: no new step.
         assert step(bt15=-5.0, current_pct=70, bt15_rising=True) is None
