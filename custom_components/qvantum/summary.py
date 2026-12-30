@@ -124,7 +124,9 @@ _ENTITY_PREFIXES = (
 #: it poolable. Also adds `counters.revert_reasons`: `reverts` says how often the
 #: curve was kicked out, the per-code counts say whether it was a transport
 #: failure, a pump that rejected the write, a table we computed wrong or a user
-#: switching control off — four different answers to the same number.
+#: switching control off — four different answers to the same number. From v36
+#: `reverts` counts kick-outs only; a manual switch-off is still counted under
+#: `revert_reasons.switched_off` but not in the total.
 #: 12: fills `plant.sensor_mode` on cloud installations. Cloud/HTTP reports the
 #: indoor source as a name ("bt2", "ext_room_sensor") while Modbus reports holding
 #: 9 as an integer, and every plant setting is coerced through a numeric check —
