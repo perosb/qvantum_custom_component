@@ -293,6 +293,35 @@ class TestStep:
         assert coordinator._fan_adapt_restore_pending is False
 
     @pytest.mark.asyncio
+    async def test_rising_bt15_waits_before_next_up_step(self, coordinator):
+        # After a step, BT15 still climbing poll-to-poll must not trigger
+        # another step even when the throttle has elapsed; once it settles
+        # (not rising) the next step is allowed if still below the band.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        values = _values(bt15=-2.7, compressormeasuredspeed=4483, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["bt15"] = -2.6  # +0.1 -> still rising
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        values["bt15"] = -2.4  # +0.2 -> rising; effect confirmed, tracker cleared
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_last_up_bt15 is None
+
+        # Settled: same reading twice -> not rising -> next step allowed.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_with(
+            "dev1", "fan_speed_2", 75
+        )
+
+    @pytest.mark.asyncio
     async def test_ineffective_up_step_reverts_and_waits_for_deeper_bt15(
         self, coordinator
     ):
@@ -309,6 +338,10 @@ class TestStep:
 
         coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
         values["bt15"] = -9.8
+        # First tick: +0.1 is still rising, so it waits instead of judging.
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once()
+        # Settled: same reading -> effect judged ineffective -> revert.
         await coordinator._async_fan_adapt_step(values)
 
         coordinator.client.update_setting.assert_awaited_with(

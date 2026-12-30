@@ -62,6 +62,14 @@ class TestFanStep:
     def test_effect_gate_does_not_block_downward_steps(self):
         assert step(bt15=2.0, current_pct=75, last_up_bt15=-9.0) == 70
 
+    def test_rising_bt15_blocks_further_up_step(self):
+        # The previous step's effect is still unfolding: no new step.
+        assert step(bt15=-5.0, current_pct=70, bt15_rising=True) is None
+        assert step(bt15=-5.0, current_pct=70, bt15_rising=False) == 75
+
+    def test_rising_does_not_block_down_step(self):
+        assert step(bt15=2.0, current_pct=75, bt15_rising=True) == 70
+
     def test_ceiling_clamps(self):
         assert step(bt15=-5.0, current_pct=90) is None
         assert step(bt15=-5.0, current_pct=85) == 90

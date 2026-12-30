@@ -89,6 +89,7 @@ from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 from .ventilation import (
     BT15_EFFECT_EPSILON_C,
     BT15_HIGH_C,
+    BT15_RISE_EPSILON_C,
     default_ceiling_pct,
     fan_step,
     qe_fan_adapt_allowed,
@@ -502,6 +503,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_last_write_ts: float | None = None
         self._fan_adapt_last_written_pct: int | None = None
         self._fan_adapt_last_up_bt15: float | None = None
+        self._fan_adapt_prev_bt15: float | None = None
         self._fan_adapt_restore_pending: bool = False
         self._store_account_mismatch = False
 
@@ -900,6 +902,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_write_ts = None
             self._fan_adapt_last_written_pct = None
             self._fan_adapt_last_up_bt15 = None
+            self._fan_adapt_prev_bt15 = None
             await self._persist_fan_adapt_state()
             return
         self._fan_adapt_enabled = False
@@ -1069,6 +1072,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                     current_values=values,
                 )
             self._fan_adapt_last_up_bt15 = None
+            self._fan_adapt_prev_bt15 = None
             return
         poll_seconds = (
             self.update_interval.total_seconds() if self.update_interval else 120.0
@@ -1087,6 +1091,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # the tracker. Without this a step that worked and later decayed
             # would read as ineffective and block further upward steps.
             self._fan_adapt_last_up_bt15 = None
+        bt15_rising = (
+            self._fan_adapt_prev_bt15 is not None
+            and bt15 >= self._fan_adapt_prev_bt15 + BT15_RISE_EPSILON_C
+        )
+        self._fan_adapt_prev_bt15 = bt15
         target = fan_step(
             bt15=bt15,
             compressor_running=True,
@@ -1097,6 +1106,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             seconds_since_write=seconds_since,
             min_write_seconds=max(2 * poll_seconds, 300.0),
             last_up_bt15=self._fan_adapt_last_up_bt15,
+            bt15_rising=bt15_rising,
         )
         if target is not None and target != current:
             if await self._async_write_fan_speed(

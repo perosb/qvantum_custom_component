@@ -41,6 +41,13 @@ BT15_EFFECT_EPSILON_C = 0.3
 #: deepened by this much.
 BT15_EFFECT_RETRY_C = 1.0
 
+#: BT15 must have stopped rising before another upward step is allowed:
+#: a poll-to-poll rise of at least this much means the previous step's
+#: effect is still unfolding (measured: after a step BT15 climbed ~0.1 °C
+#: every 15–60 s for minutes), so stepping again would walk to the ceiling
+#: before the effect was seen.
+BT15_RISE_EPSILON_C = 0.1
+
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.
 FAN_CEILING_DEFAULT_PCT = 90
@@ -68,6 +75,7 @@ def fan_step(
     seconds_since_write: float,
     min_write_seconds: float,
     last_up_bt15: float | None = None,
+    bt15_rising: bool = False,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
 
@@ -95,6 +103,11 @@ def fan_step(
     if seconds_since_write < min_write_seconds:
         return None
     if bt15 < BT15_LOW_C:
+        if bt15_rising:
+            # The previous step's effect is still unfolding: wait for BT15
+            # to settle before judging it or taking another step — either
+            # would walk to the ceiling (or revert) before the effect shows.
+            return None
         if last_up_bt15 is not None and bt15 < last_up_bt15 + BT15_EFFECT_EPSILON_C:
             if bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C:
                 # The previous step bought nothing: back off to the level
