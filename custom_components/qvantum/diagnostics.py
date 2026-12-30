@@ -9,6 +9,7 @@ before the payload leaves the instance.
 
 from __future__ import annotations
 
+import time
 from collections import deque
 from typing import Any
 
@@ -541,7 +542,37 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "last_written_pct": getattr(
             coordinator, "_fan_adapt_last_written_pct", None
         ),
+        "model": _fan_adapt_model_diagnostics(coordinator),
     }
+
+
+def _fan_adapt_model_diagnostics(coordinator: Any) -> dict[str, Any] | None:
+    """The per-installation BT15 model and the last prediction/action."""
+    from .ventilation import fan_model_valid
+
+    model = getattr(coordinator, "_fan_adapt_model", None)
+    last = getattr(coordinator, "_fan_adapt_model_last", None)
+    if not isinstance(model, dict) and not isinstance(last, dict):
+        return None
+    out: dict[str, Any] = {
+        "valid": fan_model_valid(model, time.time()),
+        "n": model.get("n") if isinstance(model, dict) else None,
+        "days": model.get("days") if isinstance(model, dict) else None,
+        "residual_sd": model.get("residual_sd") if isinstance(model, dict) else None,
+        "r2": model.get("r2") if isinstance(model, dict) else None,
+        "fitted_at": model.get("fitted_at") if isinstance(model, dict) else None,
+        "coef": model.get("coef") if isinstance(model, dict) else None,
+        "span": (
+            {
+                "rpm_min": model.get("rpm_min"),
+                "rpm_max": model.get("rpm_max"),
+            }
+            if isinstance(model, dict)
+            else None
+        ),
+        "last": last if isinstance(last, dict) else None,
+    }
+    return out
 
 
 def _extra_dhw_diagnostics(timer: Any) -> dict[str, Any] | None:

@@ -16,7 +16,7 @@ mode-switched pair.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 #: BT15 dead band: below the low edge the fan steps up, above the high edge
@@ -194,39 +194,302 @@ def fan_step(
         return base_pct
     if seconds_since_write < min_write_seconds:
         return None
+    state: str | None = None
+    if last_up_bt15 is not None:
+        state = step_effect(
+            bt15=bt15,
+            bt14=bt14,
+            flow=current_pct if flow is None else flow,
+            last_up_bt15=last_up_bt15,
+            last_up_q=last_up_q,
+            rpm=rpm,
+            last_up_rpm=last_up_rpm,
+        )
     if bt15 < BT15_LOW_C:
         if bt15_rising:
             # The previous step's effect is still unfolding: wait for BT15
             # to settle before judging it or taking another step — either
             # would walk to the ceiling (or revert) before the effect shows.
             return None
-        if last_up_bt15 is not None:
-            state = step_effect(
-                bt15=bt15,
-                bt14=bt14,
-                flow=current_pct if flow is None else flow,
-                last_up_bt15=last_up_bt15,
-                last_up_q=last_up_q,
-                rpm=rpm,
-                last_up_rpm=last_up_rpm,
-            )
-            if state != "confirmed":
-                if bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C:
-                    if state == "inconclusive":
-                        # The compressor backed off: the BT15 rise may be
-                        # lower load rather than the fan step. Hold the level.
-                        return None
-                    # The previous step bought nothing: back off to the level
-                    # that last helped rather than holding it.
-                    stepped = max(base_pct, current_pct - FAN_STEP_PCT)
-                    return stepped if stepped != current_pct else None
-                # Conditions deepened far enough: a fresh trial is allowed.
+        if state is not None and state != "confirmed" and last_up_bt15 is not None:
+            if bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C:
+                if state == "inconclusive":
+                    # The compressor moved enough to explain the BT15 change:
+                    # hold the level instead of confirming or reverting.
+                    return None
+                # The previous step bought nothing: back off to the level
+                # that last helped rather than holding it.
+                stepped = max(base_pct, current_pct - FAN_STEP_PCT)
+                return stepped if stepped != current_pct else None
+            # Conditions deepened far enough: a fresh trial is allowed.
         stepped = min(ceiling_pct, current_pct + FAN_STEP_PCT)
     elif bt15 > BT15_HIGH_C and current_pct > base_pct:
+        stepped = max(base_pct, current_pct - FAN_STEP_PCT)
+    elif (
+        state == "ineffective"
+        and current_pct > base_pct
+        and last_up_bt15 is not None
+        and last_up_bt15 >= BT15_LOW_C
+        and bt15 >= last_up_bt15 - BT15_EFFECT_RETRY_C
+    ):
+        # A feed-forward step taken while BT15 was still inside the band:
+        # an ineffective trial reverts even though BT15 never left the
+        # deadband. A reactive trial (started below the band) that lifted
+        # BT15 into the band is held instead.
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)
     else:
         return None
     return stepped if stepped != current_pct else None
+
+
+#: Bounded sample store for the per-installation BT15 model: one sample per
+#: ``FAN_MODEL_SAMPLE_SPACING_SECONDS`` of wall time while the fan sits on the
+#: commissioned base in heating (3 000 samples at 120 s ≈ 4.2 days, whatever
+#: the entry's poll interval).
+FAN_MODEL_SAMPLE_SPACING_SECONDS = 120.0
+FAN_MODEL_MAX_SAMPLES = 3000
+FAN_MODEL_MIN_SAMPLES = 240
+FAN_MODEL_MIN_DAYS = 3
+FAN_MODEL_MAX_RESIDUAL_SD_C = 1.5
+FAN_MODEL_MIN_R2 = 0.6
+FAN_MODEL_MAX_AGE_SECONDS = 7 * 86400
+FAN_MODEL_REFIT_SAMPLES = 100
+FAN_MODEL_REFIT_SECONDS = 86400
+
+#: Feed-forward margin: the predicted BT15 at the base fan must sit this far
+#: below the band's low edge before a step is taken ahead of the measurement.
+FAN_FF_MARGIN_C = 0.5
+
+
+def fan_model_append(
+    samples: list[Any], sample: Sequence[float]
+) -> list[Any]:
+    """Append one ``[ts, bt15, rpm, bt14, outdoor]`` sample, keeping the newest."""
+    out = [list(s) for s in samples if isinstance(s, (list, tuple)) and len(s) == 5]
+    out.append(list(sample))
+    if len(out) > FAN_MODEL_MAX_SAMPLES:
+        out = out[-FAN_MODEL_MAX_SAMPLES:]
+    return out
+
+
+def _solve_linear(a: list[list[float]], b: list[float]) -> list[float] | None:
+    """Gaussian elimination for a small dense system; ``None`` when singular."""
+    n = len(b)
+    m = [row[:] + [b[i]] for i, row in enumerate(a)]
+    for i in range(n):
+        pivot = max(range(i, n), key=lambda r: abs(m[r][i]))
+        if abs(m[pivot][i]) < 1e-12:
+            return None
+        m[i], m[pivot] = m[pivot], m[i]
+        for r in range(n):
+            if r == i:
+                continue
+            factor = m[r][i] / m[i][i]
+            for c in range(i, n + 1):
+                m[r][c] -= factor * m[i][c]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def fit_fan_bt15_model(
+    samples: Sequence[Any], *, base_pct: int, now: float
+) -> dict[str, Any] | None:
+    """Fit ``bt15 = intercept + rpm_c·rpm + bt14_c·bt14 + outdoor_c·outdoor``.
+
+    Samples are ``[ts, bt15, rpm, bt14, outdoor]`` rows taken at the base fan
+    in heating. Returns the model dict, or ``None`` when there are too few
+    samples/days or the system is singular (collinear inputs).
+    """
+    rows = []
+    for s in samples:
+        if not isinstance(s, (list, tuple)) or len(s) != 5:
+            continue
+        try:
+            ts, bt15, rpm, bt14, outdoor = (float(v) for v in s)
+        except (TypeError, ValueError):
+            continue
+        rows.append((ts, bt15, rpm, bt14, outdoor))
+    if len(rows) < FAN_MODEL_MIN_SAMPLES:
+        return None
+    days = len({int(ts // 86400) for ts, *_ in rows})
+    if days < FAN_MODEL_MIN_DAYS:
+        return None
+    k = 4
+    xtx = [[0.0] * k for _ in range(k)]
+    xty = [0.0] * k
+    for _ts, y, rpm, bt14, outdoor in rows:
+        x = (1.0, rpm, bt14, outdoor)
+        for i in range(k):
+            xty[i] += x[i] * y
+            for j in range(k):
+                xtx[i][j] += x[i] * x[j]
+    beta = _solve_linear(xtx, xty)
+    if beta is None:
+        return None
+    mean_y = sum(r[1] for r in rows) / len(rows)
+    sse = 0.0
+    sst = 0.0
+    for _ts, y, rpm, bt14, outdoor in rows:
+        pred = beta[0] + beta[1] * rpm + beta[2] * bt14 + beta[3] * outdoor
+        sse += (y - pred) ** 2
+        sst += (y - mean_y) ** 2
+    if sst <= 0.0:
+        return None
+    r2 = 1.0 - sse / sst
+    residual_sd = (sse / max(1, len(rows) - k - 1)) ** 0.5
+    rpms = [r[2] for r in rows]
+    bt14s = [r[3] for r in rows]
+    outdoors = [r[4] for r in rows]
+    return {
+        "base_pct": base_pct,
+        "coef": {
+            "intercept": beta[0],
+            "rpm": beta[1],
+            "bt14": beta[2],
+            "outdoor": beta[3],
+        },
+        "n": len(rows),
+        "days": days,
+        "residual_sd": residual_sd,
+        "r2": r2,
+        "rpm_min": min(rpms),
+        "rpm_max": max(rpms),
+        "bt14_min": min(bt14s),
+        "bt14_max": max(bt14s),
+        "outdoor_min": min(outdoors),
+        "outdoor_max": max(outdoors),
+        "fitted_at": now,
+    }
+
+
+def fan_model_valid(model: Mapping[str, Any] | None, now: float) -> bool:
+    """Whether a fitted model is complete, fresh and inside its gates."""
+    if not isinstance(model, Mapping):
+        return False
+    coef = model.get("coef")
+    if not isinstance(coef, Mapping):
+        return False
+    for key in ("intercept", "rpm", "bt14", "outdoor"):
+        if not isinstance(coef.get(key), (int, float)) or isinstance(
+            coef.get(key), bool
+        ):
+            return False
+    try:
+        n = int(model["n"])
+        days = int(model["days"])
+        sd = float(model["residual_sd"])
+        r2 = float(model["r2"])
+        fitted_at = float(model["fitted_at"])
+        rpm_min = float(model["rpm_min"])
+        rpm_max = float(model["rpm_max"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if n < FAN_MODEL_MIN_SAMPLES or days < FAN_MODEL_MIN_DAYS:
+        return False
+    if sd > FAN_MODEL_MAX_RESIDUAL_SD_C or r2 < FAN_MODEL_MIN_R2:
+        return False
+    if now - fitted_at > FAN_MODEL_MAX_AGE_SECONDS or fitted_at > now + 60:
+        return False
+    return rpm_max > rpm_min
+
+
+def predict_bt15(
+    model: Mapping[str, Any] | None,
+    rpm: float | None,
+    bt14: float | None,
+    outdoor: float | None,
+) -> float | None:
+    """Predicted BT15 at the model's base fan, or ``None`` outside the observed spans."""
+    if not isinstance(model, Mapping):
+        return None
+    if rpm is None or bt14 is None or outdoor is None:
+        return None
+    try:
+        rpm_min = float(model["rpm_min"])
+        rpm_max = float(model["rpm_max"])
+        bt14_min = float(model["bt14_min"])
+        bt14_max = float(model["bt14_max"])
+        outdoor_min = float(model["outdoor_min"])
+        outdoor_max = float(model["outdoor_max"])
+        coef = model["coef"]
+        if rpm < rpm_min or rpm > rpm_max:
+            return None
+        if bt14 < bt14_min or bt14 > bt14_max:
+            return None
+        if outdoor < outdoor_min or outdoor > outdoor_max:
+            return None
+        return (
+            float(coef["intercept"])
+            + float(coef["rpm"]) * rpm
+            + float(coef["bt14"]) * bt14
+            + float(coef["outdoor"]) * outdoor
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def fan_step_effect_c(rpm: float | None) -> float:
+    """Expected BT15 lift of one 5 % step at this compressor speed (prior).
+
+    Measured on a QE-6 (2026-12-29): +0.6–0.9 K at <2500 rpm, ~0 at >3000 rpm;
+    linear in between. A named prior, not a per-installation measurement —
+    the reactive effect gate still judges every step.
+    """
+    if rpm is None:
+        return 0.75
+    if rpm <= 2500.0:
+        return 0.75
+    if rpm >= 3000.0:
+        return 0.0
+    return 0.75 * (3000.0 - rpm) / 500.0
+
+
+def feed_forward_step(
+    *,
+    model: Mapping[str, Any] | None,
+    now: float,
+    rpm: float | None,
+    bt14: float | None,
+    outdoor: float | None,
+    bt15: float | None = None,
+    current_pct: int,
+    base_pct: int,
+    ceiling_pct: int,
+    seconds_since_write: float,
+    min_write_seconds: float,
+    bt15_rising: bool = False,
+) -> int | None:
+    """Anticipated upward step from the base, or ``None``.
+
+    Steps only from the base, inside the throttle, when the model predicts
+    BT15 at the base fan more than ``FAN_FF_MARGIN_C`` plus the model's
+    residual sd below the band's low edge (the prediction clears the fit's
+    own noise) and the expected lift of one step at this rpm reaches the
+    effect epsilon — at high rpm where a 5 % step buys nothing the futile step is
+    skipped instead of walking to the ceiling.
+    """
+    if current_pct != base_pct or ceiling_pct <= base_pct:
+        return None
+    if bt15_rising or seconds_since_write < min_write_seconds:
+        return None
+    if bt15 is not None and bt15 >= BT15_HIGH_C:
+        # The measurement is already at the band's high edge: an optimistic
+        # model must not step up into the down-step that would clear the
+        # tracker and re-arm this step every throttle.
+        return None
+    if not fan_model_valid(model, now):
+        return None
+    predicted = predict_bt15(model, rpm, bt14, outdoor)
+    if predicted is None:
+        return None
+    # The prediction must clear the fit's own noise: an error within
+    # residual_sd must not drive an in-band step into the band down-step
+    # that clears the tracker and re-arms the step (a deferred limit cycle).
+    residual_sd = float(model["residual_sd"]) if isinstance(model, Mapping) else 0.0
+    if predicted >= BT15_LOW_C - FAN_FF_MARGIN_C - residual_sd:
+        return None
+    if fan_step_effect_c(rpm) < BT15_EFFECT_EPSILON_C:
+        return None
+    return min(ceiling_pct, base_pct + FAN_STEP_PCT)
 
 
 def _answered(values: Mapping[str, Any] | None, key: str) -> bool:

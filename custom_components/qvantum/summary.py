@@ -493,12 +493,15 @@ _ENTITY_PREFIXES = (
 #: thrown out of active control. Schema 35 shipped in 2026.12.16 with the old
 #: meaning, so this is a bump, not an edit in place; the total now equals the
 #: sum of `revert_reasons` minus `switched_off`.
-#: v36 also adds `plant.fan_adapt` (`enabled`, `base_pct`, `ceiling_pct`): while
-#: the adaptive fan regulation is active, `plant.fan_speed_2` holds an
-#: integration-stepped value rather than the commissioned one, so a pool row
-#: must say which it is — the same reason the curve's own writes travel in the
-#: `curve` block. `ceiling_pct` is the persisted user ceiling (null when never
-#: set; the effective default is not exported). Additive.
+#: v36 also adds `plant.fan_adapt` (`enabled`, `base_pct`, `ceiling_pct`, and
+#: `model` = `{valid, n, residual_sd, r2}`): while the adaptive fan regulation
+#: is active, `plant.fan_speed_2` holds an integration-stepped value rather
+#: than the commissioned one, so a pool row must say which it is — the same
+#: reason the curve's own writes travel in the `curve` block. `ceiling_pct`
+#: is the persisted user ceiling (null when never set; the effective default
+#: is not exported); `model` reports the per-installation BT15 feed-forward
+#: fit's health (validity gates, sample count, residual spread, R²) without
+#: its coefficients. Additive.
 SUMMARY_SCHEMA_VERSION = 36
 
 #: Plant settings that describe the control loops. Everything else in the
@@ -729,10 +732,18 @@ def _plant_value(key: str, value: Any) -> Any:
 def _fan_adapt_summary(fan_adapt: Mapping[str, Any] | None) -> dict[str, Any]:
     """Adaptive fan state for the plant block, coerced like the other fields."""
     fan_adapt = fan_adapt if isinstance(fan_adapt, Mapping) else {}
+    model = fan_adapt.get("model")
+    model = model if isinstance(model, Mapping) else {}
     return {
         "enabled": fan_adapt.get("enabled") is True,
         "base_pct": _number(fan_adapt.get("base_pct")),
         "ceiling_pct": _number(fan_adapt.get("ceiling_pct")),
+        "model": {
+            "valid": model.get("valid") is True,
+            "n": _number(model.get("n")),
+            "residual_sd": _number(model.get("residual_sd")),
+            "r2": _number(model.get("r2")),
+        },
     }
 
 
@@ -1475,6 +1486,11 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
                 "base_pct": getattr(coordinator, "fan_adapt_base_pct", None),
                 "ceiling_pct": getattr(
                     coordinator, "fan_adapt_ceiling_setting_pct", None
+                ),
+                "model": (
+                    coordinator.fan_adapt_model_summary()
+                    if hasattr(coordinator, "fan_adapt_model_summary")
+                    else None
                 ),
             },
             curve=getattr(runtime, "curve_coordinator", None),

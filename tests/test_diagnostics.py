@@ -585,6 +585,7 @@ async def test_modbus_mode_structure(hass):
         "ceiling_setting_pct": 85,
         "restore_pending": True,
         "last_written_pct": 80,
+        "model": None,
     }
     assert result["modbus_link"] == {
         "host": "Qvantum-HP",
