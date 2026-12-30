@@ -645,6 +645,137 @@ class TestCyclingAndHealth:
         # No defrost series resolved: nothing to subtract, nothing published.
         assert snapshot.defrosts_24h is None
 
+    async def test_two_unit_qg_runtime_is_scaled(self):
+        """Input 88 advances at half rate on two-unit QG (measured #459):
+        duty and run-hours double, the starts rate halves. A QG-14 model
+        string is two-unit evidence even without per-unit series."""
+        coordinator = make_coordinator()
+        coordinator._main._device = {"id": "test_device_123", "model": "QG-14"}
+        now_ts = int(datetime.now(UTC).timestamp())
+        hours = 24
+        rows = {
+            "sensor.starts": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+            "sensor.run": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+        }
+        with (
+            self._patch_resolve(),
+            patch.object(
+                ec, "async_statistics_during_period", AsyncMock(return_value=rows)
+            ),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        # Raw run delta over 24 h is 11.5 (the counter's half rate);
+        # scaled it reads as the full 23 wall-clock running hours.
+        assert snapshot.compressor_run_hours_24h == pytest.approx(23.0)
+        assert snapshot.compressor_duty_cycle == pytest.approx(23.0 / 24.0)
+        assert snapshot.compressor_starts_per_hour == pytest.approx(0.5)
+        assert snapshot.compressor_runtime_scale == 2.0
+        assert snapshot.compressor_runtime_scale_source == "model"
+
+    async def test_ep_series_alone_trigger_the_qg_runtime_scale(self):
+        """Both per-unit speed series answered is two-unit evidence on its
+        own (an unlabelled Modbus QG-14 reports no model string)."""
+        coordinator = make_coordinator()
+        now_ts = int(datetime.now(UTC).timestamp())
+        hours = 24
+        rows = {
+            "sensor.starts": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+            "sensor.run": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+            "sensor.ep10": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "mean": 2200.0}
+                for index in range(hours)
+            ],
+            "sensor.ep11": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "mean": 2100.0}
+                for index in range(hours)
+            ],
+        }
+
+        def fake_resolve(hass, device_id, keys):
+            if tuple(keys) in (ec.COUNTER_KEYS, ec.BUILDING_KEYS):
+                return {}
+            if tuple(keys) == ec.COMPRESSOR_UNIT_RPM_KEYS:
+                return {
+                    "ep10_compressor_rpm": "sensor.ep10",
+                    "ep11_compressor_rpm": "sensor.ep11",
+                }
+            return {
+                "compressor_starts": "sensor.starts",
+                "compressor_run_time": "sensor.run",
+            }
+
+        with (
+            patch.object(ec, "resolve_statistic_entity_ids", fake_resolve),
+            patch.object(ec, "async_statistics_during_period", AsyncMock(return_value=rows)),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.compressor_run_hours_24h == pytest.approx(23.0)
+        assert snapshot.compressor_duty_cycle == pytest.approx(23.0 / 24.0)
+        assert snapshot.compressor_runtime_scale == 2.0
+        assert snapshot.compressor_runtime_scale_source == "series"
+
+    async def test_ep_series_with_ep11_flat_at_zero_do_not_scale(self):
+        """Both per-unit entities resolving is not two-unit evidence when
+        EP11 never ran: a single-unit QG answering the optional block has
+        EP11 flat at zero and must keep scale 1.0."""
+        coordinator = make_coordinator()
+        now_ts = int(datetime.now(UTC).timestamp())
+        hours = 24
+        rows = {
+            "sensor.starts": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+            "sensor.run": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "sum": index * 0.5}
+                for index in range(hours)
+            ],
+            "sensor.ep10": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "mean": 2200.0}
+                for index in range(hours)
+            ],
+            "sensor.ep11": [
+                {"start": now_ts - (hours - 1 - index) * 3600, "mean": 0.0}
+                for index in range(hours)
+            ],
+        }
+
+        def fake_resolve(hass, device_id, keys):
+            if tuple(keys) in (ec.COUNTER_KEYS, ec.BUILDING_KEYS):
+                return {}
+            if tuple(keys) == ec.COMPRESSOR_UNIT_RPM_KEYS:
+                return {
+                    "ep10_compressor_rpm": "sensor.ep10",
+                    "ep11_compressor_rpm": "sensor.ep11",
+                }
+            return {
+                "compressor_starts": "sensor.starts",
+                "compressor_run_time": "sensor.run",
+            }
+
+        with (
+            patch.object(ec, "resolve_statistic_entity_ids", fake_resolve),
+            patch.object(ec, "async_statistics_during_period", AsyncMock(return_value=rows)),
+        ):
+            snapshot = await coordinator._async_compute_snapshot()
+
+        assert snapshot.compressor_run_hours_24h == pytest.approx(11.5)
+        assert snapshot.compressor_duty_cycle == pytest.approx(11.5 / 24.0)
+
     async def test_defrost_restarts_do_not_read_as_cycling(self):
         """Post-defrost restarts are the pump's frost protection, not cycling.
 

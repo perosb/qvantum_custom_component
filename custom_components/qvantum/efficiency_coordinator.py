@@ -70,6 +70,7 @@ from .plant_analytics import (
     health_grade,
     mean_while_running,
     starts_per_hour,
+    two_unit_runtime_scale,
 )
 from .solar_gain import (
     SolarDailyModel,
@@ -236,6 +237,12 @@ class EfficiencySnapshot:
     #: series is unusable or stalled; a flat 0.0 is a measured zero defrosts.
     defrosts_24h: float | None = None
     compressor_run_hours_24h: float | None = None
+    #: Multiplier applied to the raw run-time delta before ``run_hours``,
+    #: ``duty`` and ``starts_per_hour`` (2.0 on two-unit QG, else 1.0), and
+    #: which evidence chose it ("model" | "series" | None) — the figures are
+    #: not auditable without the factor that produced them.
+    compressor_runtime_scale: float | None = None
+    compressor_runtime_scale_source: str | None = None
     #: ``True`` when the run-time counter is flat while the compressor's energy
     #: counter moved. ``False`` when the cycling series is usable (including a
     #: genuine idle day). ``None`` when no usable series exists; the cycling
@@ -803,6 +810,38 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             run_hours_delta = None
             defrost_delta = None
             run_coverage_days = 0.0
+        runtime_scale: float | None = None
+        runtime_scale_source: str | None = None
+        if run_hours_delta is not None:
+            # Two-unit QG: input 88 advances at half rate (measured issue
+            # #459), so duty and starts-per-running-hour would read ~half
+            # and ~double without the scale. Stall detection above reads
+            # the raw delta and is unaffected.
+            _main_device = getattr(self._main, "_device", None)
+            # Both per-unit entities resolving only proves the optional
+            # block answered; require the second unit to have actually
+            # run (a known single-unit/non-QG model vetoes this path in
+            # two_unit_runtime_scale itself).
+            _ep11_ran = any(
+                value > 0.0
+                for _, value in unit_series.get("ep11_compressor_rpm", [])
+            )
+            _series_two_unit = (
+                "ep10_compressor_rpm" in unit_series
+                and "ep11_compressor_rpm" in unit_series
+                and _ep11_ran
+            )
+            _model = _main_device.get("model") if isinstance(_main_device, dict) else None
+            runtime_scale = two_unit_runtime_scale(
+                has_ep10="ep10_compressor_rpm" in unit_series,
+                has_ep11="ep11_compressor_rpm" in unit_series and _ep11_ran,
+                model=_model,
+            )
+            if runtime_scale != 1.0:
+                runtime_scale_source = (
+                    "series" if _series_two_unit else "model"
+                )
+            run_hours_delta *= runtime_scale
         cycling_rate = starts_per_hour(
             starts_delta, run_hours_delta, defrost_delta=defrost_delta
         )
@@ -875,6 +914,8 @@ class QvantumEfficiencyCoordinator(DataUpdateCoordinator[EfficiencySnapshot]):
             compressor_starts_per_hour=cycling_rate,
             defrosts_24h=defrost_delta,
             compressor_run_hours_24h=run_hours_delta,
+            compressor_runtime_scale=runtime_scale,
+            compressor_runtime_scale_source=runtime_scale_source,
             cycling_counter_stalled=cycling_stalled,
             compressor_speed_avg=speed_avg,
             compressor_power_avg=power_avg,

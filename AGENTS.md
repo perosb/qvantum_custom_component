@@ -829,7 +829,10 @@ review has to catch:
   the health grade's `cycling` component the raw starts rate: in frosty
   weather it measures the pump's frost-protection cadence (~every 50 min),
   not short-cycling. `defrosts_24h` is the subtrahend and travels beside the
-  rate in the summary and the diagnostics `efficiency` block.
+  rate in the summary and the diagnostics `efficiency` block. On two-unit
+  QGs the run-time delta behind the rate and the duty cycle is scaled ×2
+  from schema 36 (input 88 advances at half rate there, measured #459);
+  pre-36 QG duty/starts rows would not be comparable across the bump.
 - A new COP-store field belongs in the diagnostics `cop` block in the same PR.
 - The two tap-water comfort sensors are **estimates** from a tank model
   (`tap_water_minutes`, `tap_water_cap`), never a volume, an energy or the
