@@ -1404,6 +1404,55 @@ class TestQvantumCurveSensors:
         assert attributes["indoor_margin_c"] == 0.4
         assert attributes["extrapolated_points"] == ["curve_30", "curve_minus_30"]
 
+    def test_deviation_sensor_exposes_away_hold_state(self, mock_device):
+        coordinator = _curve_coordinator(_curve_snapshot())
+        coordinator._away = {
+            "enabled": True,
+            "lowering_c": 4.0,
+            "dhw_lowering_c": 5.0,
+            "dhw_original_pair": (42, 55),
+            "dhw_applied_pair": (37, 50),
+            "offset_original_c": 0,
+            "offset_applied_c": -3,
+            "offset_delta_c": -3.0,
+        }
+        coordinator._away_effective_target_c = 17.0
+        coordinator._away_suspended_by = "return_warmup"
+        coordinator._away_offset_actual_lowering_c = 3.9
+        coordinator._away_offset_limited_by = "range"
+        coordinator._away_offset_suspended_by = None
+        coordinator._away_dhw_suspended_by = "holiday"
+        entity = QvantumCurveDeviationSensor(
+            coordinator, "adaptive_curve_deviation", mock_device
+        )
+
+        attributes = entity.extra_state_attributes
+        assert attributes["away_enabled"] is True
+        assert attributes["away_lowering_c"] == 4.0
+        assert attributes["away_effective_target_c"] == 17.0
+        assert attributes["away_suspended_by"] == "return_warmup"
+        assert attributes["away_offset_original_c"] == 0
+        assert attributes["away_offset_applied_c"] == -3
+        assert attributes["away_offset_delta_c"] == -3.0
+        assert attributes["away_offset_actual_room_lowering_c"] == 3.9
+        assert attributes["away_offset_limited_by"] == "range"
+        assert attributes["away_offset_suspended_by"] is None
+        assert attributes["away_dhw_lowering_c"] == 5.0
+        assert attributes["away_dhw_original_pair"] == [42, 55]
+        assert attributes["away_dhw_applied_pair"] == [37, 50]
+        assert attributes["away_dhw_suspended_by"] == "holiday"
+
+    def test_deviation_sensor_away_defaults_when_inactive(self, mock_device):
+        coordinator = _curve_coordinator(_curve_snapshot())
+        entity = QvantumCurveDeviationSensor(
+            coordinator, "adaptive_curve_deviation", mock_device
+        )
+        attributes = entity.extra_state_attributes
+        assert attributes["away_enabled"] is False
+        assert attributes["away_effective_target_c"] is None
+        assert attributes["away_offset_applied_c"] is None
+        assert attributes["away_dhw_original_pair"] is None
+
     def test_deviation_sensor_unavailable_without_value(self, mock_device):
         coordinator = _curve_coordinator(_curve_snapshot(deviation_c=None))
         entity = QvantumCurveDeviationSensor(

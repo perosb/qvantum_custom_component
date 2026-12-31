@@ -1392,8 +1392,13 @@ fields `dhw_lowering_c`, `dhw_original_pair`, `dhw_applied_pair`,
 and `dhw_released_by`; offset fields `offset_original_c`, `offset_applied_c`,
 `offset_delta_c`, `offset_actual_room_lowering_c`, `offset_limited_by`,
 `offset_since_ts`, `offset_suspended_by`, `offset_restore_pending`,
-`offset_seen_applied`, `offset_released_by`). No summary field and no schema
-change: this is local regulation state.
+`offset_seen_applied`, `offset_released_by`). The deviation sensor exposes the
+panel-facing subset as flat `away_*` attributes (`away_enabled`,
+`away_lowering_c`, `away_effective_target_c`, `away_suspended_by`, the offset
+original/applied/delta/actual-room-lowering/limited-by/suspended-by fields and
+the DHW lowering/original-pair/applied-pair/suspended-by fields); the full
+state history stays in diagnostics. No summary field and no schema change: this
+is local regulation state.
 
 ### Internal gains (opt-in)
 
