@@ -61,12 +61,19 @@ Q_EFFECT_MIN_RATIO = 0.03
 #: moves BT15 ~0.3 K — the size of ``BT15_EFFECT_EPSILON_C``.
 RPM_EFFECT_MAX_FALL = 50.0
 
-#: After a defrost ends (the flag falls), BT15 drops deep negative for a few
-#: minutes while the evaporator warms up again — a transient, not steady
-#: starvation. The regulation pauses this long after the flag falls instead
-#: of stepping the fan up into the transient (measured: −6…−8 °C for ~5 min
-#: after each of the night's six defrosts).
+#: After a defrost ends (the flag falls), BT15 drops deep negative for about
+#: ten minutes while the evaporator warms up again — a transient, not steady
+#: starvation (numbers in docs/qe-architecture.md §3.2). The regulation pauses
+#: this long after the flag falls instead of stepping the fan up into the
+#: transient.
 DEFROST_SETTLE_SECONDS = 600.0
+
+#: A compressor stop shorter than this (a defrost, or the restart gap after
+#: one) keeps the last written fan level instead of rewriting the base: the
+#: holding-69 level has no effect while the compressor stands, and restoring
+#: the base made the fan climb 65→70→75 again after every hourly defrost.
+#: A genuinely long stop (or disable/unload/removal) still restores the base.
+FAN_STOP_RESTORE_SECONDS = 900.0
 
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.

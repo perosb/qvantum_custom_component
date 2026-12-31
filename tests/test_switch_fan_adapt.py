@@ -330,12 +330,30 @@ class TestStep:
         coordinator.client.update_setting.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_restores_base_once_when_compressor_stops(self, coordinator):
+    async def test_short_compressor_stop_keeps_adapted_level_then_long_stop_restores(
+        self, coordinator, monkeypatch
+    ):
+        # A defrost/restart stop shorter than FAN_STOP_RESTORE_SECONDS keeps
+        # the adapted level (holding 69 has no effect while the compressor
+        # stands); only a genuinely long stop rewrites the base once.
         await coordinator.async_set_fan_adapt_enabled(True)
+        now = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: now[0],
+        )
         coordinator.data["values"].update(
             compressormeasuredspeed=0, fan_speed_2=80
         )
 
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 600.0
+        await coordinator._async_fan_adapt_step(coordinator.data["values"])
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 400.0
         await coordinator._async_fan_adapt_step(coordinator.data["values"])
         coordinator.client.update_setting.assert_awaited_once_with(
             "dev1", "fan_speed_2", 65
@@ -346,6 +364,46 @@ class TestStep:
         coordinator.client.update_setting.reset_mock()
         await coordinator._async_fan_adapt_step(coordinator.data["values"])
         coordinator.client.update_setting.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_keeps_adapted_level_across_defrost_stop(
+        self, coordinator, monkeypatch
+    ):
+        # Defrost flag on -> falls with the compressor still stopped ->
+        # restart inside the settle window: the adapted level 80 is kept
+        # throughout, no base restore and no regulation write.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        now = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: now[0],
+        )
+        values = coordinator.data["values"]
+        values.update(fan_speed_2=80, bt15=-2.0, time_to_defrost=1)
+
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 60.0
+        values.update(time_to_defrost=0, compressormeasuredspeed=0, bt15=0.1)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 300.0
+        values.update(compressormeasuredspeed=1500)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        # After the settle window the kept level is still 80: the next
+        # regulated tick steps from it (65→70→75 climb is gone).
+        now[0] += 400.0
+        values.update(bt15=-2.0)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 85
+        )
+
+
 
     @pytest.mark.asyncio
     async def test_ceiling_lowered_below_current_writes_down_next_poll(

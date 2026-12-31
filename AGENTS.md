@@ -158,8 +158,10 @@ valid. Mechanics: `docs/client-library.md`.
   flag is not answered (cloud). A per-installation BT15 model (samples at the
   base in heating only, fan_adapt store v2 with a no-op v1 migration — additive model/samples keys) drives feed-forward steps and skips
   futile steps at high rpm; the reactive effect gate stays the judge and an
-  invalid/stale model falls back to it. BT15 is the only regulation signal;
-  BT22's DHW full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
+  invalid/stale model falls back to it. A defrost or compressor stop shorter
+  than 15 min keeps the adapted level (no base rewrite mid-defrost); disable,
+  unload, removal and longer stops still restore the base. BT15 is the only regulation
+  signal; BT22's DHW full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
 - Sessions: cloud uses `async_get_clientsession(hass)` (never own one); Modbus
   uses HA 2026.9 `async_get_unit` and the client never opens/closes TCP. Poll
   `latency` is coordinator telemetry, not a register. Prefer named setters:
