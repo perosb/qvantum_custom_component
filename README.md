@@ -43,7 +43,7 @@ Sign in with your Qvantum account email and password.
 - **Efficiency analytics:** COP and rolling SCOP, auxiliary-heat share, heat-loss coefficient, degree hours, weather-normalized consumption, DHW standing loss, DHW heat-meter check, compressor cycling/speed/power and an A–F health grade — no extra hardware. [Details →](docs/derived-metrics.md)
 - **Thermal mass:** Envelope time constant and heat capacity identified from cool-downs.
 - **Solar:** Current irradiance and a self-calibrated solar-gain estimate from Open-Meteo; no PV system required.
-- **Control and hot water:** Operation modes, targets, vacation mode, ventilation (incl. adaptive fan regulation on QE), settings, and a `water_heater` entity with Eco/Normal/Extra/Smart/Off modes.
+- **Control and hot water:** Operation modes, targets, vacation mode, ventilation (incl. adaptive fan regulation on QE that holds BT15 around its working point with a self-calibrating feed-forward model), settings, and a `water_heater` entity with Eco/Normal/Extra/Smart/Off modes.
 - **Energy Dashboard:** Compressor, heating, DHW, additional and total energy sensors are ready for one-click setup.
 - **Device automations:** Triggers and conditions for defrost, compressor blocking, freeze protection, connectivity and ventilation filter.
 - **External room temperature feed:** Sends one or more Home Assistant room sensors (with per-sensor offsets) to the pump as its external room temperature.
@@ -67,6 +67,15 @@ type: custom:qvantum-curve-card
 
 Optional curve terms are configured in the integration settings or via `qvantum.set_curve_terms`: solar, room-error integral and load are on by default; wind, COP feedback, cold-snap pre-charge and the learned internal-gain pattern are off by default. When the house has wind evidence — a usable coefficient of its own, or a season of cold, windy hours past the fits' gates — a repair issue offers to enable wind; it is never enabled automatically. `qvantum.recalibrate` re-runs the day-block calibration and internal-gain profile without writing to the pump.
 
+### Adaptive fan regulation (QE)
+
+On QE exhaust-air pumps the integration can regulate the extract-air fan around the commissioned speed to keep BT15 (air leaving the evaporator) inside −1…+1 °C. Enable `switch.qvantum_adaptive_fan_control` (entity IDs may carry the device prefix); it captures the current `fan_speed_2` as the base and steps it in 5 % increments up to `number.qvantum_adaptive_fan_ceiling` (default `min(100, max(90, base+5))`). Base and ceiling are attributes on the switch, and switching off or removing the integration restores the base. Keep the ceiling within the pump model's documented ventilation range.
+
+- Runs while the compressor runs in heating or DHW charging, pauses under defrost and for 10 minutes after it, keeps its level across compressor stops shorter than 15 minutes, returns one step toward the base after BT15 stays above +0.3 °C for 15 minutes, and restores the base on disable, unload, removal or a longer stop.
+- A step is kept only when BT15 rises at least 0.3 °C **and** the air-side extraction index (flow × (BT14 − BT15)) rises at least 3 % without a confounding compressor-rpm move; an ineffective step is reverted and not retried until BT15 falls 1 °C below the trial level. No step is taken while BT15 is still rising.
+- Learns the installation's own BT15 model while the fan sits on the base in heating and uses it to anticipate steps before BT15 falls (feed-forward); the reactive effect gate remains the judge. The step-effect prior and rpm guard are self-calibrated from the installation's own trials and model slope, falling back to the QE-6 figures until local evidence exists.
+- Switch attributes `model`, `step_effect` and `rpm_guard` show model health and self-calibration state; the summary exports `plant.fan_adapt` (schema 36+, with `step_effect` and `rpm_guard` from schema 37). Behaviour, measurements and limits: [docs/qe-architecture.md](docs/qe-architecture.md).
+
 ### External room temperature feed
 
 The Qvantum app's sensor setting can use an external room temperature supplied by Home Assistant. In Modbus mode with writing enabled, open **Configure**, pick one or more room sensors under **External room temperature source**, and select **External** as the pump's indoor temperature source. With several sensors, each gets an offset entity and the coldest plausible adjusted reading is fed.
@@ -84,7 +93,7 @@ The integration refreshes the value at least every 4 minutes so the pump's watch
 
 ### Summary export and anonymous sharing (opt-in)
 
-`qvantum.export_summary` produces a compact, whitelist-built summary: pump model and firmware, settings (incl. adaptive fan state), identified envelope/curve figures and counters. It contains no entity ids, names, coordinates, energy totals, schedules or series, and sends nothing by itself. Download it from `/api/qvantum/summary` or find `config/qvantum_summary.json`.
+`qvantum.export_summary` produces a compact, whitelist-built summary: pump model and firmware, settings (incl. adaptive fan state, model health and self-calibration source), identified envelope/curve figures and counters. It contains no entity ids, names, coordinates, energy totals, schedules or series, and sends nothing by itself. Download it from `/api/qvantum/summary` or find `config/qvantum_summary.json`.
 
 Sharing is **opt-in and never implied**: after a week a repair issue asks once, and accepting uploads the same summary every five days. Declining changes nothing else, including the adaptive curve. Details, field list and erasure: [docs/telemetry.md](docs/telemetry.md).
 
