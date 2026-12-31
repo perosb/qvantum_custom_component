@@ -899,6 +899,69 @@ def _ff_model(pred_intercept=-14.5, base_pct=65):
     }
 
 
+    @pytest.mark.asyncio
+    async def test_dwell_returns_one_step_after_continuous_warm_band(
+        self, coordinator, monkeypatch
+    ):
+        # BT15 sits above +0.5 °C continuously: after 15 min the elevated
+        # level returns one step toward the base; before that it is held.
+        await coordinator.async_set_fan_adapt_enabled(True)
+        now = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: now[0],
+        )
+        values = coordinator.data["values"]
+        values.update(bt15=0.4, fan_speed_2=70, compressormeasuredspeed=1500)
+
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 899.0
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 2.0
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+    @pytest.mark.asyncio
+    async def test_dwell_resets_on_edge(self, coordinator, monkeypatch):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        now = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: now[0],
+        )
+        values = coordinator.data["values"]
+        values.update(bt15=0.4, fan_speed_2=70, compressormeasuredspeed=1500)
+        await coordinator._async_fan_adapt_step(values)
+
+        # Exactly at the edge resets the dwell; a new 900 s run is needed.
+        now[0] += 500.0
+        values["bt15"] = 0.3
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 500.0
+        values["bt15"] = 0.4
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 500.0
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+
+        now[0] += 401.0
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+
+
+
 class TestFeedForward:
     @pytest.mark.asyncio
     async def test_feed_forward_steps_before_bt15_falls(self, coordinator):

@@ -531,6 +531,7 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
     """
     if coordinator is None:
         return None
+    return_since = getattr(coordinator, "_fan_adapt_return_since", None)
     return {
         "enabled": bool(getattr(coordinator, "fan_adapt_enabled", False)),
         "base_pct": getattr(coordinator, "fan_adapt_base_pct", None),
@@ -543,6 +544,11 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         ),
         "last_written_pct": getattr(
             coordinator, "_fan_adapt_last_written_pct", None
+        ),
+        "return_dwell_seconds": (
+            round(time.monotonic() - return_since, 1)
+            if isinstance(return_since, (int, float))
+            else None
         ),
         "model": _fan_adapt_model_diagnostics(coordinator),
     }

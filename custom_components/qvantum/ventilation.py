@@ -75,6 +75,17 @@ DEFROST_SETTLE_SECONDS = 600.0
 #: A genuinely long stop (or disable/unload/removal) still restores the base.
 FAN_STOP_RESTORE_SECONDS = 900.0
 
+#: Slow return to base: while BT15 sits above this edge continuously for
+#: ``FAN_RETURN_DWELL_SECONDS`` the regulation steps down one level instead of
+#: holding an elevated level indefinitely (measured incident: BT15 parked at
+#: +0.4 °C left the fan at 70 % until someone lowered it manually). One step
+#: moves BT15 at most ~0.75 K (low rpm, the step-effect prior), while the
+#: return edge sits 1.3 K above the −1.0 up edge: a single down-step from
+#: +0.3 lands inside the band and cannot reach the up edge, and the dwell
+#: restarts on every write — no new hunting.
+FAN_RETURN_BT15_C = 0.3
+FAN_RETURN_DWELL_SECONDS = 900.0
+
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.
 FAN_CEILING_DEFAULT_PCT = 90
@@ -172,6 +183,7 @@ def fan_step(
     rpm: float | None = None,
     last_up_rpm: float | None = None,
     flow: float | None = None,
+    return_ready: bool = False,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
 
@@ -191,7 +203,9 @@ def fan_step(
     window. When the compressor speed fell enough to confound the BT15 rise
     (``step_effect`` says ``inconclusive``) the level is held until the
     comparison is clean again. A normal downward step (BT15 above the band)
-    is unchanged.
+    is unchanged; ``return_ready`` (the coordinator's dwell timer) additionally
+    allows one step down when BT15 has sat above ``FAN_RETURN_BT15_C`` long
+    enough with no pending trial.
     """
     if defrost_active or not compressor_running or bt15 is None:
         return None
@@ -243,6 +257,17 @@ def fan_step(
         # an ineffective trial reverts even though BT15 never left the
         # deadband. A reactive trial (started below the band) that lifted
         # BT15 into the band is held instead.
+        stepped = max(base_pct, current_pct - FAN_STEP_PCT)
+    elif (
+        return_ready
+        and current_pct > base_pct
+        and bt15 > FAN_RETURN_BT15_C
+        and state != "inconclusive"
+    ):
+        # Dwell-based slow return: BT15 has stayed above the return edge
+        # continuously for FAN_RETURN_DWELL_SECONDS. A pending inconclusive
+        # trial holds the level; an ineffective trial started inside the band
+        # already reverted above, any other one is free to return.
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)
     else:
         return None
