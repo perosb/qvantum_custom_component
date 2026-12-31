@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -1353,6 +1354,45 @@ class QvantumCurveAdjustmentSensor(QvantumCurveSensorEntity):
         }
 
 
+def _away_attributes(coordinator: Any) -> dict[str, Any]:
+    """Away-hold state for the deviation sensor's attributes."""
+    away = getattr(coordinator, "_away", None)
+    away = away if isinstance(away, dict) else {}
+
+    def pair(key: str) -> list[int] | None:
+        value = away.get(key)
+        if isinstance(value, (list, tuple)) and len(value) == 2:
+            return list(value)
+        return None
+
+    return {
+        "away_enabled": bool(getattr(coordinator, "away_enabled", False)),
+        "away_lowering_c": getattr(coordinator, "away_lowering_c", None),
+        "away_effective_target_c": getattr(
+            coordinator, "_away_effective_target_c", None
+        ),
+        "away_suspended_by": getattr(coordinator, "_away_suspended_by", None),
+        "away_offset_original_c": away.get("offset_original_c"),
+        "away_offset_applied_c": away.get("offset_applied_c"),
+        "away_offset_delta_c": away.get("offset_delta_c"),
+        "away_offset_actual_room_lowering_c": getattr(
+            coordinator, "_away_offset_actual_lowering_c", None
+        ),
+        "away_offset_limited_by": getattr(
+            coordinator, "_away_offset_limited_by", None
+        ),
+        "away_offset_suspended_by": getattr(
+            coordinator, "_away_offset_suspended_by", None
+        ),
+        "away_dhw_lowering_c": getattr(coordinator, "away_dhw_lowering_c", None),
+        "away_dhw_original_pair": pair("dhw_original_pair"),
+        "away_dhw_applied_pair": pair("dhw_applied_pair"),
+        "away_dhw_suspended_by": getattr(
+            coordinator, "_away_dhw_suspended_by", None
+        ),
+    }
+
+
 class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
     """Computed supply minus the pump's ``cal_heat_temp`` (shadow comparison)."""
 
@@ -1441,6 +1481,11 @@ class QvantumCurveDeviationSensor(QvantumCurveSensorEntity):
             # supply rests on the frozen table, so readiness says nothing about
             # them yet.
             "extrapolated_points": list(snapshot.extrapolated_points),
+            # Away hold: the effective target, parallel-offset application and
+            # borrowed DHW pair are coordinator state, not snapshot fields.
+            # Exposed here so the curve panel can show what the hold actually
+            # did instead of only its controls.
+            **_away_attributes(self.coordinator),
         }
 
 

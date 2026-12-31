@@ -343,9 +343,16 @@ class QvantumFanAdaptSwitch(QvantumEntity, SwitchEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        self_calibration = self.coordinator.fan_adapt_self_calibration_summary()
         return {
             "base_pct": self.coordinator.fan_adapt_base_pct,
             "ceiling_pct": self.coordinator.fan_adapt_ceiling_pct,
+            # Model health and self-calibration state travel with the switch
+            # so a dashboard can show what the feed-forward is acting on
+            # without the config-entry diagnostics download.
+            "model": self.coordinator.fan_adapt_model_summary(),
+            "step_effect": self_calibration["step_effect"],
+            "rpm_guard": self_calibration["rpm_guard"],
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:

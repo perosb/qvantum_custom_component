@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
 
 from custom_components.qvantum.const import (
     DOMAIN,
@@ -14,6 +15,7 @@ from custom_components.qvantum.const import (
     HP_STATUS_HOT_WATER,
 )
 from custom_components.qvantum.coordinator import QvantumDataUpdateCoordinator
+from custom_components.qvantum.switch import QvantumFanAdaptSwitch
 from tests.conftest import make_client_mock
 
 
@@ -1337,3 +1339,42 @@ async def test_fan_adapt_store_migrates_v1_without_losing_state(coordinator):
         "restore_pending": False,
     }
     assert await store._async_migrate_func(1, 1, data) == data
+
+
+class TestFanAdaptSwitchAttributes:
+    @pytest.mark.asyncio
+    async def test_switch_exposes_model_and_self_calibration_state(
+        self, coordinator
+    ):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_model = _ff_model()
+        coordinator._fan_adapt_step_trials = [[1500.0, 0.5], [1520.0, 0.6]]
+        coordinator._fan_adapt_step_effect_info = {
+            "source": "learned",
+            "estimate_c": 0.55,
+            "rpm": 1510.0,
+        }
+        entity = QvantumFanAdaptSwitch(
+            coordinator,
+            DeviceInfo(
+                identifiers={("qvantum", "qvantum-test")},
+                manufacturer="Qvantum",
+                model="QE-6",
+            ),
+        )
+        attrs = entity.extra_state_attributes
+        assert attrs["base_pct"] == 65
+        assert attrs["ceiling_pct"] == 90
+        assert attrs["model"] == {
+            "valid": True,
+            "n": 300,
+            "residual_sd": 1.0,
+            "r2": 0.9,
+        }
+        assert attrs["step_effect"] == {
+            "source": "learned",
+            "trials_n": 2,
+            "estimate_c": 0.55,
+        }
+        assert attrs["rpm_guard"]["from_model"] is True
+        assert attrs["rpm_guard"]["max_rpm_delta"] == pytest.approx(50.0)
