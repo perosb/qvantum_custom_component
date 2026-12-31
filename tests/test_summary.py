@@ -29,6 +29,7 @@ from custom_components.qvantum.summary import (
     SUMMARY_URL,
     QvantumSummaryView,
     SensorMode,
+    async_build_summary,
     build_summary,
     counters_summary as summary_counters_summary,
     curve_summary,
@@ -552,13 +553,36 @@ def test_a_cloud_sensor_mode_name_is_exported_as_the_register_value() -> None:
             "base_pct": 65,
             "ceiling_pct": 80,
             "model": {"valid": True, "n": 300, "residual_sd": 1.2, "r2": 0.88},
+            "step_effect": {
+                "source": "learned",
+                "trials_n": 5,
+                "estimate_c": 0.6,
+            },
+            "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
         },
     )["fan_adapt"] == {
         "enabled": True,
         "base_pct": 65,
         "ceiling_pct": 80,
         "model": {"valid": True, "n": 300, "residual_sd": 1.2, "r2": 0.88},
+        "step_effect": {"source": "learned", "trials_n": 5, "estimate_c": 0.6},
+        "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
     }
+    # Unknown source strings stay unset rather than travelling as free text.
+    assert plant_summary(
+        {},
+        {
+            "step_effect": {"source": "sensor.x", "trials_n": 2, "estimate_c": 0.4},
+            "rpm_guard": {"from_model": "yes", "max_rpm_delta": 80},
+        },
+    )["fan_adapt"]["step_effect"] == {
+        "source": None,
+        "trials_n": 2,
+        "estimate_c": 0.4,
+    }
+    assert plant_summary(
+        {}, {"rpm_guard": {"from_model": "yes", "max_rpm_delta": 80}}
+    )["fan_adapt"]["rpm_guard"] == {"from_model": False, "max_rpm_delta": 80}
     # An unknown name stays unknown rather than becoming a number.
     assert plant_summary({"sensor_mode": "bt3_pending"})["sensor_mode"] is None
 
@@ -567,12 +591,15 @@ def test_plant_carries_only_the_whitelisted_settings() -> None:
     plant = plant_summary(VALUES)
 
     assert set(plant) == set(PLANT_KEYS) | {"fan_adapt"}
-    # The fan_adapt sub-block (schema 36) defaults to disabled/unset.
+    # The fan_adapt sub-block (schema 36, extended in 37) defaults to
+    # disabled/unset.
     assert plant["fan_adapt"] == {
         "enabled": False,
         "base_pct": None,
         "ceiling_pct": None,
         "model": {"valid": False, "n": None, "residual_sd": None, "r2": None},
+        "step_effect": {"source": None, "trials_n": 0, "estimate_c": None},
+        "rpm_guard": {"from_model": False, "max_rpm_delta": 50.0},
     }
     assert plant["room_comp_factor"] == 5.0
     assert plant["sensor_mode"] == 4
@@ -1053,6 +1080,58 @@ async def test_the_summary_view_serves_a_download() -> None:
     assert payload["climate"]["heating_hours"] == 148
     for identifier in IDENTIFIER_STRINGS:
         assert identifier not in response.text
+
+
+async def test_build_summary_exports_the_fan_self_calibration_fields():
+    """The coordinator's step-effect and rpm-guard state reach plant.fan_adapt."""
+    coordinator = SimpleNamespace(
+        data={"values": VALUES},
+        device_id="3010100111111111",
+        modbus_enabled=True,
+        fan_adapt_enabled=True,
+        fan_adapt_base_pct=65,
+        fan_adapt_ceiling_setting_pct=80,
+        fan_adapt_model_summary=lambda: {
+            "valid": True,
+            "n": 300,
+            "residual_sd": 1.2,
+            "r2": 0.88,
+        },
+        fan_adapt_self_calibration_summary=lambda: {
+            "step_effect": {
+                "source": "learned",
+                "trials_n": 5,
+                "estimate_c": 0.6,
+            },
+            "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
+        },
+    )
+    runtime = SimpleNamespace(
+        coordinator=coordinator,
+        efficiency_coordinator=None,
+        curve_coordinator=None,
+    )
+    hass = MagicMock()
+    hass.config_entries.async_entries.return_value = [
+        SimpleNamespace(runtime_data=runtime, entry_id=ENTRY_ID)
+    ]
+    with (
+        patch("custom_components.qvantum.summary.dr") as patched_registry,
+        patch(
+            "custom_components.qvantum.summary.observed_outdoor_span",
+            AsyncMock(return_value=(None, None)),
+        ),
+    ):
+        patched_registry.async_get.side_effect = KeyError
+        payload = await async_build_summary(hass)
+    assert payload["plant"]["fan_adapt"] == {
+        "enabled": True,
+        "base_pct": 65,
+        "ceiling_pct": 80,
+        "model": {"valid": True, "n": 300, "residual_sd": 1.2, "r2": 0.88},
+        "step_effect": {"source": "learned", "trials_n": 5, "estimate_c": 0.6},
+        "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
+    }
 
 
 async def test_the_summary_view_reports_a_missing_entry() -> None:

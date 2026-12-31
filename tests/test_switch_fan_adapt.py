@@ -1192,6 +1192,35 @@ class TestFeedForward:
         assert coordinator._fan_adapt_step_effect_info["estimate_c"] == 0.05
 
     @pytest.mark.asyncio
+    async def test_self_calibration_summary_for_export(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        summary = coordinator.fan_adapt_self_calibration_summary()
+        assert summary == {
+            "step_effect": {"source": None, "trials_n": 0, "estimate_c": None},
+            "rpm_guard": {"from_model": False, "max_rpm_delta": 50.0},
+        }
+        coordinator._fan_adapt_step_trials = [[1500.0, 0.5], [1520.0, 0.6]]
+        coordinator._fan_adapt_step_effect_info = {
+            "source": "learned",
+            "estimate_c": 0.55,
+            "rpm": 1510.0,
+        }
+        summary = coordinator.fan_adapt_self_calibration_summary()
+        assert summary["step_effect"] == {
+            "source": "learned",
+            "trials_n": 2,
+            "estimate_c": 0.55,
+        }
+        assert summary["rpm_guard"] == {
+            "from_model": False,
+            "max_rpm_delta": 50.0,
+        }
+        coordinator._fan_adapt_model = _ff_model()
+        summary = coordinator.fan_adapt_self_calibration_summary()
+        assert summary["rpm_guard"]["from_model"] is True
+        assert summary["rpm_guard"]["max_rpm_delta"] == pytest.approx(50.0)
+
+    @pytest.mark.asyncio
     async def test_model_samples_collected_only_at_base_in_heating(
         self, coordinator
     ):
