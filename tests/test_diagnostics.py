@@ -586,6 +586,13 @@ async def test_modbus_mode_structure(hass):
         "restore_pending": True,
         "last_written_pct": 80,
         "return_dwell_seconds": None,
+        "step_effect": {
+            "trials_n": 0,
+            "estimate_c": None,
+            "rpm": None,
+            "source": None,
+        },
+        "rpm_guard": {"from_model": False, "max_rpm_delta": 50.0},
         "model": None,
     }
     assert result["modbus_link"] == {

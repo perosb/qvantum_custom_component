@@ -16,7 +16,8 @@ mode-switched pair.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import math
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 #: BT15 dead band: below the low edge the fan steps up, above the high edge
@@ -60,6 +61,14 @@ Q_EFFECT_MIN_RATIO = 0.03
 #: (measured over a fixed-fan week on a QE-6), so a 50 rpm backoff alone
 #: moves BT15 ~0.3 K — the size of ``BT15_EFFECT_EPSILON_C``.
 RPM_EFFECT_MAX_FALL = 50.0
+
+#: Bounded per-installation step-trial history for the feed-forward prior: a
+#: proven upward trial's (rpm, lift_c) pair is kept, and the median lift in a
+#: ±``FAN_STEP_TRIAL_RPM_BAND`` window around the current rpm replaces the
+#: fixed QE-6 prior once at least ``FAN_STEP_TRIAL_MIN_EVIDENCE`` trials exist.
+FAN_STEP_TRIAL_MAX = 40
+FAN_STEP_TRIAL_MIN_EVIDENCE = 3
+FAN_STEP_TRIAL_RPM_BAND = 400.0
 
 #: After a defrost ends (the flag falls), BT15 drops deep negative for about
 #: ten minutes while the evaporator warms up again — a transient, not steady
@@ -131,6 +140,7 @@ def step_effect(
     last_up_q: float | None,
     rpm: float | None = None,
     last_up_rpm: float | None = None,
+    rpm_tolerance: float | None = None,
 ) -> str:
     """Judge an upward step's effect: ``confirmed``, ``ineffective`` or
     ``inconclusive``.
@@ -138,28 +148,36 @@ def step_effect(
     Confirmed requires BT15 to have risen ``BT15_EFFECT_EPSILON_C`` above the
     level at the step and the air-side extraction index not to have fallen
     below ``1 + Q_EFFECT_MIN_RATIO``. Compressor speed is a confounder in
-    both directions (BT15 falls ~5.4 K per 1000 rpm of load): when the
-    compressor fell more than ``RPM_EFFECT_MAX_FALL`` since the step, a BT15
-    rise may be lower load, and when it rose that much a BT15 fall may be
-    higher load. Either case is **inconclusive** — the caller holds the
-    level instead of confirming or reverting the step. Movement that agrees
-    with the BT15 outcome (rpm fell and BT15 did not rise, or rpm rose and
-    BT15 rose anyway) is still judged normally.
+    both directions (BT15 falls with load): when the compressor moved more
+    than ``rpm_tolerance`` rpm since the step, a BT15 change may be load
+    rather than the fan — the tolerance comes from the installation's own
+    model slope when valid (``rpm_effect_tolerance``), else the QE-6
+    ``RPM_EFFECT_MAX_FALL``. Either case is **inconclusive** — the caller
+    holds the level instead of confirming or reverting the step. Movement
+    that agrees with the BT15 outcome is still judged normally.
     """
     bt15_ok = bt15 >= last_up_bt15 + BT15_EFFECT_EPSILON_C
     q_ok = True
     if last_up_q is not None:
         q_now = air_heat_index(flow, bt14, bt15)
         q_ok = q_now is None or q_now >= last_up_q * (1.0 + Q_EFFECT_MIN_RATIO)
+    max_fall = (
+        rpm_tolerance
+        if isinstance(rpm_tolerance, (int, float))
+        and not isinstance(rpm_tolerance, bool)
+        and math.isfinite(rpm_tolerance)
+        and rpm_tolerance > 0.0
+        else RPM_EFFECT_MAX_FALL
+    )
     rpm_fell = (
         rpm is not None
         and last_up_rpm is not None
-        and rpm < last_up_rpm - RPM_EFFECT_MAX_FALL
+        and rpm < last_up_rpm - max_fall
     )
     rpm_rose = (
         rpm is not None
         and last_up_rpm is not None
-        and rpm > last_up_rpm + RPM_EFFECT_MAX_FALL
+        and rpm > last_up_rpm + max_fall
     )
     if bt15_ok and q_ok:
         return "inconclusive" if rpm_fell else "confirmed"
@@ -184,6 +202,7 @@ def fan_step(
     last_up_rpm: float | None = None,
     flow: float | None = None,
     return_ready: bool = False,
+    rpm_tolerance: float | None = None,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
 
@@ -225,6 +244,7 @@ def fan_step(
             last_up_q=last_up_q,
             rpm=rpm,
             last_up_rpm=last_up_rpm,
+            rpm_tolerance=rpm_tolerance,
         )
     if bt15 < BT15_LOW_C:
         if bt15_rising:
@@ -459,6 +479,70 @@ def predict_bt15(
         return None
 
 
+def estimate_fan_step_effect_c(
+    rpm: float | None, trials: Sequence[Any]
+) -> tuple[float, str]:
+    """Expected lift of one 5 % step at ``rpm``: local trials or the prior.
+
+    Trials are ``[rpm_at_step, lift_c]`` rows from the installation's own
+    proven upward steps. Trials within ``FAN_STEP_TRIAL_RPM_BAND`` of ``rpm``
+    (all known-rpm trials when ``rpm`` is unknown) give a median lift once at
+    least ``FAN_STEP_TRIAL_MIN_EVIDENCE`` exist; the median is clamped to
+    ``[0, 0.75]`` — no local evidence ever claims more than the low-rpm prior.
+    Fewer trials fall back to the fixed QE-6 prior.
+    """
+    prior = fan_step_effect_c(rpm)
+    rows: list[tuple[float, float]] = []
+    for row in trials:
+        if not isinstance(row, (list, tuple)) or len(row) != 2:
+            continue
+        try:
+            trial_rpm = float(row[0])
+            lift = float(row[1])
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(trial_rpm) and math.isfinite(lift)):
+            continue
+        if rpm is not None and abs(trial_rpm - rpm) > FAN_STEP_TRIAL_RPM_BAND:
+            continue
+        rows.append((trial_rpm, lift))
+    if len(rows) < FAN_STEP_TRIAL_MIN_EVIDENCE:
+        return prior, "prior"
+    lifts = sorted(lift for _r, lift in rows)
+    mid = len(lifts) // 2
+    median = lifts[mid] if len(lifts) % 2 else (lifts[mid - 1] + lifts[mid]) / 2.0
+    return max(0.0, min(0.75, median)), "learned"
+
+
+def model_rpm_tolerance(
+    model: Mapping[str, Any] | None, now: float
+) -> float | None:
+    """The rpm change that alone moves BT15 by the effect epsilon, from the
+    installation's valid model, or ``None`` when the model cannot supply it."""
+    if not fan_model_valid(model, now):
+        return None
+    coef = model.get("coef") if isinstance(model, Mapping) else None
+    if not isinstance(coef, Mapping):
+        return None
+    slope = coef.get("rpm")
+    if (
+        not isinstance(slope, (int, float))
+        or isinstance(slope, bool)
+        or not math.isfinite(slope)
+        or slope >= 0.0
+    ):
+        return None
+    # Bound a degenerate fit: a near-zero slope would silently disable the
+    # confounder guard, a noise-steep one would freeze every trial.
+    return min(max(BT15_EFFECT_EPSILON_C / abs(float(slope)), 10.0), 200.0)
+
+
+def rpm_effect_tolerance(model: Mapping[str, Any] | None, now: float) -> float:
+    """The rpm guard tolerance: model slope when usable, else the QE-6 prior."""
+    value = model_rpm_tolerance(model, now)
+    return value if value is not None else RPM_EFFECT_MAX_FALL
+
+
 def fan_step_effect_c(rpm: float | None) -> float:
     """Expected BT15 lift of one 5 % step at this compressor speed (prior).
 
@@ -489,6 +573,7 @@ def feed_forward_step(
     seconds_since_write: float,
     min_write_seconds: float,
     bt15_rising: bool = False,
+    step_effect_c: Callable[[float | None], float] | None = None,
 ) -> int | None:
     """Anticipated upward step from the base, or ``None``.
 
@@ -519,7 +604,7 @@ def feed_forward_step(
     residual_sd = float(model["residual_sd"]) if isinstance(model, Mapping) else 0.0
     if predicted >= BT15_LOW_C - FAN_FF_MARGIN_C - residual_sd:
         return None
-    if fan_step_effect_c(rpm) < BT15_EFFECT_EPSILON_C:
+    if (step_effect_c or fan_step_effect_c)(rpm) < BT15_EFFECT_EPSILON_C:
         return None
     return min(ceiling_pct, base_pct + FAN_STEP_PCT)
 

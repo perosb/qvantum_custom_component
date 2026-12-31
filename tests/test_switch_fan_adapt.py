@@ -1087,6 +1087,111 @@ class TestFeedForward:
         )
 
     @pytest.mark.asyncio
+    async def test_confirmed_trial_records_lift_once(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_store.async_save = AsyncMock()
+        values = _values(bt15=-2.7, compressormeasuredspeed=1500, fan_speed_2=65)
+        values.pop("bt14", None)  # BT14 missing: q comparison falls back to BT15
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 70
+        )
+        assert coordinator._fan_adapt_last_up_rpm == 1500.0
+        assert coordinator._fan_adapt_last_up_pct == 65
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["fan_speed_2"] = 70
+        values["bt15"] = -0.5  # rose 2.2 K above the trial level (in band)
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_step_trials == [[1500.0, 2.2]]
+        assert coordinator._fan_adapt_last_up_bt15 is None
+        coordinator._fan_adapt_store.async_save.assert_awaited()
+
+        await coordinator._async_fan_adapt_step(values)
+        assert len(coordinator._fan_adapt_step_trials) == 1
+
+    @pytest.mark.asyncio
+    async def test_reverted_trial_records_zero_lift_once(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_store.async_save = AsyncMock()
+        values = _values(bt15=-2.7, compressormeasuredspeed=1500, fan_speed_2=65)
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator._fan_adapt_last_up_bt15 == -2.7
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        values["fan_speed_2"] = 70
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_awaited_once_with(
+            "dev1", "fan_speed_2", 65
+        )
+        assert coordinator._fan_adapt_step_trials == [[1500.0, 0.0]]
+        assert coordinator._fan_adapt_last_up_bt15 == -2.7
+        assert coordinator._fan_adapt_revert_recorded is True
+
+        coordinator.client.update_setting.reset_mock()
+        coordinator._fan_adapt_last_write_ts = time.monotonic() - 400
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert len(coordinator._fan_adapt_step_trials) == 1
+
+    @pytest.mark.asyncio
+    async def test_base_change_clears_step_trials(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_step_trials = [[1500.0, 0.4]]
+        await coordinator.async_set_fan_adapt_enabled(False)
+        coordinator.data["values"]["fan_speed_2"] = 60
+        await coordinator.async_set_fan_adapt_enabled(True)
+        assert coordinator._fan_adapt_step_trials == []
+        assert coordinator.fan_adapt_base_pct == 60
+
+    @pytest.mark.asyncio
+    async def test_restore_drops_trials_without_matching_base(self, coordinator):
+        coordinator._fan_adapt_store.async_load = AsyncMock(
+            return_value={
+                "enabled": True,
+                "base_pct": None,
+                "ceiling_pct": 80,
+                "step_trials": [[1500.0, 0.4]],
+            }
+        )
+        await coordinator.async_restore_fan_adapt_state()
+        assert coordinator._fan_adapt_step_trials == []
+
+        coordinator._fan_adapt_store.async_load = AsyncMock(
+            return_value={
+                "enabled": True,
+                "base_pct": 65,
+                "ceiling_pct": 80,
+                "step_trials": [[1500.0, 0.4]],
+            }
+        )
+        await coordinator.async_restore_fan_adapt_state()
+        assert coordinator._fan_adapt_step_trials == [[1500.0, 0.4]]
+
+    @pytest.mark.asyncio
+    async def test_feed_forward_uses_learned_step_estimate(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator._fan_adapt_model = _ff_model()
+        coordinator._fan_adapt_step_trials = [
+            [1500.0, 0.05],
+            [1520.0, 0.06],
+            [1480.0, 0.04],
+        ]
+        values = _values(
+            bt15=0.4,
+            compressormeasuredspeed=1500,
+            fan_speed_2=65,
+            bt1=2.8,
+        )
+        await coordinator._async_fan_adapt_step(values)
+        coordinator.client.update_setting.assert_not_awaited()
+        assert coordinator._fan_adapt_step_effect_info["source"] == "learned"
+        assert coordinator._fan_adapt_step_effect_info["estimate_c"] == 0.05
+
+    @pytest.mark.asyncio
     async def test_model_samples_collected_only_at_base_in_heating(
         self, coordinator
     ):

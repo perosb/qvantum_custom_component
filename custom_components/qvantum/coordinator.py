@@ -87,7 +87,9 @@ from .heating_curve import room_reading_is_plausible
 from .house_room import normalized_offset, select_house_room
 from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
 from .ventilation import (
+    BT15_EFFECT_RETRY_C,
     BT15_HIGH_C,
+    BT15_LOW_C,
     BT15_RISE_EPSILON_C,
     DEFROST_SETTLE_SECONDS,
     FAN_MODEL_MIN_SAMPLES,
@@ -96,9 +98,11 @@ from .ventilation import (
     FAN_MODEL_SAMPLE_SPACING_SECONDS,
     FAN_RETURN_BT15_C,
     FAN_RETURN_DWELL_SECONDS,
+    FAN_STEP_TRIAL_MAX,
     FAN_STOP_RESTORE_SECONDS,
     air_heat_index,
     default_ceiling_pct,
+    estimate_fan_step_effect_c,
     fan_model_append,
     fan_model_valid,
     fan_step,
@@ -107,6 +111,7 @@ from .ventilation import (
     predict_bt15,
     qe_fan_adapt_allowed,
     qe_fan_adapt_family,
+    rpm_effect_tolerance,
     step_effect,
 )
 
@@ -537,6 +542,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_last_up_q: float | None = None
         self._fan_adapt_last_up_rpm: float | None = None
         self._fan_adapt_last_up_flow_basis: str | None = None
+        self._fan_adapt_last_up_pct: int | None = None
+        self._fan_adapt_revert_recorded: bool = False
+        self._fan_adapt_step_trials: list = []
+        self._fan_adapt_step_effect_info: dict | None = None
         self._fan_adapt_prev_bt15: float | None = None
         self._fan_adapt_defrost_was_active: bool = False
         self._fan_adapt_defrost_off_ts: float | None = None
@@ -935,6 +944,16 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         else:
             self._fan_adapt_model = None
         self._fan_adapt_model_new_samples = 0
+        trials = data.get("step_trials")
+        if (
+            isinstance(trials, list)
+            and self._fan_adapt_base_pct is not None
+            and data.get("base_pct") == self._fan_adapt_base_pct
+        ):
+            self._fan_adapt_step_trials = trials
+        else:
+            self._fan_adapt_step_trials = []
+        self._fan_adapt_step_effect_info = None
 
     async def _persist_fan_adapt_state(self) -> None:
         await self._fan_adapt_store.async_save(
@@ -945,6 +964,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 "restore_pending": self._fan_adapt_restore_pending,
                 "model": self._fan_adapt_model,
                 "samples": self._fan_adapt_samples,
+                "step_trials": self._fan_adapt_step_trials,
             }
         )
 
@@ -978,6 +998,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                         self._fan_adapt_model = None
                         self._fan_adapt_samples = []
                         self._fan_adapt_model_new_samples = 0
+                        self._fan_adapt_step_trials = []
             if self._fan_adapt_ceiling_pct is None:
                 self._fan_adapt_ceiling_pct = default_ceiling_pct(
                     self._fan_adapt_base_pct
@@ -995,12 +1016,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
             self._fan_adapt_last_up_flow_basis = None
+            self._fan_adapt_last_up_pct = None
+            self._fan_adapt_revert_recorded = False
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_defrost_was_active = False
             self._fan_adapt_defrost_off_ts = None
             self._fan_adapt_stopped_since = None
             self._fan_adapt_return_since = None
             self._fan_adapt_model_last = None
+            self._fan_adapt_step_effect_info = None
             await self._persist_fan_adapt_state()
             return
         self._fan_adapt_enabled = False
@@ -1172,6 +1196,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
             self._fan_adapt_last_up_flow_basis = None
+            self._fan_adapt_last_up_pct = None
+            self._fan_adapt_revert_recorded = False
             self._fan_adapt_prev_bt15 = None
             return
         if self._fan_adapt_defrost_was_active:
@@ -1190,6 +1216,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
             self._fan_adapt_last_up_flow_basis = None
+            self._fan_adapt_last_up_pct = None
+            self._fan_adapt_revert_recorded = False
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_stopped_since = None
             self._fan_adapt_return_since = None
@@ -1238,6 +1266,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
             self._fan_adapt_last_up_flow_basis = None
+            self._fan_adapt_last_up_pct = None
+            self._fan_adapt_revert_recorded = False
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_stopped_since = None
             self._fan_adapt_return_since = None
@@ -1254,6 +1284,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
             self._fan_adapt_last_up_flow_basis = None
+            self._fan_adapt_last_up_pct = None
+            self._fan_adapt_revert_recorded = False
             self._fan_adapt_prev_bt15 = None
             if (
                 settle_active
@@ -1365,6 +1397,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # in memory.
             if fitted is not None or self._fan_adapt_model_new_samples % 50 == 0:
                 await self._persist_fan_adapt_state()
+        state: str | None = None
+        rpm_tolerance = rpm_effect_tolerance(self._fan_adapt_model, now_ts)
         if self._fan_adapt_last_up_bt15 is not None:
             state = step_effect(
                 bt15=bt15,
@@ -1374,6 +1408,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 last_up_q=last_up_q,
                 rpm=rpm,
                 last_up_rpm=self._fan_adapt_last_up_rpm,
+                rpm_tolerance=rpm_tolerance,
             )
             if state == "confirmed":
                 # The previous upward step's effect is confirmed — BT15 rose
@@ -1382,10 +1417,26 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 # compressor did not move enough to explain the change —
                 # so clear the tracker. A step that worked and later decayed
                 # would otherwise read as ineffective and block further steps.
+                # Record the measured lift once (a trial already recorded as a
+                # revert is not re-recorded as a confirmation).
+                if (
+                    not self._fan_adapt_revert_recorded
+                    and self._fan_adapt_last_up_rpm is not None
+                ):
+                    self._fan_adapt_step_trials = [
+                        *self._fan_adapt_step_trials,
+                        [
+                            round(float(self._fan_adapt_last_up_rpm), 1),
+                            round(float(bt15 - self._fan_adapt_last_up_bt15), 4),
+                        ],
+                    ][-FAN_STEP_TRIAL_MAX:]
+                    await self._persist_fan_adapt_state()
                 self._fan_adapt_last_up_bt15 = None
                 self._fan_adapt_last_up_q = None
                 self._fan_adapt_last_up_rpm = None
                 self._fan_adapt_last_up_flow_basis = None
+                self._fan_adapt_last_up_pct = None
+                self._fan_adapt_revert_recorded = False
         bt15_rising = (
             self._fan_adapt_prev_bt15 is not None
             and bt15 >= self._fan_adapt_prev_bt15 + BT15_RISE_EPSILON_C
@@ -1402,6 +1453,14 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             and mono - self._fan_adapt_return_since >= FAN_RETURN_DWELL_SECONDS
         )
         predicted = predict_bt15(self._fan_adapt_model, rpm, bt14, outdoor)
+        step_estimate, step_source = estimate_fan_step_effect_c(
+            rpm, self._fan_adapt_step_trials
+        )
+        self._fan_adapt_step_effect_info = {
+            "estimate_c": round(step_estimate, 3),
+            "rpm": rpm,
+            "source": step_source,
+        }
         min_write_seconds = max(2 * poll_seconds, 300.0)
         ff_target = None
         if (
@@ -1423,6 +1482,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 seconds_since_write=seconds_since,
                 min_write_seconds=min_write_seconds,
                 bt15_rising=bt15_rising,
+                step_effect_c=lambda _r, _e=step_estimate: _e,
             )
         target = ff_target
         if target is None:
@@ -1446,6 +1506,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 last_up_rpm=self._fan_adapt_last_up_rpm,
                 flow=flow,
                 return_ready=return_ready,
+                rpm_tolerance=rpm_tolerance,
             )
         self._fan_adapt_model_last = {
             "bt15_pred_c": predicted,
@@ -1468,11 +1529,41 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                     self._fan_adapt_last_up_q = air_heat_index(flow, bt14, bt15)
                     self._fan_adapt_last_up_rpm = rpm
                     self._fan_adapt_last_up_flow_basis = flow_basis
+                    self._fan_adapt_last_up_pct = current
+                    self._fan_adapt_revert_recorded = False
                 elif bt15 > BT15_HIGH_C:
                     self._fan_adapt_last_up_bt15 = None
                     self._fan_adapt_last_up_q = None
                     self._fan_adapt_last_up_rpm = None
                     self._fan_adapt_last_up_flow_basis = None
+                    self._fan_adapt_last_up_pct = None
+                    self._fan_adapt_revert_recorded = False
+                elif (
+                    target < current
+                    and self._fan_adapt_last_up_bt15 is not None
+                    and self._fan_adapt_last_up_rpm is not None
+                    and not self._fan_adapt_revert_recorded
+                    and state == "ineffective"
+                    and bt15 >= self._fan_adapt_last_up_bt15 - BT15_EFFECT_RETRY_C
+                    and (
+                        bt15 < BT15_LOW_C
+                        or self._fan_adapt_last_up_bt15 >= BT15_LOW_C
+                    )
+                ):
+                    # An ineffective trial was reverted (not a dwell return):
+                    # record its measured lift once, clamped at 0, and keep
+                    # the tracker for the retry gate.
+                    self._fan_adapt_step_trials = [
+                        *self._fan_adapt_step_trials,
+                        [
+                            round(float(self._fan_adapt_last_up_rpm), 1),
+                            round(
+                                max(0.0, bt15 - self._fan_adapt_last_up_bt15), 4
+                            ),
+                        ],
+                    ][-FAN_STEP_TRIAL_MAX:]
+                    self._fan_adapt_revert_recorded = True
+                    await self._persist_fan_adapt_state()
 
     async def async_restore_fan_adapt_on_unload(self, *, force: bool = False) -> bool:
         """Best-effort base restore before unload; True when the base is in place.
