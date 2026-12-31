@@ -428,6 +428,117 @@ class TestFanModel:
         assert samples[0][0] == 10
 
 
+class TestSelfCalibrating:
+    def _model(self, rpm_slope):
+        import time
+
+        return {
+            "base_pct": 65,
+            "coef": {
+                "intercept": 10.0,
+                "rpm": rpm_slope,
+                "bt14": 1.0,
+                "outdoor": 0.0,
+            },
+            "n": 300,
+            "days": 5,
+            "residual_sd": 1.0,
+            "r2": 0.9,
+            "rpm_min": 800.0,
+            "rpm_max": 4000.0,
+            "bt14_min": 15.0,
+            "bt14_max": 25.0,
+            "outdoor_min": -15.0,
+            "outdoor_max": 20.0,
+            "fitted_at": time.time(),
+        }
+
+    def test_estimate_uses_local_trials_once_evidence_exists(self):
+        from custom_components.qvantum.ventilation import (
+            estimate_fan_step_effect_c,
+            fan_step_effect_c,
+        )
+
+        near = [[2000.0, 0.1], [2100.0, 0.2], [2050.0, 0.15]]
+        assert estimate_fan_step_effect_c(2000.0, near[:2]) == (
+            fan_step_effect_c(2000.0),
+            "prior",
+        )
+        value, source = estimate_fan_step_effect_c(2000.0, near)
+        assert source == "learned"
+        assert value == pytest.approx(0.15)
+        # Trials far outside the ±400 rpm window are ignored.
+        far = [[3200.0, 0.0], [3300.0, 0.0], [3100.0, 0.0]]
+        assert estimate_fan_step_effect_c(2000.0, far)[1] == "prior"
+        # Negative lift clamps at 0; over-optimistic lift clamps at the prior max.
+        low = [[2000.0, -0.5], [2000.0, -0.2], [2000.0, -0.1]]
+        assert estimate_fan_step_effect_c(2000.0, low)[0] == 0.0
+        high = [[2000.0, 3.0], [2000.0, 3.0], [2000.0, 3.0]]
+        assert estimate_fan_step_effect_c(2000.0, high)[0] == 0.75
+
+    def test_rpm_tolerance_from_model_slope(self):
+        import time
+
+        from custom_components.qvantum.ventilation import (
+            RPM_EFFECT_MAX_FALL,
+            rpm_effect_tolerance,
+        )
+
+        now = time.time()
+        assert rpm_effect_tolerance(self._model(-0.0054), now) == pytest.approx(
+            0.3 / 0.0054
+        )
+        assert rpm_effect_tolerance(self._model(0.0), now) == RPM_EFFECT_MAX_FALL
+        assert rpm_effect_tolerance(self._model(0.005), now) == RPM_EFFECT_MAX_FALL
+        assert rpm_effect_tolerance(None, now) == RPM_EFFECT_MAX_FALL
+        stale = self._model(-0.0054)
+        stale["fitted_at"] = now - 30 * 86400
+        assert rpm_effect_tolerance(stale, now) == RPM_EFFECT_MAX_FALL
+        # A degenerate slope is bounded around the fallback, never disabling
+        # the guard or freezing every trial.
+        assert rpm_effect_tolerance(self._model(-1e-6), now) == 200.0
+        assert rpm_effect_tolerance(self._model(-2.0), now) == 10.0
+
+    def test_step_effect_accepts_tighter_rpm_tolerance(self):
+        from custom_components.qvantum.ventilation import step_effect
+
+        common = dict(
+            bt15=-8.6,
+            bt14=20.8,
+            flow=2200.0,
+            last_up_bt15=-9.0,
+            last_up_q=None,
+            rpm=1970.0,
+            last_up_rpm=2000.0,
+        )
+        # A 30 rpm fall is within the 50 rpm default but outside a 10 rpm guard.
+        assert step_effect(**common) == "confirmed"
+        assert step_effect(**common, rpm_tolerance=10.0) == "inconclusive"
+
+    def test_feed_forward_uses_supplied_step_effect_estimate(self):
+        import time
+
+        from custom_components.qvantum.ventilation import feed_forward_step
+
+        model = self._model(-0.006)
+        model["coef"]["intercept"] = -14.5  # predicts -2.7 at rpm 1500
+        common = dict(
+            model=model,
+            now=time.time(),
+            rpm=1500.0,
+            bt14=20.8,
+            outdoor=2.8,
+            bt15=0.4,
+            current_pct=65,
+            base_pct=65,
+            ceiling_pct=90,
+            seconds_since_write=3600.0,
+            min_write_seconds=300.0,
+        )
+        assert feed_forward_step(**common) == 70
+        assert feed_forward_step(**common, step_effect_c=lambda _r: 0.05) is None
+
+
 class TestFeedForward:
     def _model(self, predicted_intercept=10.0):
         import time

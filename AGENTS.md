@@ -158,7 +158,11 @@ valid. Mechanics: `docs/client-library.md`.
   flag is not answered (cloud). A per-installation BT15 model (samples at the
   base in heating only, fan_adapt store v2 with a no-op v1 migration — additive model/samples keys) drives feed-forward steps and skips
   futile steps at high rpm; the reactive effect gate stays the judge and an
-  invalid/stale model falls back to it. A defrost or compressor stop shorter
+  invalid/stale model falls back to it. The step-effect prior is learned from
+  the installation's own confirmed/reverted trials and the rpm guard's
+  tolerance comes from a valid model's own rpm slope, each with the QE-6 prior
+  as fallback (numbers and the additive `step_trials` store key:
+  `docs/qe-architecture.md`). A defrost or compressor stop shorter
   than 15 min keeps the adapted level (no base rewrite mid-defrost); BT15
   above +0.3 °C for 15 min returns one step toward the base; disable, unload,
   removal and longer stops still restore the base. BT15 is the only regulation
