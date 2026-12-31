@@ -94,6 +94,9 @@ from .ventilation import (
     FAN_MODEL_REFIT_SAMPLES,
     FAN_MODEL_REFIT_SECONDS,
     FAN_MODEL_SAMPLE_SPACING_SECONDS,
+    FAN_RETURN_BT15_C,
+    FAN_RETURN_DWELL_SECONDS,
+    FAN_STOP_RESTORE_SECONDS,
     air_heat_index,
     default_ceiling_pct,
     fan_model_append,
@@ -537,6 +540,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_prev_bt15: float | None = None
         self._fan_adapt_defrost_was_active: bool = False
         self._fan_adapt_defrost_off_ts: float | None = None
+        self._fan_adapt_stopped_since: float | None = None
+        self._fan_adapt_return_since: float | None = None
         self._fan_adapt_restore_pending: bool = False
         self._fan_adapt_model: dict | None = None
         self._fan_adapt_samples: list = []
@@ -993,6 +998,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_defrost_was_active = False
             self._fan_adapt_defrost_off_ts = None
+            self._fan_adapt_stopped_since = None
+            self._fan_adapt_return_since = None
             self._fan_adapt_model_last = None
             await self._persist_fan_adapt_state()
             return
@@ -1124,6 +1131,13 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         current = self._fan_pct_from_values(values)
         if current is None:
             return
+        speed_present = any(
+            isinstance(values.get(key), (int, float))
+            and not isinstance(values.get(key), bool)
+            for key in ("compressormeasuredspeed", "compressor_power")
+        )
+        running = speed_present and _compressor_running(values)
+        mono_now = time.monotonic()
         # Same coercion as _count_defrosts: payload flags are not guaranteed
         # to arrive as int/bool on every transport. A missing or unparseable
         # flag is not evidence of "no defrost": the creation gate refuses
@@ -1151,12 +1165,20 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 defrost_answered = True
         if defrost_active:
             self._fan_adapt_defrost_was_active = True
+            if not running and self._fan_adapt_stopped_since is None:
+                self._fan_adapt_stopped_since = mono_now
+            self._fan_adapt_return_since = None
+            self._fan_adapt_last_up_bt15 = None
+            self._fan_adapt_last_up_q = None
+            self._fan_adapt_last_up_rpm = None
+            self._fan_adapt_last_up_flow_basis = None
+            self._fan_adapt_prev_bt15 = None
             return
         if self._fan_adapt_defrost_was_active:
             # The flag just fell: start the settle window in which BT15's
             # post-defrost dip is ignored.
             self._fan_adapt_defrost_was_active = False
-            self._fan_adapt_defrost_off_ts = time.monotonic()
+            self._fan_adapt_defrost_off_ts = mono_now
         if not defrost_answered:
             if current != base and self._fan_adapt_last_written_pct != base:
                 await self._async_write_fan_speed(
@@ -1169,13 +1191,9 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_rpm = None
             self._fan_adapt_last_up_flow_basis = None
             self._fan_adapt_prev_bt15 = None
+            self._fan_adapt_stopped_since = None
+            self._fan_adapt_return_since = None
             return
-        speed_present = any(
-            isinstance(values.get(key), (int, float))
-            and not isinstance(values.get(key), bool)
-            for key in ("compressormeasuredspeed", "compressor_power")
-        )
-        running = speed_present and _compressor_running(values)
         mode_active = values.get("hp_status") in (
             HP_STATUS_HEATING,
             HP_STATUS_HOT_WATER,
@@ -1201,10 +1219,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             if isinstance(bt14_raw, (int, float)) and not isinstance(bt14_raw, bool)
             else None
         )
-        # A missing BT15 (its entity disabled, or the register unanswered)
-        # is not evidence for holding the last adapted value: restore the
-        # commissioned base once, exactly like a resting compressor.
-        if not (running and mode_active and selector_normal and bt15 is not None):
+        # A missing BT15 (its entity disabled, or the register unanswered) or
+        # a mode/selector that no longer calls for regulation restores the
+        # commissioned base once, exactly as before. A compressor stop is
+        # different: a defrost or short stop keeps the last written level
+        # (holding 69 has no effect while the compressor stands), and only a
+        # genuinely long stop restores the base.
+        inactive_other = not (mode_active and selector_normal and bt15 is not None)
+        compressor_stopped = speed_present and not running
+        if not speed_present or inactive_other:
             if current != base and self._fan_adapt_last_written_pct != base:
                 await self._async_write_fan_speed(
                     base,
@@ -1216,14 +1239,44 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_last_up_rpm = None
             self._fan_adapt_last_up_flow_basis = None
             self._fan_adapt_prev_bt15 = None
+            self._fan_adapt_stopped_since = None
+            self._fan_adapt_return_since = None
             return
+        if compressor_stopped:
+            if self._fan_adapt_stopped_since is None:
+                self._fan_adapt_stopped_since = mono_now
+            settle_active = (
+                self._fan_adapt_defrost_off_ts is not None
+                and mono_now - self._fan_adapt_defrost_off_ts < DEFROST_SETTLE_SECONDS
+            )
+            self._fan_adapt_return_since = None
+            self._fan_adapt_last_up_bt15 = None
+            self._fan_adapt_last_up_q = None
+            self._fan_adapt_last_up_rpm = None
+            self._fan_adapt_last_up_flow_basis = None
+            self._fan_adapt_prev_bt15 = None
+            if (
+                settle_active
+                or mono_now - self._fan_adapt_stopped_since
+                < FAN_STOP_RESTORE_SECONDS
+            ):
+                # Short stop / defrost: keep the adapted level.
+                return
+            if current != base and self._fan_adapt_last_written_pct != base:
+                await self._async_write_fan_speed(
+                    base,
+                    log_context="restore base after long stop",
+                    current_values=values,
+                )
+            return
+        self._fan_adapt_stopped_since = None
         if (
             self._fan_adapt_defrost_off_ts is not None
-            and time.monotonic() - self._fan_adapt_defrost_off_ts
-            < DEFROST_SETTLE_SECONDS
+            and mono_now - self._fan_adapt_defrost_off_ts < DEFROST_SETTLE_SECONDS
         ):
             # Post-defrost transient: BT15 is deep negative while the
-            # evaporator warms up — not steady starvation. Hold the base.
+            # evaporator warms up — the settle window holds the level.
+            self._fan_adapt_return_since = None
             return
         poll_seconds = (
             self.update_interval.total_seconds() if self.update_interval else 120.0
@@ -1338,6 +1391,16 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             and bt15 >= self._fan_adapt_prev_bt15 + BT15_RISE_EPSILON_C
         )
         self._fan_adapt_prev_bt15 = bt15
+        mono = time.monotonic()
+        if bt15 > FAN_RETURN_BT15_C:
+            if self._fan_adapt_return_since is None:
+                self._fan_adapt_return_since = mono
+        else:
+            self._fan_adapt_return_since = None
+        return_ready = (
+            self._fan_adapt_return_since is not None
+            and mono - self._fan_adapt_return_since >= FAN_RETURN_DWELL_SECONDS
+        )
         predicted = predict_bt15(self._fan_adapt_model, rpm, bt14, outdoor)
         min_write_seconds = max(2 * poll_seconds, 300.0)
         ff_target = None
@@ -1382,6 +1445,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 rpm=rpm,
                 last_up_rpm=self._fan_adapt_last_up_rpm,
                 flow=flow,
+                return_ready=return_ready,
             )
         self._fan_adapt_model_last = {
             "bt15_pred_c": predicted,
@@ -1398,6 +1462,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 # revert of an ineffective upward step keeps the trial
                 # level, so the retry waits for BT15 to fall
                 # BT15_EFFECT_RETRY_C below it instead of oscillating.
+                self._fan_adapt_return_since = None
                 if target > current:
                     self._fan_adapt_last_up_bt15 = bt15
                     self._fan_adapt_last_up_q = air_heat_index(flow, bt14, bt15)

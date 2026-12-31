@@ -180,6 +180,36 @@ class TestFanStep:
             == 75
         )
 
+    def test_dwell_return_steps_down_when_ready(self):
+        assert step(bt15=0.6, current_pct=70) is None
+        assert step(bt15=0.6, current_pct=70, return_ready=True) == 65
+        # At the edge (0.5) or already at the base: no dwell step.
+        assert step(bt15=0.5, current_pct=70, return_ready=True) is None
+        assert step(bt15=0.6, current_pct=65, return_ready=True) is None
+        # Band down-step still wins above +1.0; throttle still blocks.
+        assert step(bt15=1.1, current_pct=70, return_ready=True) == 65
+        assert (
+            step(
+                bt15=0.6, current_pct=70, return_ready=True, seconds_since_write=60.0
+            )
+            is None
+        )
+
+    def test_dwell_holds_on_inconclusive_trial(self):
+        # A pending trial confounded by rpm is held, not turned into a
+        # dwell down-step.
+        assert (
+            step(
+                bt15=0.8,
+                current_pct=70,
+                last_up_bt15=0.4,
+                last_up_rpm=2000,
+                rpm=1900,
+                return_ready=True,
+            )
+            is None
+        )
+
     def test_reactive_trial_recovered_into_band_is_held(self):
         # A reactive step started below the band (-1.1) that lifts BT15 to
         # -0.95 (inside the band, rise < epsilon) is held, not reverted —

@@ -61,12 +61,27 @@ Q_EFFECT_MIN_RATIO = 0.03
 #: moves BT15 ~0.3 K — the size of ``BT15_EFFECT_EPSILON_C``.
 RPM_EFFECT_MAX_FALL = 50.0
 
-#: After a defrost ends (the flag falls), BT15 drops deep negative for a few
-#: minutes while the evaporator warms up again — a transient, not steady
-#: starvation. The regulation pauses this long after the flag falls instead
-#: of stepping the fan up into the transient (measured: −6…−8 °C for ~5 min
-#: after each of the night's six defrosts).
+#: After a defrost ends (the flag falls), BT15 drops deep negative for about
+#: ten minutes while the evaporator warms up again — a transient, not steady
+#: starvation (numbers in docs/qe-architecture.md §3.2). The regulation pauses
+#: this long after the flag falls instead of stepping the fan up into the
+#: transient.
 DEFROST_SETTLE_SECONDS = 600.0
+
+#: A compressor stop shorter than this (a defrost, or the restart gap after
+#: one) keeps the last written fan level instead of rewriting the base: the
+#: holding-69 level has no effect while the compressor stands, and restoring
+#: the base made the fan climb 65→70→75 again after every hourly defrost.
+#: A genuinely long stop (or disable/unload/removal) still restores the base.
+FAN_STOP_RESTORE_SECONDS = 900.0
+
+#: Slow return to base: while BT15 sits above this edge continuously for
+#: ``FAN_RETURN_DWELL_SECONDS`` the regulation steps down one level instead of
+#: holding an elevated level indefinitely (BT15 stabilising at +0.4 °C used to
+#: leave the fan at 70 % until someone lowered it manually). 1.5 K between the
+#: up edge (−1.0) and this return edge keeps the two from hunting.
+FAN_RETURN_BT15_C = 0.5
+FAN_RETURN_DWELL_SECONDS = 900.0
 
 #: Hard ceiling default: the user-facing number defaults to at least this,
 #: capped by the register range, and never below the base plus one step.
@@ -165,6 +180,7 @@ def fan_step(
     rpm: float | None = None,
     last_up_rpm: float | None = None,
     flow: float | None = None,
+    return_ready: bool = False,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
 
@@ -184,7 +200,9 @@ def fan_step(
     window. When the compressor speed fell enough to confound the BT15 rise
     (``step_effect`` says ``inconclusive``) the level is held until the
     comparison is clean again. A normal downward step (BT15 above the band)
-    is unchanged.
+    is unchanged; ``return_ready`` (the coordinator's dwell timer) additionally
+    allows one step down when BT15 has sat above ``FAN_RETURN_BT15_C`` long
+    enough with no pending trial.
     """
     if defrost_active or not compressor_running or bt15 is None:
         return None
@@ -236,6 +254,17 @@ def fan_step(
         # an ineffective trial reverts even though BT15 never left the
         # deadband. A reactive trial (started below the band) that lifted
         # BT15 into the band is held instead.
+        stepped = max(base_pct, current_pct - FAN_STEP_PCT)
+    elif (
+        return_ready
+        and current_pct > base_pct
+        and bt15 > FAN_RETURN_BT15_C
+        and state != "inconclusive"
+    ):
+        # Dwell-based slow return: BT15 has stayed above the return edge
+        # continuously for FAN_RETURN_DWELL_SECONDS. A pending inconclusive
+        # trial holds the level; an ineffective trial started inside the band
+        # already reverted above, any other one is free to return.
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)
     else:
         return None
