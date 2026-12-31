@@ -6,7 +6,7 @@ link added to the GitHub release body.
 
 | Version | Released | Highlights |
 | --- | --- | --- |
-| [2026.12.17](2026.12.17.md) | 2026-12-30 | Adaptive exhaust-air fan control |
+| [2026.12.18](2026.12.18.md) | 2026-12-31 | Automatic exhaust-air fan control |
 | [2026.12.16](2026.12.16.md) | 2026-12-27 | More reliable away-mode restoration |
 | [2026.12.13](2026.12.13.md) | 2026-12-22 | See what the heating curve is doing |
 | [2026.12.9](2026.12.9.md) | 2026-12-21 | Standalone Qvantum communication client |
