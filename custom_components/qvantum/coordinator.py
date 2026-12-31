@@ -105,6 +105,7 @@ from .ventilation import (
     estimate_fan_step_effect_c,
     fan_model_append,
     fan_model_valid,
+    fan_self_calibration_summary,
     fan_step,
     feed_forward_step,
     fit_fan_bt15_model,
@@ -855,6 +856,15 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             "residual_sd": model.get("residual_sd"),
             "r2": model.get("r2"),
         }
+
+    def fan_adapt_self_calibration_summary(self) -> dict[str, Any]:
+        """Self-calibration state for the summary export (schema 37)."""
+        return fan_self_calibration_summary(
+            self._fan_adapt_step_trials,
+            self._fan_adapt_step_effect_info,
+            self._fan_adapt_model,
+            time.time(),
+        )
 
     def _fan_adapt_allowed_for(self, values: Mapping[str, Any]) -> bool:
         model = self._device.get("model") if isinstance(self._device, dict) else None

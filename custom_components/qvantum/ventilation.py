@@ -537,6 +537,32 @@ def model_rpm_tolerance(
     return min(max(BT15_EFFECT_EPSILON_C / abs(float(slope)), 10.0), 200.0)
 
 
+def fan_self_calibration_summary(
+    trials: Any, info: Mapping[str, Any] | None, model: Mapping[str, Any] | None,
+    now: float,
+) -> dict[str, Any]:
+    """Step-effect prior and rpm guard in one shape for diagnostics and exports."""
+    info = info if isinstance(info, Mapping) else {}
+    source = info.get("source") if info.get("source") in ("learned", "prior") else None
+    estimate = info.get("estimate_c")
+    if not isinstance(estimate, (int, float)) or isinstance(estimate, bool):
+        estimate = None
+    model_tolerance = model_rpm_tolerance(model, now)
+    return {
+        "step_effect": {
+            "source": source,
+            "trials_n": len(trials) if isinstance(trials, list) else 0,
+            "estimate_c": estimate,
+        },
+        "rpm_guard": {
+            "from_model": model_tolerance is not None,
+            "max_rpm_delta": (
+                model_tolerance if model_tolerance is not None else RPM_EFFECT_MAX_FALL
+            ),
+        },
+    }
+
+
 def rpm_effect_tolerance(model: Mapping[str, Any] | None, now: float) -> float:
     """The rpm guard tolerance: model slope when usable, else the QE-6 prior."""
     value = model_rpm_tolerance(model, now)

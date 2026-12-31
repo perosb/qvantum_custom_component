@@ -531,14 +531,14 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
     """
     if coordinator is None:
         return None
-    from .ventilation import RPM_EFFECT_MAX_FALL, model_rpm_tolerance
+    from .ventilation import fan_self_calibration_summary
 
     return_since = getattr(coordinator, "_fan_adapt_return_since", None)
     info = getattr(coordinator, "_fan_adapt_step_effect_info", None)
     trials = getattr(coordinator, "_fan_adapt_step_trials", None)
     model = getattr(coordinator, "_fan_adapt_model", None)
-    model_tolerance = model_rpm_tolerance(
-        model if isinstance(model, dict) else None, time.time()
+    self_cal = fan_self_calibration_summary(
+        trials, info, model if isinstance(model, dict) else None, time.time()
     )
     return {
         "enabled": bool(getattr(coordinator, "fan_adapt_enabled", False)),
@@ -559,17 +559,10 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             else None
         ),
         "step_effect": {
-            "trials_n": len(trials) if isinstance(trials, list) else 0,
-            "estimate_c": info.get("estimate_c") if isinstance(info, dict) else None,
+            **self_cal["step_effect"],
             "rpm": info.get("rpm") if isinstance(info, dict) else None,
-            "source": info.get("source") if isinstance(info, dict) else None,
         },
-        "rpm_guard": {
-            "from_model": model_tolerance is not None,
-            "max_rpm_delta": (
-                model_tolerance if model_tolerance is not None else RPM_EFFECT_MAX_FALL
-            ),
-        },
+        "rpm_guard": self_cal["rpm_guard"],
         "model": _fan_adapt_model_diagnostics(coordinator),
     }
 

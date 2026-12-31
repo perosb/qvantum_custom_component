@@ -691,6 +691,14 @@ fixable **repair issue** raised once after a week of use, with a two-choice fix
 flow in `repairs.py`. Consent must never be a condition for a feature: enabling
 the adaptive curve does not imply it, and a README notice is not consent.
 
+**User-visible or evaluation data travels in the same pass.** Any field a feature
+records that the user should be able to see, or that the pool needs to evaluate and
+improve the integration across installations, belongs in the summary export
+(schema bump + fixture row + whitelist coercion + docs) and on the pool site
+(`FIELD_GROUPS`/drawer/Explore/Lab, glossary + i18n, worker test) in the same
+change — diagnostics alone is not the destination. Transient state and
+identifier-bearing values stay diagnostics-only.
+
 The summary export is **whitelist-built and identifier-free** — fields are picked
 explicitly, coerced to numbers/booleans/short enums, and the `counters` block is
 counts, never a log of when. `tests/test_summary.py` asserts it carries no entity

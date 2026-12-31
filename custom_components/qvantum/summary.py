@@ -507,8 +507,12 @@ _ENTITY_PREFIXES = (
 #: exported `compressor_run_hours_24h`, `compressor_duty_cycle` and
 #: `compressor_starts_per_hour` are doubled for two-unit pumps. The energy
 #: counters were never split (95/96 sums both units) and are unchanged.
-#: Edited in place: schema 36 has not been carried by a release yet.
-SUMMARY_SCHEMA_VERSION = 36
+#: v37 adds `plant.fan_adapt.step_effect` (`source` learned/prior, `trials_n`,
+#: `estimate_c` — the step-effect lift the feed-forward decision used) and
+#: `rpm_guard` (`from_model`, `max_rpm_delta` — whether the confounder guard's
+#: tolerance comes from the installation's own model slope or the QE-6
+#: fallback). Additive; answers whether self-calibration is active in the fleet.
+SUMMARY_SCHEMA_VERSION = 37
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -740,6 +744,13 @@ def _fan_adapt_summary(fan_adapt: Mapping[str, Any] | None) -> dict[str, Any]:
     fan_adapt = fan_adapt if isinstance(fan_adapt, Mapping) else {}
     model = fan_adapt.get("model")
     model = model if isinstance(model, Mapping) else {}
+    step_effect = fan_adapt.get("step_effect")
+    step_effect = step_effect if isinstance(step_effect, Mapping) else {}
+    source = step_effect.get("source")
+    rpm_guard = fan_adapt.get("rpm_guard")
+    rpm_guard = rpm_guard if isinstance(rpm_guard, Mapping) else {}
+    trials_n = _number(step_effect.get("trials_n"))
+    max_rpm_delta = _number(rpm_guard.get("max_rpm_delta"))
     return {
         "enabled": fan_adapt.get("enabled") is True,
         "base_pct": _number(fan_adapt.get("base_pct")),
@@ -749,6 +760,15 @@ def _fan_adapt_summary(fan_adapt: Mapping[str, Any] | None) -> dict[str, Any]:
             "n": _number(model.get("n")),
             "residual_sd": _number(model.get("residual_sd")),
             "r2": _number(model.get("r2")),
+        },
+        "step_effect": {
+            "source": source if source in ("learned", "prior") else None,
+            "trials_n": trials_n if trials_n is not None else 0,
+            "estimate_c": _number(step_effect.get("estimate_c")),
+        },
+        "rpm_guard": {
+            "from_model": rpm_guard.get("from_model") is True,
+            "max_rpm_delta": max_rpm_delta if max_rpm_delta is not None else 50.0,
         },
     }
 
@@ -1478,6 +1498,11 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
         values = data.get("values") if isinstance(data.get("values"), dict) else {}
         efficiency = getattr(runtime, "efficiency_coordinator", None)
         observed = await observed_outdoor_span(hass, device_id)
+        self_calibration = (
+            coordinator.fan_adapt_self_calibration_summary()
+            if hasattr(coordinator, "fan_adapt_self_calibration_summary")
+            else {}
+        )
         return build_summary(
             version=VERSION,
             transport=transport_kind(coordinator),
@@ -1498,6 +1523,8 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
                     if hasattr(coordinator, "fan_adapt_model_summary")
                     else None
                 ),
+                "step_effect": self_calibration.get("step_effect"),
+                "rpm_guard": self_calibration.get("rpm_guard"),
             },
             curve=getattr(runtime, "curve_coordinator", None),
             efficiency=getattr(efficiency, "data", None),
