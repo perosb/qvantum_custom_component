@@ -35,7 +35,7 @@ set_curve_terms:
     lowers the supply by an identified solar gain), as are the room-error
     integral (which walks a warm house back to its target) and the load term
     (which lowers the supply when the measured heating power falls short of
-    the model's demand); COP feedback, pre-charge and wind are off by default.
+    the model's demand); COP feedback, pre-charge, wind and internal gain are off by default.
     COP feedback reduces the computed supply when the measured COP falls below
     its learned reference; pre-charge raises it ahead of a forecast cold snap;
     wind raises it while a wind sensitivity identified for this installation

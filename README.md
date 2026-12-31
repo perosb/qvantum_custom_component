@@ -18,7 +18,7 @@ Requires Home Assistant **2026.9** or newer.
 2. **Manual:** Extract the latest release to `custom_components/qvantum/`.
 3. **Add the integration:** **Settings → Devices & Services → Add Integration → Qvantum Heat Pump**, then choose **Qvantum cloud (HTTP)** or **Local Modbus (offline)**.
 
-Only one Qvantum instance can be configured; use **Reconfigure** to switch modes later.
+Only one Qvantum instance can be configured; use **Reconfigure** to switch modes later. Entity IDs in this README are examples — Home Assistant prefixes them with your device name.
 
 #### Cloud setup
 
@@ -43,9 +43,9 @@ Sign in with your Qvantum account email and password.
 - **Efficiency analytics:** COP and rolling SCOP, auxiliary-heat share, heat-loss coefficient, degree hours, weather-normalized consumption, DHW standing loss, DHW heat-meter check, compressor cycling/speed/power and an A–F health grade — no extra hardware. [Details →](docs/derived-metrics.md)
 - **Thermal mass:** Envelope time constant and heat capacity identified from cool-downs.
 - **Solar:** Current irradiance and a self-calibrated solar-gain estimate from Open-Meteo; no PV system required.
-- **Control and hot water:** Operation modes, targets, vacation mode, ventilation (incl. adaptive fan regulation on QE that holds BT15 around its working point with a self-calibrating feed-forward model), settings, and a `water_heater` entity with Eco/Normal/Extra/Smart/Off modes.
+- **Control and hot water:** Operation modes, targets, vacation mode, ventilation (incl. adaptive fan regulation on QE that holds BT15 around its working point with a self-calibrating feed-forward model), settings, and a `water_heater` entity with Normal/Extra modes (plus Off where manual DHW control is available).
 - **Energy Dashboard:** Compressor, heating, DHW, additional and total energy sensors are ready for one-click setup.
-- **Device automations:** Triggers and conditions for defrost, compressor blocking, freeze protection, connectivity and ventilation filter.
+- **Device automations:** Triggers and conditions for defrost, compressor blocking, freeze protection, connectivity, ventilation filter time, alarms, extra DHW, shower and low tank capacity.
 - **External room temperature feed:** Sends one or more Home Assistant room sensors (with per-sensor offsets) to the pump as its external room temperature.
 - **Modbus writes:** Optional local writes for supported targets, DHW, fan, operation, room compensation and sensor settings.
 
@@ -104,7 +104,7 @@ Cloud HTTP only: the **Elevate Access** button grants temporary advanced setting
 > [!WARNING]
 > Elevate Access creates a Qvantum “Remote Service” access for your user and effectively grants service/installer-level permissions.
 
-Entities: `button.qvantum_elevate_access_<device_id>` and `sensor.qvantum_expires_at_<device_id>`.
+Entities: an **Elevate Access** button and an **Elevated access expiration** timestamp sensor (diagnostic) on the device; the button is cloud-only.
 
 ### Documentation
 
