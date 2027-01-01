@@ -93,6 +93,19 @@ FAN_STOP_RESTORE_SECONDS = 900.0
 #: +0.3 lands inside the band and cannot reach the up edge, and the dwell
 #: restarts on every write — no new hunting.
 FAN_RETURN_BT15_C = 0.3
+#: Long-hold return: a raised level that has stayed inside the band, safely
+#: above the lower edge, for this long steps one level back toward the base
+#: even when BT15 never reaches FAN_RETURN_BT15_C. Without it a level raised
+#: during DHW or a cold night can sit at the ceiling for hours while BT15
+#: hovers just under the warm-band edge (measured 2026-12-31/01-01: 80 %
+#: held from 23:41 through 01:27 with BT15 -0.2…-0.5 °C and only 13.5 min /
+#: 8.7 min streaks above +0.3 °C).
+FAN_HOLD_RETURN_BT15_C = -0.5
+FAN_HOLD_RETURN_DWELL_SECONDS = 1800.0
+#: Conservative margin added to the QE-6 prior when no local trial median
+#: exists: the measured low-load sweep is ~0.9 K per 5 % step against the
+#: prior's 0.75 K, so the prior alone is not an upper bound.
+FAN_STEP_EFFECT_MARGIN_C = 0.25
 FAN_RETURN_DWELL_SECONDS = 900.0
 
 #: Hard ceiling default: the user-facing number defaults to at least this,
@@ -202,6 +215,8 @@ def fan_step(
     last_up_rpm: float | None = None,
     flow: float | None = None,
     return_ready: bool = False,
+    hold_return_ready: bool = False,
+    step_effect_c: Callable[[float | None], float] | None = None,
     rpm_tolerance: float | None = None,
 ) -> int | None:
     """Next fan percentage, or ``None`` for no write this poll.
@@ -224,7 +239,10 @@ def fan_step(
     comparison is clean again. A normal downward step (BT15 above the band)
     is unchanged; ``return_ready`` (the coordinator's dwell timer) additionally
     allows one step down when BT15 has sat above ``FAN_RETURN_BT15_C`` long
-    enough with no pending trial.
+    enough with no pending trial; ``hold_return_ready`` allows the same slow
+    step down after a much longer stay above ``FAN_HOLD_RETURN_BT15_C``, so a
+    level raised during DHW or a cold night cannot stay at the ceiling forever
+    while BT15 sits just under the warm-band edge.
     """
     if defrost_active or not compressor_running or bt15 is None:
         return None
@@ -279,15 +297,34 @@ def fan_step(
         # BT15 into the band is held instead.
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)
     elif (
-        return_ready
-        and current_pct > base_pct
-        and bt15 > FAN_RETURN_BT15_C
+        current_pct > base_pct
         and state != "inconclusive"
+        and (
+            (return_ready and bt15 > FAN_RETURN_BT15_C)
+            or (
+                hold_return_ready
+                and bt15 > FAN_HOLD_RETURN_BT15_C
+                # Only when the step's own drop (local trial median when it
+                # exists, else the prior plus a margin) is predicted to leave
+                # BT15 above the lower band edge; otherwise the next tick
+                # would step straight back up and the 30 min dwell would
+                # sawtooth.
+                and bt15
+                - (
+                    step_effect_c(rpm)
+                    if step_effect_c is not None
+                    else fan_step_effect_c(rpm) + FAN_STEP_EFFECT_MARGIN_C
+                )
+                > BT15_LOW_C
+            )
+        )
     ):
         # Dwell-based slow return: BT15 has stayed above the return edge
-        # continuously for FAN_RETURN_DWELL_SECONDS. A pending inconclusive
-        # trial holds the level; an ineffective trial started inside the band
-        # already reverted above, any other one is free to return.
+        # continuously for FAN_RETURN_DWELL_SECONDS, or above the lower
+        # long-hold edge for FAN_HOLD_RETURN_DWELL_SECONDS. A pending
+        # inconclusive trial holds the level; an ineffective trial started
+        # inside the band already reverted above, any other one is free to
+        # return.
         stepped = max(base_pct, current_pct - FAN_STEP_PCT)
     else:
         return None
@@ -479,6 +516,35 @@ def predict_bt15(
         return None
 
 
+def _step_trial_rows(
+    rpm: float | None, trials: Sequence[Any]
+) -> list[tuple[float, float]]:
+    """Valid ``[rpm, lift]`` trial rows within the rpm band of ``rpm``."""
+    rows: list[tuple[float, float]] = []
+    for row in trials if isinstance(trials, (list, tuple)) else ():
+        if not isinstance(row, (list, tuple)) or len(row) != 2:
+            continue
+        if isinstance(row[0], bool) or isinstance(row[1], bool):
+            continue
+        try:
+            trial_rpm = float(row[0])
+            lift = float(row[1])
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(trial_rpm) and math.isfinite(lift)):
+            continue
+        if rpm is not None and abs(trial_rpm - rpm) > FAN_STEP_TRIAL_RPM_BAND:
+            continue
+        rows.append((trial_rpm, lift))
+    return rows
+
+
+def _median_lift(rows: Sequence[tuple[float, float]]) -> float:
+    lifts = sorted(lift for _r, lift in rows)
+    mid = len(lifts) // 2
+    return lifts[mid] if len(lifts) % 2 else (lifts[mid - 1] + lifts[mid]) / 2.0
+
+
 def estimate_fan_step_effect_c(
     rpm: float | None, trials: Sequence[Any]
 ) -> tuple[float, str]:
@@ -492,27 +558,28 @@ def estimate_fan_step_effect_c(
     Fewer trials fall back to the fixed QE-6 prior.
     """
     prior = fan_step_effect_c(rpm)
-    rows: list[tuple[float, float]] = []
-    for row in trials:
-        if not isinstance(row, (list, tuple)) or len(row) != 2:
-            continue
-        try:
-            trial_rpm = float(row[0])
-            lift = float(row[1])
-        except (TypeError, ValueError):
-            continue
-        if not (math.isfinite(trial_rpm) and math.isfinite(lift)):
-            continue
-        if rpm is not None and abs(trial_rpm - rpm) > FAN_STEP_TRIAL_RPM_BAND:
-            continue
-        rows.append((trial_rpm, lift))
+    rows = _step_trial_rows(rpm, trials)
     if len(rows) < FAN_STEP_TRIAL_MIN_EVIDENCE:
         return prior, "prior"
-    lifts = sorted(lift for _r, lift in rows)
-    mid = len(lifts) // 2
-    median = lifts[mid] if len(lifts) % 2 else (lifts[mid - 1] + lifts[mid]) / 2.0
-    return max(0.0, min(0.75, median)), "learned"
+    return max(0.0, min(0.75, _median_lift(rows))), "learned"
 
+
+def estimate_fan_step_drop_c(
+    rpm: float | None, trials: Sequence[Any]
+) -> float:
+    """Expected BT15 drop of one 5 % step for the long-hold landing guard.
+
+    The climate prior is a point estimate; the measured low-load sweep is
+    ~0.9 K per step against its 0.75 K, so a fallback adds
+    ``FAN_STEP_EFFECT_MARGIN_C``. Once the installation has at least
+    ``FAN_STEP_TRIAL_MIN_EVIDENCE`` trials within ±``FAN_STEP_TRIAL_RPM_BAND``
+    their median (unclamped above, so a large measured step keeps the guard
+    safe) replaces the fallback.
+    """
+    rows = _step_trial_rows(rpm, trials)
+    if len(rows) >= FAN_STEP_TRIAL_MIN_EVIDENCE:
+        return max(0.0, _median_lift(rows))
+    return fan_step_effect_c(rpm) + FAN_STEP_EFFECT_MARGIN_C
 
 def model_rpm_tolerance(
     model: Mapping[str, Any] | None, now: float

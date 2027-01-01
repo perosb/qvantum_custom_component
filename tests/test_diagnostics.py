@@ -586,6 +586,7 @@ async def test_modbus_mode_structure(hass):
         "restore_pending": True,
         "last_written_pct": 80,
         "return_dwell_seconds": None,
+        "hold_return_dwell_seconds": None,
         "step_effect": {
             "trials_n": 0,
             "estimate_c": None,

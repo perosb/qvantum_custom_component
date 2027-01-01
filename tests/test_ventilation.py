@@ -210,6 +210,71 @@ class TestFanStep:
             is None
         )
 
+    def test_long_hold_return_steps_down_inside_band(self):
+        # BT15 stays in the hold zone (-0.5…+0.3): the warm-band return is
+        # not ready, but the long-hold return is. With no local trial median
+        # the fallback is prior + 0.25 K = 1.0 K at low rpm, so BT15 must sit
+        # above -1.0 + 1.0 = 0.0 °C.
+        assert step(bt15=0.1, current_pct=80, hold_return_ready=True) == 75
+        # At high rpm the prior is ~0 plus 0.25 K margin: -0.3 lands at -0.55.
+        assert (
+            step(bt15=-0.3, current_pct=75, hold_return_ready=True, rpm=3200)
+            == 70
+        )
+        # A low-rpm BT15 that would land below the lower band edge must not
+        # return, or it would step straight back up.
+        assert (
+            step(bt15=-0.4, current_pct=80, hold_return_ready=True, rpm=1900)
+            is None
+        )
+        assert (
+            step(bt15=-0.2, current_pct=80, hold_return_ready=True, rpm=1900)
+            is None
+        )
+        # At or below the long-hold edge, at the base, or throttled: no step.
+        assert step(bt15=-0.5, current_pct=80, hold_return_ready=True) is None
+        assert step(bt15=0.1, current_pct=65, hold_return_ready=True) is None
+        assert (
+            step(
+                bt15=0.1,
+                current_pct=80,
+                hold_return_ready=True,
+                seconds_since_write=60.0,
+            )
+            is None
+        )
+
+    def test_long_hold_uses_local_drop_estimate_unclamped(self):
+        # Recommended guard from the review: local trial median replaces the
+        # prior + margin fallback and is not clamped at 0.75 K. With a
+        # measured 0.9 K step at 1900 rpm, BT15 -0.2 would land at -1.1 and
+        # must not return.
+        from custom_components.qvantum.ventilation import estimate_fan_step_drop_c
+
+        trials = [[1900.0, 0.9], [1920.0, 0.9], [1880.0, 0.9]]
+        assert estimate_fan_step_drop_c(1900.0, trials) == pytest.approx(0.9)
+        assert (
+            step(
+                bt15=-0.2,
+                current_pct=80,
+                hold_return_ready=True,
+                rpm=1900,
+                step_effect_c=lambda r: estimate_fan_step_drop_c(r, trials),
+            )
+            is None
+        )
+        # A BT15 high enough for that measured drop returns.
+        assert (
+            step(
+                bt15=-0.05,
+                current_pct=80,
+                hold_return_ready=True,
+                rpm=1900,
+                step_effect_c=lambda r: estimate_fan_step_drop_c(r, trials),
+            )
+            == 75
+        )
+
     def test_reactive_trial_recovered_into_band_is_held(self):
         # A reactive step started below the band (-1.1) that lifts BT15 to
         # -0.95 (inside the band, rise < epsilon) is held, not reverted —

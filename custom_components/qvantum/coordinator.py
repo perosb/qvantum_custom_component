@@ -92,6 +92,8 @@ from .ventilation import (
     BT15_LOW_C,
     BT15_RISE_EPSILON_C,
     DEFROST_SETTLE_SECONDS,
+    FAN_HOLD_RETURN_BT15_C,
+    FAN_HOLD_RETURN_DWELL_SECONDS,
     FAN_MODEL_MIN_SAMPLES,
     FAN_MODEL_REFIT_SAMPLES,
     FAN_MODEL_REFIT_SECONDS,
@@ -102,6 +104,7 @@ from .ventilation import (
     FAN_STOP_RESTORE_SECONDS,
     air_heat_index,
     default_ceiling_pct,
+    estimate_fan_step_drop_c,
     estimate_fan_step_effect_c,
     fan_model_append,
     fan_model_valid,
@@ -552,6 +555,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._fan_adapt_defrost_off_ts: float | None = None
         self._fan_adapt_stopped_since: float | None = None
         self._fan_adapt_return_since: float | None = None
+        self._fan_adapt_hold_return_since: float | None = None
         self._fan_adapt_restore_pending: bool = False
         self._fan_adapt_model: dict | None = None
         self._fan_adapt_samples: list = []
@@ -1033,6 +1037,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_defrost_off_ts = None
             self._fan_adapt_stopped_since = None
             self._fan_adapt_return_since = None
+            self._fan_adapt_hold_return_since = None
             self._fan_adapt_model_last = None
             self._fan_adapt_step_effect_info = None
             await self._persist_fan_adapt_state()
@@ -1202,6 +1207,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             if not running and self._fan_adapt_stopped_since is None:
                 self._fan_adapt_stopped_since = mono_now
             self._fan_adapt_return_since = None
+            self._fan_adapt_hold_return_since = None
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
@@ -1231,6 +1237,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_stopped_since = None
             self._fan_adapt_return_since = None
+            self._fan_adapt_hold_return_since = None
             return
         mode_active = values.get("hp_status") in (
             HP_STATUS_HEATING,
@@ -1281,6 +1288,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_prev_bt15 = None
             self._fan_adapt_stopped_since = None
             self._fan_adapt_return_since = None
+            self._fan_adapt_hold_return_since = None
             return
         if compressor_stopped:
             if self._fan_adapt_stopped_since is None:
@@ -1290,6 +1298,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 and mono_now - self._fan_adapt_defrost_off_ts < DEFROST_SETTLE_SECONDS
             )
             self._fan_adapt_return_since = None
+            self._fan_adapt_hold_return_since = None
             self._fan_adapt_last_up_bt15 = None
             self._fan_adapt_last_up_q = None
             self._fan_adapt_last_up_rpm = None
@@ -1319,6 +1328,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # Post-defrost transient: BT15 is deep negative while the
             # evaporator warms up — the settle window holds the level.
             self._fan_adapt_return_since = None
+            self._fan_adapt_hold_return_since = None
             return
         poll_seconds = (
             self.update_interval.total_seconds() if self.update_interval else 120.0
@@ -1462,6 +1472,16 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._fan_adapt_return_since is not None
             and mono - self._fan_adapt_return_since >= FAN_RETURN_DWELL_SECONDS
         )
+        if current > base and bt15 > FAN_HOLD_RETURN_BT15_C:
+            if self._fan_adapt_hold_return_since is None:
+                self._fan_adapt_hold_return_since = mono
+        else:
+            self._fan_adapt_hold_return_since = None
+        hold_return_ready = (
+            self._fan_adapt_hold_return_since is not None
+            and mono - self._fan_adapt_hold_return_since
+            >= FAN_HOLD_RETURN_DWELL_SECONDS
+        )
         predicted = predict_bt15(self._fan_adapt_model, rpm, bt14, outdoor)
         step_estimate, step_source = estimate_fan_step_effect_c(
             rpm, self._fan_adapt_step_trials
@@ -1516,6 +1536,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 last_up_rpm=self._fan_adapt_last_up_rpm,
                 flow=flow,
                 return_ready=return_ready,
+                hold_return_ready=hold_return_ready,
+                step_effect_c=lambda r: estimate_fan_step_drop_c(
+                    r, self._fan_adapt_step_trials
+                ),
                 rpm_tolerance=rpm_tolerance,
             )
         self._fan_adapt_model_last = {
@@ -1534,6 +1558,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
                 # level, so the retry waits for BT15 to fall
                 # BT15_EFFECT_RETRY_C below it instead of oscillating.
                 self._fan_adapt_return_since = None
+                self._fan_adapt_hold_return_since = None
                 if target > current:
                     self._fan_adapt_last_up_bt15 = bt15
                     self._fan_adapt_last_up_q = air_heat_index(flow, bt14, bt15)

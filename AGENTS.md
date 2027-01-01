@@ -164,8 +164,12 @@ valid. Mechanics: `docs/client-library.md`.
   as fallback (numbers and the additive `step_trials` store key:
   `docs/qe-architecture.md`). A defrost or compressor stop shorter
   than 15 min keeps the adapted level (no base rewrite mid-defrost); BT15
-  above +0.3 °C for 15 min returns one step toward the base; disable, unload,
-  removal and longer stops still restore the base. BT15 is the only regulation
+  above +0.3 °C for 15 min returns one step toward the base, and a raised level
+  that stays above −0.5 °C for 30 min without reaching that edge returns one
+  too (long-hold return, gated on the predicted landing staying above −1 °C
+  using the local trial median or prior + 0.25 K; numbers in
+  `docs/qe-architecture.md`); disable,
+  unload, removal and longer stops still restore the base. BT15 is the only regulation
   signal; BT22's DHW full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
 - Sessions: cloud uses `async_get_clientsession(hass)` (never own one); Modbus
   uses HA 2026.9 `async_get_unit` and the client never opens/closes TCP. Poll
