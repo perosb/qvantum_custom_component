@@ -534,6 +534,7 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
     from .ventilation import fan_self_calibration_summary
 
     return_since = getattr(coordinator, "_fan_adapt_return_since", None)
+    hold_return_since = getattr(coordinator, "_fan_adapt_hold_return_since", None)
     info = getattr(coordinator, "_fan_adapt_step_effect_info", None)
     trials = getattr(coordinator, "_fan_adapt_step_trials", None)
     model = getattr(coordinator, "_fan_adapt_model", None)
@@ -556,6 +557,11 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
         "return_dwell_seconds": (
             round(time.monotonic() - return_since, 1)
             if isinstance(return_since, (int, float))
+            else None
+        ),
+        "hold_return_dwell_seconds": (
+            round(time.monotonic() - hold_return_since, 1)
+            if isinstance(hold_return_since, (int, float))
             else None
         ),
         "step_effect": {
