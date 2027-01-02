@@ -344,6 +344,13 @@ class QvantumFanAdaptSwitch(QvantumEntity, SwitchEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         self_calibration = self.coordinator.fan_adapt_self_calibration_summary()
+        vent = self.coordinator.fan_adapt_vent_summary()
+        flow_m3h = vent.get("flow_m3h")
+        flow_l_s = (
+            round(float(flow_m3h) / 3.6, 1)
+            if isinstance(flow_m3h, (int, float)) and not isinstance(flow_m3h, bool)
+            else None
+        )
         return {
             "base_pct": self.coordinator.fan_adapt_base_pct,
             "ceiling_pct": self.coordinator.fan_adapt_ceiling_pct,
@@ -353,6 +360,15 @@ class QvantumFanAdaptSwitch(QvantumEntity, SwitchEntity):
             "model": self.coordinator.fan_adapt_model_summary(),
             "step_effect": self_calibration["step_effect"],
             "rpm_guard": self_calibration["rpm_guard"],
+            # Fleet-evaluation data in the unit Swedish ventilation uses (l/s;
+            # the summary exports flow_m3h): 1 m3/h = 0.2778 l/s.
+            "duty": self.coordinator.fan_adapt_duty_summary(),
+            "vent": {
+                "flow_l_s": flow_l_s,
+                "vent_w_per_k": vent.get("vent_w_per_k"),
+                "delta_k": vent.get("delta_k"),
+                "coverage_h": vent.get("coverage_h"),
+            },
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:

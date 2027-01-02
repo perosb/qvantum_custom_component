@@ -1443,6 +1443,13 @@ class TestFanAdaptSwitchAttributes:
         }
         assert attrs["rpm_guard"]["from_model"] is True
         assert attrs["rpm_guard"]["max_rpm_delta"] == pytest.approx(50.0)
+        assert attrs["duty"] == {"active_min_24h": 0.0, "above_base_min_24h": 0.0}
+        assert attrs["vent"] == {
+            "flow_l_s": None,
+            "vent_w_per_k": None,
+            "delta_k": None,
+            "coverage_h": None,
+        }
 
 
 class TestVentAndDuty:
@@ -1770,3 +1777,37 @@ class TestVentAndDuty:
         values["compressorenergy"] += 0.01
         coordinator._calculate_vent_estimate(values)
         assert coordinator._vent_balance.buckets
+
+
+    @pytest.mark.asyncio
+    async def test_switch_exposes_duty_and_vent_in_l_s(self, coordinator):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        coordinator.fan_adapt_vent_summary = lambda: {
+            "flow_m3h": 192.3,
+            "vent_w_per_k": 64.4,
+            "delta_k": 26.6,
+            "coverage_h": 0.99,
+        }
+        coordinator.fan_adapt_duty_summary = lambda: {
+            "active_min_24h": 265.1,
+            "above_base_min_24h": 183.0,
+        }
+        entity = QvantumFanAdaptSwitch(
+            coordinator,
+            DeviceInfo(
+                identifiers={("qvantum", "qvantum-test")},
+                manufacturer="Qvantum",
+                model="QE-6",
+            ),
+        )
+        attrs = entity.extra_state_attributes
+        assert attrs["duty"] == {
+            "active_min_24h": 265.1,
+            "above_base_min_24h": 183.0,
+        }
+        assert attrs["vent"] == {
+            "flow_l_s": pytest.approx(53.4),
+            "vent_w_per_k": 64.4,
+            "delta_k": 26.6,
+            "coverage_h": 0.99,
+        }

@@ -171,7 +171,8 @@ valid. Mechanics: `docs/client-library.md`.
   `docs/qe-architecture.md`); the schema-38 `fan_adapt.duty`/`vent` blocks are
   evaluation data only (vent flow from the steady-heating counter balance, QE
   polls on the same sample set) and never feed `fan_step`, whose BT15 band
-  stays a documented proxy; disable,
+  stays a documented proxy; the switch attributes expose them as `duty` and
+  `vent` with `flow_l_s`; disable,
   unload, removal and longer stops still restore the base. BT15 is the only regulation
   signal; BT22's DHW full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
 - Sessions: cloud uses `async_get_clientsession(hass)` (never own one); Modbus
