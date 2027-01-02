@@ -559,6 +559,13 @@ def test_a_cloud_sensor_mode_name_is_exported_as_the_register_value() -> None:
                 "estimate_c": 0.6,
             },
             "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
+            "duty": {"active_min_24h": 120.0, "above_base_min_24h": 45.5},
+            "vent": {
+                "flow_m3h": 180.5,
+                "vent_w_per_k": 60.5,
+                "delta_k": 19.8,
+                "coverage_h": 1.5,
+            },
         },
     )["fan_adapt"] == {
         "enabled": True,
@@ -567,6 +574,13 @@ def test_a_cloud_sensor_mode_name_is_exported_as_the_register_value() -> None:
         "model": {"valid": True, "n": 300, "residual_sd": 1.2, "r2": 0.88},
         "step_effect": {"source": "learned", "trials_n": 5, "estimate_c": 0.6},
         "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
+        "duty": {"active_min_24h": 120.0, "above_base_min_24h": 45.5},
+        "vent": {
+            "flow_m3h": 180.5,
+            "vent_w_per_k": 60.5,
+            "delta_k": 19.8,
+            "coverage_h": 1.5,
+        },
     }
     # Unknown source strings stay unset rather than travelling as free text.
     assert plant_summary(
@@ -591,7 +605,7 @@ def test_plant_carries_only_the_whitelisted_settings() -> None:
     plant = plant_summary(VALUES)
 
     assert set(plant) == set(PLANT_KEYS) | {"fan_adapt"}
-    # The fan_adapt sub-block (schema 36, extended in 37) defaults to
+    # The fan_adapt sub-block (schema 36, extended in 37 and 38) defaults to
     # disabled/unset.
     assert plant["fan_adapt"] == {
         "enabled": False,
@@ -600,6 +614,13 @@ def test_plant_carries_only_the_whitelisted_settings() -> None:
         "model": {"valid": False, "n": None, "residual_sd": None, "r2": None},
         "step_effect": {"source": None, "trials_n": 0, "estimate_c": None},
         "rpm_guard": {"from_model": False, "max_rpm_delta": 50.0},
+        "duty": {"active_min_24h": None, "above_base_min_24h": None},
+        "vent": {
+            "flow_m3h": None,
+            "vent_w_per_k": None,
+            "delta_k": None,
+            "coverage_h": None,
+        },
     }
     assert plant["room_comp_factor"] == 5.0
     assert plant["sensor_mode"] == 4
@@ -1105,6 +1126,16 @@ async def test_build_summary_exports_the_fan_self_calibration_fields():
             },
             "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
         },
+        fan_adapt_vent_summary=lambda: {
+            "flow_m3h": 180.5,
+            "vent_w_per_k": 60.5,
+            "delta_k": 19.8,
+            "coverage_h": 1.5,
+        },
+        fan_adapt_duty_summary=lambda: {
+            "active_min_24h": 120.0,
+            "above_base_min_24h": 45.5,
+        },
     )
     runtime = SimpleNamespace(
         coordinator=coordinator,
@@ -1131,6 +1162,13 @@ async def test_build_summary_exports_the_fan_self_calibration_fields():
         "model": {"valid": True, "n": 300, "residual_sd": 1.2, "r2": 0.88},
         "step_effect": {"source": "learned", "trials_n": 5, "estimate_c": 0.6},
         "rpm_guard": {"from_model": True, "max_rpm_delta": 55.6},
+        "duty": {"active_min_24h": 120.0, "above_base_min_24h": 45.5},
+        "vent": {
+            "flow_m3h": 180.5,
+            "vent_w_per_k": 60.5,
+            "delta_k": 19.8,
+            "coverage_h": 1.5,
+        },
     }
 
 

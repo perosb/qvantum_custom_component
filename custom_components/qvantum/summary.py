@@ -512,7 +512,16 @@ _ENTITY_PREFIXES = (
 #: `rpm_guard` (`from_model`, `max_rpm_delta` — whether the confounder guard's
 #: tolerance comes from the installation's own model slope or the QE-6
 #: fallback). Additive; answers whether self-calibration is active in the fleet.
-SUMMARY_SCHEMA_VERSION = 37
+#: v38 adds the fleet evaluation data for adaptive fan: `plant.fan_adapt.duty`
+#: (`active_min_24h`, `above_base_min_24h` — how long the regulation was
+#: active and how much of that time the fan sat above the commissioned base;
+#: a single `fan_speed_2` snapshot cannot say this) and
+#: `plant.fan_adapt.vent` (`flow_m3h`, `vent_w_per_k`, `delta_k`, `coverage_h`
+#: — the per-installation airflow estimate from the steady-heating evaporator
+#: heat balance and the implied ventilation heat-loss coefficient, all null
+#: below the 30-minute coverage gate). Additive; evaluation only, nothing in
+#: the control loop reads it.
+SUMMARY_SCHEMA_VERSION = 38
 
 #: Plant settings that describe the control loops. Everything else in the
 #: payload is identified, not configured.
@@ -751,6 +760,10 @@ def _fan_adapt_summary(fan_adapt: Mapping[str, Any] | None) -> dict[str, Any]:
     rpm_guard = rpm_guard if isinstance(rpm_guard, Mapping) else {}
     trials_n = _number(step_effect.get("trials_n"))
     max_rpm_delta = _number(rpm_guard.get("max_rpm_delta"))
+    vent = fan_adapt.get("vent")
+    vent = vent if isinstance(vent, Mapping) else {}
+    duty = fan_adapt.get("duty")
+    duty = duty if isinstance(duty, Mapping) else {}
     return {
         "enabled": fan_adapt.get("enabled") is True,
         "base_pct": _number(fan_adapt.get("base_pct")),
@@ -769,6 +782,16 @@ def _fan_adapt_summary(fan_adapt: Mapping[str, Any] | None) -> dict[str, Any]:
         "rpm_guard": {
             "from_model": rpm_guard.get("from_model") is True,
             "max_rpm_delta": max_rpm_delta if max_rpm_delta is not None else 50.0,
+        },
+        "duty": {
+            "active_min_24h": _number(duty.get("active_min_24h")),
+            "above_base_min_24h": _number(duty.get("above_base_min_24h")),
+        },
+        "vent": {
+            "flow_m3h": _number(vent.get("flow_m3h")),
+            "vent_w_per_k": _number(vent.get("vent_w_per_k")),
+            "delta_k": _number(vent.get("delta_k")),
+            "coverage_h": _number(vent.get("coverage_h")),
         },
     }
 
@@ -1503,6 +1526,16 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
             if hasattr(coordinator, "fan_adapt_self_calibration_summary")
             else {}
         )
+        vent_summary = (
+            coordinator.fan_adapt_vent_summary()
+            if hasattr(coordinator, "fan_adapt_vent_summary")
+            else {}
+        )
+        duty_summary = (
+            coordinator.fan_adapt_duty_summary()
+            if hasattr(coordinator, "fan_adapt_duty_summary")
+            else {}
+        )
         return build_summary(
             version=VERSION,
             transport=transport_kind(coordinator),
@@ -1525,6 +1558,8 @@ async def async_build_summary(hass: HomeAssistant) -> dict[str, Any] | None:
                 ),
                 "step_effect": self_calibration.get("step_effect"),
                 "rpm_guard": self_calibration.get("rpm_guard"),
+                "vent": vent_summary,
+                "duty": duty_summary,
             },
             curve=getattr(runtime, "curve_coordinator", None),
             efficiency=getattr(efficiency, "data", None),

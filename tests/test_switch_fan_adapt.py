@@ -1,7 +1,7 @@
 """Tests for the adaptive fan regulation wiring on the main coordinator."""
 
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -1443,3 +1443,330 @@ class TestFanAdaptSwitchAttributes:
         }
         assert attrs["rpm_guard"]["from_model"] is True
         assert attrs["rpm_guard"]["max_rpm_delta"] == pytest.approx(50.0)
+
+
+class TestVentAndDuty:
+    @pytest.mark.asyncio
+    async def test_vent_estimate_from_steady_heating_polls(
+        self, coordinator, monkeypatch
+    ):
+        now = [datetime(2026, 1, 1, 12, 0, tzinfo=UTC)]
+        monkeypatch.setattr(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            lambda: now[0],
+        )
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.time",
+            lambda: now[0].timestamp(),
+        )
+        values = _values(
+            bt14=20.8,
+            bt15=0.8,
+            compressormeasuredspeed=1500,
+            hp_status=HP_STATUS_HEATING,
+            heatingenergy=10.0,
+            compressorenergy=5.0,
+        )
+        coordinator._calculate_vent_estimate(values)
+        assert coordinator.fan_adapt_vent_summary()["flow_m3h"] is None
+        for _ in range(30):
+            now[0] += timedelta(seconds=60)
+            values["heatingenergy"] += 0.02  # 1200 W thermal
+            values["compressorenergy"] += 0.01  # 600 W compressor
+            coordinator._calculate_vent_estimate(values)
+        summary = coordinator.fan_adapt_vent_summary()
+        assert summary["coverage_h"] == pytest.approx(0.5)
+        assert summary["delta_k"] == pytest.approx(20.0)
+        # Residual 600 W over 20 K at rho*cp 1206 -> 89.55 m3/h, 30 W/K.
+        assert summary["flow_m3h"] == pytest.approx(89.55, rel=1e-3)
+        assert summary["vent_w_per_k"] == pytest.approx(30.0, rel=1e-3)
+
+    @pytest.mark.asyncio
+    async def test_vent_estimate_rejects_ineligible_polls(
+        self, coordinator, monkeypatch
+    ):
+        now = [datetime(2026, 1, 1, 12, 0, tzinfo=UTC)]
+        monkeypatch.setattr(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            lambda: now[0],
+        )
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.time",
+            lambda: now[0].timestamp(),
+        )
+        cases = [
+            {"hp_status": HP_STATUS_HOT_WATER},
+            {"hp_status": HP_STATUS_HEATING, "additiondemand": 1},
+            {"hp_status": HP_STATUS_HEATING, "compressormeasuredspeed": 0},
+            {"hp_status": HP_STATUS_HEATING, "bt14": 0.0, "bt15": 0.5},
+        ]
+        for case in cases:
+            values = _values(
+                bt14=20.8,
+                bt15=0.8,
+                compressormeasuredspeed=1500,
+                hp_status=HP_STATUS_HEATING,
+                heatingenergy=10.0,
+                compressorenergy=5.0,
+            )
+            values.update(case)
+            coordinator._calculate_vent_estimate(values)
+            for _ in range(3):
+                now[0] += timedelta(seconds=60)
+                values["heatingenergy"] += 0.02
+                values["compressorenergy"] += 0.01
+                coordinator._calculate_vent_estimate(values)
+            assert coordinator.fan_adapt_vent_summary()["flow_m3h"] is None
+        # QG water temperatures are not an air-side balance.
+        coordinator._device = {"id": "dev1", "model": "QG-14"}
+        values = _values(
+            bt14=20.8,
+            bt15=0.8,
+            compressormeasuredspeed=1500,
+            hp_status=HP_STATUS_HEATING,
+            heatingenergy=10.0,
+            compressorenergy=5.0,
+        )
+        coordinator._calculate_vent_estimate(values)
+        now[0] += timedelta(seconds=60)
+        values["heatingenergy"] += 0.02
+        values["compressorenergy"] += 0.01
+        coordinator._calculate_vent_estimate(values)
+        assert coordinator.fan_adapt_vent_summary()["flow_m3h"] is None
+
+    @pytest.mark.asyncio
+    async def test_duty_accumulates_and_survives_restore(
+        self, coordinator, monkeypatch
+    ):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        mono = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: mono[0],
+        )
+        fixed_now = time.time()
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.time",
+            lambda: fixed_now,
+        )
+        values = _values(
+            bt15=0.5,
+            fan_speed_2=70,
+            compressormeasuredspeed=1500,
+            hp_status=HP_STATUS_HEATING,
+        )
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator.fan_adapt_duty_summary() == {
+            "active_min_24h": 0.0,
+            "above_base_min_24h": 0.0,
+        }
+        mono[0] += 60.0
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator.fan_adapt_duty_summary() == {
+            "active_min_24h": 1.0,
+            "above_base_min_24h": 1.0,
+        }
+        mono[0] += 60.0
+        values["fan_speed_2"] = 65
+        await coordinator._async_fan_adapt_step(values)
+        summary = coordinator.fan_adapt_duty_summary()
+        assert summary == {
+            "active_min_24h": 2.0,
+            "above_base_min_24h": 1.0,
+        }
+        restored = _make_coordinator()
+        restored._restore_fan_adapt_duty(coordinator._fan_adapt_duty_rows())
+        assert restored.fan_adapt_duty_summary() == summary
+
+    @pytest.mark.asyncio
+    async def test_duty_not_booked_through_defrost(self, coordinator, monkeypatch):
+        await coordinator.async_set_fan_adapt_enabled(True)
+        mono = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.monotonic",
+            lambda: mono[0],
+        )
+        fixed_now = time.time()
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.time",
+            lambda: fixed_now,
+        )
+        values = _values(
+            bt15=0.5,
+            fan_speed_2=70,
+            compressormeasuredspeed=1500,
+            hp_status=HP_STATUS_HEATING,
+            time_to_defrost=0,
+        )
+        await coordinator._async_fan_adapt_step(values)
+        mono[0] += 60.0
+        values["time_to_defrost"] = 1
+        await coordinator._async_fan_adapt_step(values)
+        mono[0] += 60.0
+        values["time_to_defrost"] = 0
+        await coordinator._async_fan_adapt_step(values)
+        assert coordinator.fan_adapt_duty_summary() == {
+            "active_min_24h": 0.0,
+            "above_base_min_24h": 0.0,
+        }
+
+    @pytest.mark.asyncio
+    async def test_cop_snapshot_persists_vent_and_duty_and_restores(
+        self, coordinator
+    ):
+        now_ts = time.time()
+        hour = int(now_ts // 3600) * 3600
+        coordinator._fan_adapt_duty = {hour: [120.0, 60.0]}
+        coordinator._vent_balance.add(
+            now_ts=now_ts,
+            elapsed_s=60.0,
+            residual_kwh=0.01,
+            delta_k=20.0,
+        )
+        coordinator._cop_store.async_save = AsyncMock()
+        coordinator._last_cop_persist_at = -1e9
+        await coordinator._persist_cop_state()
+        payload = coordinator._cop_store.async_save.call_args[0][0]
+        assert payload["fan_adapt_duty"] == [[float(hour), 120.0, 60.0]]
+        assert "vent_balance_window" in payload
+        restored = _make_coordinator()
+        restored._cop_store.async_load = AsyncMock(return_value=payload)
+        await restored.async_restore_cop_state()
+        assert restored._fan_adapt_duty_rows() == [[float(hour), 120.0, 60.0]]
+        assert restored._vent_balance.buckets
+
+
+    @pytest.mark.asyncio
+    async def test_vent_balance_accumulates_signed_counter_steps(
+        self, coordinator, monkeypatch
+    ):
+        now = [datetime(2026, 1, 1, 12, 0, tzinfo=UTC)]
+        monkeypatch.setattr(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            lambda: now[0],
+        )
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.time",
+            lambda: now[0].timestamp(),
+        )
+        values = _values(
+            bt14=20.8,
+            bt15=0.8,
+            compressormeasuredspeed=1500,
+            hp_status=HP_STATUS_HEATING,
+            heatingenergy=10.0,
+            compressorenergy=5.0,
+        )
+        coordinator._calculate_vent_estimate(values)
+        # Alternate the 0.1 kWh counters: a heating-only step gives a positive
+        # residual, the next compressor-only step a negative one. Dropping the
+        # negative polls would double the mean residual.
+        for i in range(60):
+            now[0] += timedelta(seconds=60)
+            if i % 2 == 0:
+                values["heatingenergy"] += 0.03
+            else:
+                values["compressorenergy"] += 0.01
+            coordinator._calculate_vent_estimate(values)
+        summary = coordinator.fan_adapt_vent_summary()
+        # Net +0.02 kWh over 120 s = 600 W mean residual, 20 K drop -> 89.55 m3/h.
+        assert summary["flow_m3h"] == pytest.approx(89.55, rel=1e-3)
+        assert summary["vent_w_per_k"] == pytest.approx(30.0, rel=1e-3)
+
+    @pytest.mark.asyncio
+    async def test_vent_balance_does_not_book_skipped_poll(
+        self, coordinator, monkeypatch
+    ):
+        now = [datetime(2026, 1, 1, 12, 0, tzinfo=UTC)]
+        monkeypatch.setattr(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            lambda: now[0],
+        )
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.time",
+            lambda: now[0].timestamp(),
+        )
+        values = _values(
+            bt14=20.8,
+            bt15=0.8,
+            compressormeasuredspeed=1500,
+            hp_status=HP_STATUS_HEATING,
+            heatingenergy=10.0,
+            compressorenergy=5.0,
+        )
+        coordinator._calculate_vent_estimate(values)
+        for _ in range(30):
+            now[0] += timedelta(seconds=60)
+            values["heatingenergy"] += 0.02
+            values["compressorenergy"] += 0.01
+            coordinator._calculate_vent_estimate(values)
+        before = coordinator._vent_balance.coverage_seconds(now[0].timestamp())
+        assert before == pytest.approx(1800.0)
+        # One ineligible poll breaks the consecutive chain.
+        now[0] += timedelta(seconds=60)
+        values["hp_status"] = HP_STATUS_HOT_WATER
+        coordinator._calculate_vent_estimate(values)
+        # The next eligible poll must not book the skipped interval.
+        now[0] += timedelta(seconds=60)
+        values["hp_status"] = HP_STATUS_HEATING
+        values["heatingenergy"] += 0.02
+        values["compressorenergy"] += 0.01
+        coordinator._calculate_vent_estimate(values)
+        assert coordinator._vent_balance.coverage_seconds(
+            now[0].timestamp()
+        ) == pytest.approx(before)
+
+    @pytest.mark.asyncio
+    async def test_vent_settle_tracked_with_adaptive_fan_disabled(
+        self, coordinator, monkeypatch
+    ):
+        now = [datetime(2026, 1, 1, 12, 0, tzinfo=UTC)]
+        mono = [1000.0]
+        monkeypatch.setattr(
+            "custom_components.qvantum.calculations.dt_util.utcnow",
+            lambda: now[0],
+        )
+        monkeypatch.setattr(
+            "custom_components.qvantum.calculations.time.monotonic",
+            lambda: mono[0],
+        )
+        monkeypatch.setattr(
+            "custom_components.qvantum.coordinator.time.time",
+            lambda: now[0].timestamp(),
+        )
+        values = _values(
+            bt14=20.8,
+            bt15=0.8,
+            compressormeasuredspeed=1500,
+            hp_status=HP_STATUS_DEFROSTING,
+            heatingenergy=10.0,
+            compressorenergy=5.0,
+        )
+        assert coordinator.fan_adapt_enabled is False
+        coordinator._calculate_vent_estimate(values)
+        # Flag falls at mono=1000; the 10-minute settle must block booking.
+        values["hp_status"] = HP_STATUS_HEATING
+        now[0] += timedelta(seconds=60)
+        mono[0] += 60.0
+        values["heatingenergy"] += 0.02
+        values["compressorenergy"] += 0.01
+        coordinator._calculate_vent_estimate(values)
+        assert coordinator._vent_balance.buckets == {}
+        now[0] += timedelta(seconds=60)
+        mono[0] += 60.0
+        values["heatingenergy"] += 0.02
+        values["compressorenergy"] += 0.01
+        coordinator._calculate_vent_estimate(values)
+        assert coordinator._vent_balance.buckets == {}
+        # After the settle window an eligible pair books again.
+        now[0] += timedelta(seconds=700)
+        mono[0] += 700.0
+        values["heatingenergy"] += 0.02
+        values["compressorenergy"] += 0.01
+        coordinator._calculate_vent_estimate(values)
+        now[0] += timedelta(seconds=60)
+        mono[0] += 60.0
+        values["heatingenergy"] += 0.02
+        values["compressorenergy"] += 0.01
+        coordinator._calculate_vent_estimate(values)
+        assert coordinator._vent_balance.buckets

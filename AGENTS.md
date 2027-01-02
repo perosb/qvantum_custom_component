@@ -168,7 +168,10 @@ valid. Mechanics: `docs/client-library.md`.
   that stays above −0.5 °C for 30 min without reaching that edge returns one
   too (long-hold return, gated on the predicted landing staying above −1 °C
   using the local trial median or prior + 0.25 K; numbers in
-  `docs/qe-architecture.md`); disable,
+  `docs/qe-architecture.md`); the schema-38 `fan_adapt.duty`/`vent` blocks are
+  evaluation data only (vent flow from the steady-heating counter balance, QE
+  polls on the same sample set) and never feed `fan_step`, whose BT15 band
+  stays a documented proxy; disable,
   unload, removal and longer stops still restore the base. BT15 is the only regulation
   signal; BT22's DHW full-load anomaly is documented in `docs/qe-architecture.md` §3.2.
 - Sessions: cloud uses `async_get_clientsession(hass)` (never own one); Modbus

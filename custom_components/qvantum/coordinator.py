@@ -85,7 +85,7 @@ from .efficiency import (
 from .extra_dhw import ExtraDhwTimer, async_apply_extra_tap_water
 from .heating_curve import room_reading_is_plausible
 from .house_room import normalized_offset, select_house_room
-from .plant_analytics import DhwMeterWindow, HeatingPowerWindow
+from .plant_analytics import DhwMeterWindow, HeatingPowerWindow, VentBalanceWindow
 from .ventilation import (
     BT15_EFFECT_RETRY_C,
     BT15_HIGH_C,
@@ -102,6 +102,7 @@ from .ventilation import (
     FAN_RETURN_DWELL_SECONDS,
     FAN_STEP_TRIAL_MAX,
     FAN_STOP_RESTORE_SECONDS,
+    VENT_MIN_COVERAGE_SECONDS,
     air_heat_index,
     default_ceiling_pct,
     estimate_fan_step_drop_c,
@@ -117,6 +118,8 @@ from .ventilation import (
     qe_fan_adapt_family,
     rpm_effect_tolerance,
     step_effect,
+    vent_flow_m3h,
+    vent_w_per_k,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -474,6 +477,19 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         # `(P_thermal − P_elec) / P_elec` computable per installation, which is
         # the only way to spot a pump that is starved of air from a pool row.
         self._air_delta_mean = HeatingPowerWindow()
+        # Steady-heating evaporator heat balance for the ventilation-flow
+        # estimate (signed residual energy and air-side drop on consecutive
+        # eligible polls only). Evaluation data; never read by fan_step.
+        self._vent_balance = VentBalanceWindow()
+        self._vent_last_sample: tuple | None = None
+        self._vent_defrost_was_active = False
+        self._vent_defrost_off_ts: float | None = None
+        # Adaptive-fan duty over the last 24 hourly buckets: active seconds
+        # (compressor running in heating/DHW with regulation active) and
+        # seconds above the commissioned base. Persisted with the COP snapshot.
+        self._fan_adapt_duty: dict[int, list[float]] = {}
+        self._fan_adapt_duty_last_mono: float | None = None
+        self._fan_adapt_duty_prev_active: bool = False
         # Effective tank volume identified from element-only charges; None until
         # one has been measured, and persisted with the COP snapshot.
         self._dhw_tank_liters: float | None = None
@@ -870,6 +886,77 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             time.time(),
         )
 
+    def fan_adapt_vent_summary(self) -> dict[str, Any]:
+        """Estimated ventilation flow/loss from the steady-heating balance."""
+        now_ts = time.time()
+        coverage = self._vent_balance.coverage_seconds(now_ts)
+        empty = {
+            "flow_m3h": None,
+            "vent_w_per_k": None,
+            "delta_k": None,
+            "coverage_h": None,
+        }
+        if coverage < VENT_MIN_COVERAGE_SECONDS:
+            return empty
+        residual_w = self._vent_balance.mean_residual_w(now_ts)
+        delta_k = self._vent_balance.mean_delta_k(now_ts)
+        flow = vent_flow_m3h(residual_w, delta_k)
+        if flow is None or delta_k is None:
+            return empty
+        loss = vent_w_per_k(flow)
+        return {
+            "flow_m3h": round(flow, 1),
+            "vent_w_per_k": round(loss, 1) if loss is not None else None,
+            "delta_k": round(delta_k, 2),
+            "coverage_h": round(coverage / 3600.0, 2),
+        }
+
+    def _prune_fan_adapt_duty(self, now_ts: float) -> None:
+        cutoff = int(now_ts // 3600) * 3600 - 23 * 3600
+        for hour in [h for h in self._fan_adapt_duty if h < cutoff]:
+            del self._fan_adapt_duty[hour]
+
+    def _fan_adapt_duty_rows(self) -> list[list[float]]:
+        return [
+            [float(hour), round(slot[0], 3), round(slot[1], 3)]
+            for hour, slot in sorted(self._fan_adapt_duty.items())
+        ]
+
+    def _restore_fan_adapt_duty(self, rows: object) -> None:
+        duty: dict[int, list[float]] = {}
+        if isinstance(rows, (list, tuple)):
+            for row in rows:
+                if not isinstance(row, (list, tuple)) or len(row) != 3:
+                    continue
+                hour, active, above = row
+                if any(
+                    isinstance(v, bool) or not isinstance(v, (int, float))
+                    for v in (hour, active, above)
+                ):
+                    continue
+                if active < 0 or above < 0:
+                    continue
+                key = int(hour // 3600) * 3600
+                slot = duty.setdefault(key, [0.0, 0.0])
+                slot[0] += float(active)
+                slot[1] += min(float(above), slot[0])
+        now_ts = time.time()
+        current_hour = int(now_ts // 3600) * 3600
+        self._fan_adapt_duty = {
+            hour: slot for hour, slot in duty.items() if hour <= current_hour + 3600
+        }
+        self._prune_fan_adapt_duty(now_ts)
+
+    def fan_adapt_duty_summary(self) -> dict[str, float]:
+        """Active minutes and minutes above the base over the 24 h buckets."""
+        self._prune_fan_adapt_duty(time.time())
+        active = sum(slot[0] for slot in self._fan_adapt_duty.values())
+        above = sum(slot[1] for slot in self._fan_adapt_duty.values())
+        return {
+            "active_min_24h": round(active / 60.0, 1),
+            "above_base_min_24h": round(above / 60.0, 1),
+        }
+
     def _fan_adapt_allowed_for(self, values: Mapping[str, Any]) -> bool:
         model = self._device.get("model") if isinstance(self._device, dict) else None
         return qe_fan_adapt_allowed(model, values, curated_payload=is_cloud(self))
@@ -1146,6 +1233,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # new pump. The family check (not the full entity gate) keeps a
             # QE whose payload lost one input on the base-restore path below.
             return
+        mono_now = time.monotonic()
+        duty_prev_mono = self._fan_adapt_duty_last_mono
+        duty_was_active = self._fan_adapt_duty_prev_active
+        self._fan_adapt_duty_last_mono = mono_now
+        self._fan_adapt_duty_prev_active = False
         if self._fan_adapt_restore_pending:
             # A disable/unload base restore that has not applied yet is
             # retried here, once per poll, until it lands.
@@ -1176,7 +1268,6 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             for key in ("compressormeasuredspeed", "compressor_power")
         )
         running = speed_present and _compressor_running(values)
-        mono_now = time.monotonic()
         # Same coercion as _count_defrosts: payload flags are not guaranteed
         # to arrive as int/bool on every transport. A missing or unparseable
         # flag is not evidence of "no defrost": the creation gate refuses
@@ -1333,6 +1424,21 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         poll_seconds = (
             self.update_interval.total_seconds() if self.update_interval else 120.0
         )
+        # Active regulation time: only consecutive ticks that survived the
+        # defrost/settle/inactive returns book duty, so a defrost gap is not
+        # misattributed to "above base". The interval cap rejects a restart or
+        # sleep gap; the previous-active flag rejects the first tick after it.
+        if duty_was_active and duty_prev_mono is not None:
+            elapsed = mono_now - duty_prev_mono
+            if 0.0 < elapsed <= max(2.0 * poll_seconds, 300.0):
+                now_ts = time.time()
+                hour = int(now_ts // 3600) * 3600
+                slot = self._fan_adapt_duty.setdefault(hour, [0.0, 0.0])
+                slot[0] += elapsed
+                if current > base:
+                    slot[1] += elapsed
+                self._prune_fan_adapt_duty(now_ts)
+        self._fan_adapt_duty_prev_active = True
         seconds_since = (
             time.monotonic() - self._fan_adapt_last_write_ts
             if self._fan_adapt_last_write_ts is not None
@@ -1700,6 +1806,10 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
         self._air_delta_mean = HeatingPowerWindow.from_state(
             data.get("air_delta_window"), now_ts=now_ts
         )
+        self._vent_balance = VentBalanceWindow.from_state(
+            data.get("vent_balance_window"), now_ts=now_ts
+        )
+        self._restore_fan_adapt_duty(data.get("fan_adapt_duty"))
         if self._cop_last:
             _LOGGER.debug("Restored COP snapshot: %s", self._cop_last)
         if self._cop_history:
@@ -2106,6 +2216,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             or any(self._cop_last.get(key) is not None for key in _COP_KEYS)
             or len(self._cop_history) > 1
             or self._heating_power_mean.buckets
+            or self._vent_balance.buckets
+            or self._fan_adapt_duty
         ):
             # Nothing has been computed yet; do not write an empty snapshot on
             # every boot.
@@ -2135,6 +2247,8 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             "heating_power_window": self._heating_power_mean.as_state(),
             "compressor_power_window": self._compressor_power_mean.as_state(),
             "air_delta_window": self._air_delta_mean.as_state(),
+            "vent_balance_window": self._vent_balance.as_state(),
+            "fan_adapt_duty": self._fan_adapt_duty_rows(),
         }
         try:
             await self._cop_store.async_save(payload)
@@ -2173,6 +2287,11 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             self._heating_power_mean.signature(),
             self._compressor_power_mean.signature(),
             self._air_delta_mean.signature(),
+            self._vent_balance.signature(),
+            tuple(
+                (hour, round(slot[0]), round(slot[1]))
+                for hour, slot in sorted(self._fan_adapt_duty.items())
+            ),
         )
 
     def _cop_time_iso(self, key: str) -> str | None:
@@ -3044,6 +3163,7 @@ class QvantumDataUpdateCoordinator(QvantumCalculationsMixin, DataUpdateCoordinat
             # a mean over the window *is* the energy over the window. Measured 2026-11-20 on a cloud entry: `heatingpower`
             # derived 1465.7 W and 2368.2 W from 0.1 kWh steps at a 120 s poll.
             self._calculate_heating_power_mean(values)
+            self._calculate_vent_estimate(values)
             # After the windows have moved: the persisted snapshot is what a
             # restart resumes from, and saving it one poll behind would always
             # lose the newest booked interval (the one that can sit on the gate).
