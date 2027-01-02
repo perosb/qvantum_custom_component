@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -37,6 +38,7 @@ from .const import (
     DHW_TANK_LITERS_MAX,
     DHW_TANK_LITERS_MIN,
     DHW_TANK_VOLUME_L,
+    HP_STATUS_DEFROSTING,
     HP_STATUS_HEATING,
     HP_STATUS_HOT_WATER,
     HP_STATUS_IDLE,
@@ -58,6 +60,10 @@ from .efficiency import (
 )
 from .numeric import finite
 from .plant_analytics import dhw_heat_meter_power_w
+from .ventilation import (
+    DEFROST_SETTLE_SECONDS,
+    VENT_MIN_DELTA_K,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -392,6 +398,92 @@ class QvantumCalculationsMixin:
             air_mean = self._air_delta_mean.mean_w(now_ts)
             if air_mean is not None:
                 values["air_delta_mean_k"] = round(air_mean, 1)
+
+    def _calculate_vent_estimate(self, values: dict) -> None:
+        """Book the steady-heating evaporator heat balance for the flow estimate.
+
+        Counter deltas (both counters sampled together) and elapsed time feed
+        a signed, time-weighted 2 h window; the signed residual matters because
+        the 0.1 kWh heating and compressor counters step on different polls and
+        dropping negative polls would bias the mean upward. A poll is eligible
+        only on the QE family (fan regulation is QE-only), heating mode with the
+        compressor turning, no immersion demand, and no defrost or 10-minute
+        post-defrost settle (tracked here independently of whether adaptive fan
+        is enabled). The previous poll must have been eligible too, so a skipped
+        poll or restart gap is never booked; BT14 − BT15 must be >= 1 K on both
+        polls. Evaluation data only — never read by fan_step.
+        """
+        now = dt_util.utcnow()
+        now_ts = now.timestamp()
+        defrost_raw = values.get("time_to_defrost")
+        defrost_active = False
+        if defrost_raw is not None:
+            try:
+                defrost_active = float(defrost_raw) > 0.0
+            except (TypeError, ValueError):
+                defrost_active = False
+        if not defrost_active:
+            defrost_active = values.get("hp_status") == HP_STATUS_DEFROSTING
+        if defrost_active:
+            self._vent_defrost_was_active = True
+            self._vent_defrost_off_ts = None
+        elif getattr(self, "_vent_defrost_was_active", False):
+            self._vent_defrost_was_active = False
+            self._vent_defrost_off_ts = time.monotonic()
+        defrost_off_ts = getattr(self, "_vent_defrost_off_ts", None)
+        settle_active = (
+            isinstance(defrost_off_ts, (int, float))
+            and not isinstance(defrost_off_ts, bool)
+            and time.monotonic() - defrost_off_ts < DEFROST_SETTLE_SECONDS
+        )
+        heating = finite(values.get("heatingenergy"))
+        compressor = finite(values.get("compressorenergy"))
+        air_in = finite(values.get("bt14"))
+        air_out = finite(values.get("bt15"))
+        delta_k = (
+            air_in - air_out if air_in is not None and air_out is not None else None
+        )
+        eligible = (
+            self._fan_adapt_family_for(values)
+            and values.get("hp_status") == HP_STATUS_HEATING
+            and _compressor_running(values)
+            and not _flag(values.get("additiondemand"))
+            and not defrost_active
+            and not settle_active
+            and heating is not None
+            and compressor is not None
+            and delta_k is not None
+            and delta_k >= VENT_MIN_DELTA_K
+        )
+        previous = getattr(self, "_vent_last_sample", None)
+        self._vent_last_sample = (heating, compressor, now, eligible)
+        if (
+            not eligible
+            or not isinstance(previous, tuple)
+            or len(previous) != 4
+        ):
+            return
+        prev_heating, prev_compressor, prev_time, prev_eligible = previous
+        if (
+            not prev_eligible
+            or prev_heating is None
+            or prev_compressor is None
+            or heating is None
+            or compressor is None
+            or delta_k is None
+            or not isinstance(prev_time, datetime)
+        ):
+            return
+        elapsed = (now - prev_time).total_seconds()
+        if elapsed <= 0.0:
+            return
+        residual_kwh = (heating - prev_heating) - (compressor - prev_compressor)
+        self._vent_balance.add(
+            now_ts=now_ts,
+            elapsed_s=elapsed,
+            residual_kwh=residual_kwh,
+            delta_k=delta_k,
+        )
 
     def _calculate_dhw_power(self, values: dict) -> None:
         """Publish dhwpower (W) as the instantaneous draw power.

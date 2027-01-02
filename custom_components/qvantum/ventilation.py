@@ -113,6 +113,16 @@ FAN_RETURN_DWELL_SECONDS = 900.0
 FAN_CEILING_DEFAULT_PCT = 90
 FAN_PCT_MAX = 100
 
+#: Air heat capacity: dry air ~1.2 kg/m³ × 1005 J/kg·K. Used only to turn
+#: the measured evaporator heat balance into an estimated ventilation flow
+#: for evaluation (never as a control signal).
+RHO_CP_AIR_J_M3K = 1206.0
+#: Minimum BT14−BT15 air-side drop for a meaningful flow estimate.
+VENT_MIN_DELTA_K = 1.0
+#: Coverage gate of the steady-heating vent windows (same 30 min as the
+#: load-term window; a shorter sample is not an exportable estimate).
+VENT_MIN_COVERAGE_SECONDS = 1800.0
+
 
 def default_ceiling_pct(base_pct: int) -> int:
     """Default ceiling for a commissioned base value.
@@ -628,6 +638,37 @@ def fan_self_calibration_summary(
             ),
         },
     }
+
+
+def vent_flow_m3h(
+    heat_residual_w: float | None, delta_k: float | None
+) -> float | None:
+    """Estimate ventilation flow (m³/h) from the evaporator heat balance.
+
+    ``heat_residual_w`` is condenser heat minus compressor electrical input;
+    air-side cooling is ``rho_cp · Vdot · (BT14 − BT15)``. Returns ``None``
+    when the residual is non-positive or the air drop is below
+    ``VENT_MIN_DELTA_K`` (counter staircase noise, not a measurement).
+    """
+    if (
+        heat_residual_w is None
+        or delta_k is None
+        or isinstance(heat_residual_w, bool)
+        or isinstance(delta_k, bool)
+        or not math.isfinite(heat_residual_w)
+        or not math.isfinite(delta_k)
+    ):
+        return None
+    if heat_residual_w <= 0.0 or delta_k < VENT_MIN_DELTA_K:
+        return None
+    return 3600.0 * heat_residual_w / (RHO_CP_AIR_J_M3K * delta_k)
+
+
+def vent_w_per_k(flow_m3h: float | None) -> float | None:
+    """Ventilation heat-loss coefficient (W/K) for an estimated air flow."""
+    if flow_m3h is None or isinstance(flow_m3h, bool):
+        return None
+    return RHO_CP_AIR_J_M3K * flow_m3h / 3600.0
 
 
 def rpm_effect_tolerance(model: Mapping[str, Any] | None, now: float) -> float:

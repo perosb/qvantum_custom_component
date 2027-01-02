@@ -594,6 +594,18 @@ async def test_modbus_mode_structure(hass):
             "source": None,
         },
         "rpm_guard": {"from_model": False, "max_rpm_delta": 50.0},
+        "vent": {
+            "flow_m3h": None,
+            "vent_w_per_k": None,
+            "delta_k": None,
+            "coverage_h": None,
+            "balance_window": None,
+        },
+        "duty": {
+            "active_min_24h": None,
+            "above_base_min_24h": None,
+            "buckets": None,
+        },
         "model": None,
     }
     assert result["modbus_link"] == {

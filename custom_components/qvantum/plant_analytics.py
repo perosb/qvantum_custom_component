@@ -520,6 +520,122 @@ class HeatingPowerWindow:
             del self.buckets[bucket]
 
 
+
+@dataclass
+class VentBalanceWindow:
+    """Rolling steady-heating evaporator balance for the vent-flow estimate.
+
+    Unlike ``HeatingPowerWindow`` the residual energy is **signed** — one
+    counter step can arrive a poll before the other (0.1 kWh heatingenergy /
+    compressorenergy counters), so a negative per-poll residual is normal and
+    must be accumulated, not dropped, or the mean is biased upward. Only
+    consecutive eligible polls are passed by the caller, so a skipped poll is
+    never credited; no ``last_ts`` is kept and a restart gap is not booked.
+    """
+
+    buckets: dict[int, list[float]] = field(default_factory=dict)
+
+    def signature(self) -> tuple:
+        return (
+            len(self.buckets),
+            max(self.buckets) if self.buckets else None,
+            round(sum(slot[0] for slot in self.buckets.values()), 6),
+            round(sum(slot[1] for slot in self.buckets.values()), 1),
+            round(sum(slot[2] for slot in self.buckets.values()), 1),
+        )
+
+    def as_state(self) -> list[list[float]]:
+        """Buckets as ``[[bucket_start, residual_kwh, delta_k_s, seconds], ...]``."""
+        return [
+            [
+                float(bucket),
+                round(slot[0], 6),
+                round(slot[1], 3),
+                round(slot[2], 3),
+            ]
+            for bucket, slot in sorted(self.buckets.items())
+        ]
+
+    @classmethod
+    def from_state(
+        cls, state: object, *, now_ts: float | None = None
+    ) -> VentBalanceWindow:
+        window = cls()
+        if not isinstance(state, (list, tuple)):
+            return window
+        now = finite(now_ts)
+        for row in state:
+            if not isinstance(row, (list, tuple)) or len(row) != 4:
+                continue
+            bucket = finite(row[0])
+            residual = finite(row[1])
+            delta_s = finite(row[2])
+            seconds = finite(row[3])
+            if None in (bucket, residual, delta_s, seconds):
+                continue
+            assert bucket is not None and residual is not None
+            assert delta_s is not None and seconds is not None
+            if seconds <= 0.0 or delta_s < 0.0:
+                continue
+            if now is not None and bucket > now:
+                continue
+            window.buckets[int(bucket)] = [residual, delta_s, seconds]
+        if now is not None:
+            window._prune(now)
+        return window
+
+    def add(
+        self,
+        *,
+        now_ts: object,
+        elapsed_s: object,
+        residual_kwh: object,
+        delta_k: object,
+    ) -> None:
+        now = finite(now_ts)
+        elapsed = finite(elapsed_s)
+        residual = finite(residual_kwh)
+        delta = finite(delta_k)
+        if None in (now, elapsed, residual, delta):
+            return
+        assert now is not None and elapsed is not None
+        assert residual is not None and delta is not None
+        if not 0.0 < elapsed <= HEATING_POWER_MAX_INTERVAL_SECONDS:
+            return
+        if delta <= 0.0:
+            return
+        bucket = int(now // HEATING_POWER_BUCKET_SECONDS) * HEATING_POWER_BUCKET_SECONDS
+        slot = self.buckets.setdefault(bucket, [0.0, 0.0, 0.0])
+        slot[0] += residual
+        slot[1] += delta * elapsed
+        slot[2] += elapsed
+        self._prune(now)
+
+    def coverage_seconds(self, now_ts: object) -> float:
+        now = finite(now_ts)
+        if now is not None:
+            self._prune(now)
+        return sum(slot[2] for slot in self.buckets.values())
+
+    def mean_residual_w(self, now_ts: object) -> float | None:
+        seconds = self.coverage_seconds(now_ts)
+        if seconds < HEATING_POWER_MIN_COVERAGE_SECONDS:
+            return None
+        return sum(slot[0] for slot in self.buckets.values()) * 3_600_000.0 / seconds
+
+    def mean_delta_k(self, now_ts: object) -> float | None:
+        seconds = self.coverage_seconds(now_ts)
+        if seconds < HEATING_POWER_MIN_COVERAGE_SECONDS:
+            return None
+        return sum(slot[1] for slot in self.buckets.values()) / seconds
+
+    def _prune(self, now_ts: float) -> None:
+        cutoff = now_ts - HEATING_POWER_WINDOW_SECONDS
+        for bucket in [
+            b for b in self.buckets if b + HEATING_POWER_BUCKET_SECONDS <= cutoff
+        ]:
+            del self.buckets[bucket]
+
 def duty_cycle(run_hours: object, window_hours: object) -> float | None:
     """Share of the observed window spent running, clamped to [0, 1]."""
     run = finite(run_hours)

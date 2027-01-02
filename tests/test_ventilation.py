@@ -7,6 +7,8 @@ from custom_components.qvantum.ventilation import (
     default_ceiling_pct,
     fan_step,
     qe_fan_adapt_allowed,
+    vent_flow_m3h,
+    vent_w_per_k,
 )
 
 BASE = 65
@@ -676,3 +678,21 @@ class TestFeedForward:
         assert self._ff(model=None) is None
         assert self._ff(current_pct=70) is None
         assert self._ff(seconds_since_write=60.0) is None
+
+
+class TestVentEstimate:
+    def test_flow_from_heat_balance(self):
+        # 1 kW residual over a 20 K air-side drop, rho*cp = 1206 J/m3K:
+        # Vdot = 3600*1000/(1206*20) = 149.3 m3/h; loss coefficient = rho*cp*Vdot/3600.
+        flow = vent_flow_m3h(1000.0, 20.0)
+        assert flow == pytest.approx(149.25, rel=1e-3)
+        assert vent_w_per_k(flow) == pytest.approx(1000.0 / 20.0)
+
+    def test_flow_rejects_non_measurements(self):
+        assert vent_flow_m3h(0.0, 20.0) is None
+        assert vent_flow_m3h(-50.0, 20.0) is None
+        assert vent_flow_m3h(1000.0, 0.9) is None
+        assert vent_flow_m3h(None, 20.0) is None
+        assert vent_flow_m3h(1000.0, float("nan")) is None
+        assert vent_flow_m3h(True, 20.0) is None
+        assert vent_w_per_k(None) is None

@@ -541,6 +541,17 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
     self_cal = fan_self_calibration_summary(
         trials, info, model if isinstance(model, dict) else None, time.time()
     )
+    vent_method = getattr(coordinator, "fan_adapt_vent_summary", None)
+    vent = vent_method() if callable(vent_method) else {}
+    if not isinstance(vent, dict):
+        vent = {}
+    duty_method = getattr(coordinator, "fan_adapt_duty_summary", None)
+    duty = duty_method() if callable(duty_method) else {}
+    if not isinstance(duty, dict):
+        duty = {}
+    balance_window = getattr(coordinator, "_vent_balance", None)
+    duty_rows_method = getattr(coordinator, "_fan_adapt_duty_rows", None)
+    duty_rows = duty_rows_method() if callable(duty_rows_method) else None
     return {
         "enabled": bool(getattr(coordinator, "fan_adapt_enabled", False)),
         "base_pct": getattr(coordinator, "fan_adapt_base_pct", None),
@@ -569,6 +580,22 @@ def _fan_adapt_diagnostics(coordinator: Any) -> dict[str, Any] | None:
             "rpm": info.get("rpm") if isinstance(info, dict) else None,
         },
         "rpm_guard": self_cal["rpm_guard"],
+        "vent": {
+            "flow_m3h": vent.get("flow_m3h"),
+            "vent_w_per_k": vent.get("vent_w_per_k"),
+            "delta_k": vent.get("delta_k"),
+            "coverage_h": vent.get("coverage_h"),
+            "balance_window": (
+                balance_window.as_state()
+                if hasattr(balance_window, "as_state")
+                else None
+            ),
+        },
+        "duty": {
+            "active_min_24h": duty.get("active_min_24h"),
+            "above_base_min_24h": duty.get("above_base_min_24h"),
+            "buckets": duty_rows,
+        },
         "model": _fan_adapt_model_diagnostics(coordinator),
     }
 

@@ -3320,6 +3320,8 @@ class TestCopPersistence:
                 "heating_power_window": [],
                 "compressor_power_window": [],
                 "air_delta_window": [],
+                "vent_balance_window": [],
+                "fan_adapt_duty": [],
             }
         )
 
